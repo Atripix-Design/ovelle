@@ -29,6 +29,16 @@ security epoch, enabled and verified status, active credential version, and
 transaction consumption when issuing a password session. Unknown accounts use
 the protocol's fake response path. There is no public adapter or deployed crypto
 implementation, and equal response lengths do not establish equal timing.
+
+Migration `0023_password_signup_transactions.sql` and internal signup services
+add explicit email confirmation tied to the initiating browser, followed by a
+proof of the proposed OPAQUE credential. They commit the new verified account,
+credential, first session and audit in one guarded batch, without granting an
+organization membership. Existing addresses suppress delivery, and an account
+claimed during the ceremony prevents completion. These services are not exposed
+by an HTTP route; verification mail for this flow is not yet a working public
+journey. An adapter must provide admission, rate limits, CSRF, exact Origin,
+Turnstile, safe cookies, and generic responses. Email recovery is still absent.
 Ticket encryption uses a random 96-bit AES-GCM nonce and a separate 32-byte key.
 Before rollout, define key generation, protected storage, instance consistency,
 rotation, and an operation bound to keep nonce collisions acceptably unlikely;
@@ -44,7 +54,7 @@ indistinguishability, account authorization or resistance to application attacks
 The package's published [2023 security review](https://7asecurity.com/reports/pentest-report-opaque.pdf)
 predates this fixture and does not audit this adaptation or Ovelle's integration.
 `npm run test:stage0-opaque-boundary` also exercises the real synthetic OPAQUE
-exchange through the encrypted proof and login boundaries and ephemeral D1, with
+exchange through the email signup, encrypted proof and login boundaries and ephemeral D1, with
 tampered tickets, altered records, wrong finish, credential changes, disabled
 accounts and replay checks. It uses a test-only
 adapter and synthetic setup; it is not the deployed application.

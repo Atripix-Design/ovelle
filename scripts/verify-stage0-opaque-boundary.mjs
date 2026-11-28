@@ -13,13 +13,22 @@ const fixture = await build({ stdin: { resolveDir: process.cwd(), loader: 'ts', 
   import { beginPasswordRegistration, registerFirstPasswordCredential } from './src/cloudflare/stage0/auth/password/credentials';
   import { startRegistrationProof, finishRegistrationProof } from './src/cloudflare/stage0/auth/password/proof';
   import { startPasswordLogin, finishPasswordLogin } from './src/cloudflare/stage0/auth/password/login';
+  import { beginPasswordSignup, confirmPasswordSignupEmail } from './src/cloudflare/stage0/auth/password/signup';
+  import { startSignupCredential, proveSignupCredential, finishPasswordSignup } from './src/cloudflare/stage0/auth/password/signup-credential';
   const key = new Uint8Array(32).fill(7);
+  let inbox = '';
   export default { async fetch(request, env) {
     const input = await request.json(); await ready;
-    const ctx = { db:env.DB, clock:{now:Date.now}, ids:{next:()=>crypto.randomUUID()}, requestId:crypto.randomUUID(), config:{}, mailer:{} };
+    const ctx = { db:env.DB, clock:{now:Date.now}, ids:{next:()=>crypto.randomUUID()}, requestId:crypto.randomUUID(), config:{origin:'https://fixture.invalid'}, mailer:{send:async message=>{inbox=message.url;return {status:'accepted',providerId:'fixture'}}} };
     try {
       if(input.op==='bootstrap') return Response.json(await issueSession(ctx,{accountId:'fixture-account',method:'password'},'browser'));
       const setup = {id:'fixture-setup',secret:input.setup}, budget = new Uint8Array(32).fill(8);
+      if(input.op==='inbox') return Response.json({url:inbox});
+      if(input.op==='signup-start') return Response.json(await beginPasswordSignup(ctx,{email:input.email,displayName:'Fixture Signup',ip:'192.0.2.3'},budget));
+      if(input.op==='signup-confirm') { await confirmPasswordSignupEmail(ctx,{token:input.token,binding:input.binding,contact:input.contact,ip:'192.0.2.3'},budget); return new Response(null,{status:204}); }
+      if(input.op==='signup-registration') return Response.json(await startSignupCredential(ctx,input,setup,server));
+      if(input.op==='signup-prove') return Response.json(await proveSignupCredential(ctx,input,setup,key,server));
+      if(input.op==='signup-finish') return Response.json(await finishPasswordSignup(ctx,input,setup,key,server));
       if(input.op==='login-start') return Response.json(await startPasswordLogin(ctx,{email:input.email,request:input.request,ip:input.ip || '192.0.2.1'},setup,key,budget,server));
       if(input.op==='login-finish') return Response.json(await finishPasswordLogin(ctx,{token:input.token,binding:input.binding,ticket:input.ticket,request:input.request,ip:input.ip || '192.0.2.1'},setup,key,budget,server));
       const principal = await resolveSession(ctx,input.session,'browser');
@@ -52,6 +61,29 @@ try {
   const call = (op, data = {}) => runtime.dispatchFetch('http://fixture.invalid/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, ...data }) })
   const session = (await (await call('bootstrap')).json()).token
   const password = 'synthetic-password', setup = opaque.server.createSetup(), keyStretching = { 'argon2id-custom': { memory: 19456, iterations: 2, parallelism: 1 } }
+  const signup = await (await call('signup-start', { email: 'signup@example.test' })).json()
+  const emailUrl = (await (await call('inbox')).json()).url
+  const contact = new URLSearchParams(new URL(emailUrl).hash.slice(1)).get('token')
+  assert.equal((await call('signup-confirm', { ...signup, contact })).status, 204)
+  const signupRegistration = opaque.client.startRegistration({ password })
+  const signupResponse = await (await call('signup-registration', { ...signup, setup, request: signupRegistration.registrationRequest })).json()
+  const signupRecord = opaque.client.finishRegistration({ password, clientRegistrationState: signupRegistration.clientRegistrationState, registrationResponse: signupResponse.response, keyStretching }).registrationRecord
+  const signupClient = opaque.client.startLogin({ password })
+  const signupProof = await (await call('signup-prove', { ...signup, setup, record: signupRecord, request: signupClient.startLoginRequest })).json()
+  const signupResult = opaque.client.finishLogin({ password, clientLoginState: signupClient.clientLoginState, loginResponse: signupProof.response, keyStretching })
+  const signupPayload = { ...signup, setup, record: signupRecord, ticket: signupProof.ticket, request: signupResult.finishLoginRequest }
+  assert.equal((await call('signup-finish', { ...signupPayload, record: 'R'.repeat(256) })).status, 400)
+  const signupCompleted = await call('signup-finish', signupPayload)
+  assert.equal(signupCompleted.status, 200)
+  assert.equal((await signupCompleted.json()).principal.method, 'password')
+  assert.equal((await call('signup-finish', signupPayload)).status, 400)
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM organization_memberships m JOIN accounts a ON a.id=m.account_id WHERE a.email='signup@example.test'").first()).n, 0)
+  const signupLoginClient = opaque.client.startLogin({ password })
+  const signupLogin = await (await call('login-start', { email: 'signup@example.test', setup, request: signupLoginClient.startLoginRequest, ip: '192.0.2.4' })).json()
+  const signupLoginResult = opaque.client.finishLogin({ password, clientLoginState: signupLoginClient.clientLoginState, loginResponse: signupLogin.response, keyStretching })
+  const signupLoginCompleted = await call('login-finish', { setup, token: signupLogin.token, binding: signupLogin.binding, ticket: signupLogin.ticket, request: signupLoginResult.finishLoginRequest, ip: '192.0.2.4' })
+  assert.equal(signupLoginCompleted.status, 200)
+  assert.equal((await signupLoginCompleted.json()).principal.method, 'password')
   const registration = opaque.client.startRegistration({ password })
   const begun = await call('begin', { session, setup, request: registration.registrationRequest })
   assert.equal(begun.status, 200)
@@ -67,11 +99,11 @@ try {
   assert.equal((await call('finish', { ...payload, ticket: ticket.slice(0, -1) + (ticket.endsWith('A') ? 'B' : 'A') })).status, 400)
   assert.equal((await call('finish', { ...payload, record: 'R'.repeat(256) })).status, 400)
   assert.equal((await call('finish', { ...payload, request: 'F'.repeat(86) })).status, 400)
-  assert.equal((await db.prepare('SELECT count(*) AS n FROM password_credential_records').first()).n, 0)
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM password_credential_records WHERE account_id='fixture-account'").first()).n, 0)
   assert.equal((await call('finish', payload)).status, 204)
   assert.equal((await call('finish', payload)).status, 400)
-  assert.equal((await db.prepare('SELECT count(*) AS n FROM password_credential_records').first()).n, 1)
-  assert.equal((await db.prepare('SELECT count(*) AS n FROM password_credential_events').first()).n, 1)
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM password_credential_records WHERE account_id='fixture-account'").first()).n, 1)
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM password_credential_events WHERE account_id='fixture-account'").first()).n, 1)
   const loginClient = opaque.client.startLogin({ password })
   const login = await call('login-start', { email: 'fixture@example.test', setup, request: loginClient.startLoginRequest })
   assert.equal(login.status, 200)
@@ -104,5 +136,5 @@ try {
   const staleResult = opaque.client.finishLogin({ password, clientLoginState: staleClient.clientLoginState, loginResponse: staleStart.response, keyStretching })
   await db.prepare("UPDATE accounts SET disabled_at=? WHERE id='fixture-account'").bind(Date.now()).run()
   assert.equal((await call('login-finish', { setup, token: staleStart.token, binding: staleStart.binding, ticket: staleStart.ticket, request: staleResult.finishLoginRequest })).status, 400)
-  console.log('OPAQUE_REGISTRATION_AND_LOGIN_BOUNDARIES_VERIFIED: real synthetic protocol, encrypted tickets, D1 guards, unknown response, tamper, invalid proof, credential rotation, disabled account and replay; isolated fixture only')
+  console.log('OPAQUE_SIGNUP_REGISTRATION_AND_LOGIN_BOUNDARIES_VERIFIED: real synthetic protocol, verified-email signup, encrypted tickets, D1 guards, unknown response, tamper, invalid proof, credential rotation, disabled account and replay; isolated fixture only')
 } finally { await runtime.dispose() }

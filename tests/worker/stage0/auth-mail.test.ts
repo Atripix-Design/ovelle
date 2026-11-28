@@ -34,6 +34,7 @@ describe('authentication mail binding', () => {
   it.each([
     ['verification', verification],
     ['verification', `${verification}&flow=saml`],
+    ['verification', `${verification}&flow=password`],
     ['staff_invitation', invitation],
   ] as const)('composes a single safe %s message with its exact fragment link', async (kind, url) => {
     const t = transport()

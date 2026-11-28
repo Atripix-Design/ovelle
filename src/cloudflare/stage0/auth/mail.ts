@@ -28,7 +28,7 @@ function compose(origin: string, sender: string, input: AuthEmail): EmailMessage
   const prefix = `${origin}${path}#token=`
   if (!url.startsWith(prefix)) throw new Stage0Error('invalid_input')
   const suffix = url.slice(prefix.length)
-  const token = kind === 'verification' && suffix.endsWith('&flow=saml') ? suffix.slice(0, -10) : suffix
+  const token = kind === 'verification' ? suffix.replace(/&flow=(?:saml|password)$/, '') : suffix
   if (!secretPattern.test(token)) throw new Stage0Error('invalid_input')
   const verification = kind === 'verification'
   const subject = verification ? 'Verify your Ovelle contact email' : 'Your Ovelle staff invitation'
