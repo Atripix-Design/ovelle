@@ -34,6 +34,8 @@ try {
   await page.waitForFunction(() => typeof window.finishVerification === 'function')
   assert.equal(new URL(page.url()).hash, '')
   assert.equal(await page.getByRole('link', { name: /open sign-in/i }).count(), 0)
+  await page.getByRole('button', { name: 'Sign up' }).click()
+  await page.getByRole('heading', { name: 'Create your Ovelle account' }).waitFor()
   assert.equal(await page.getByRole('button', { name: 'Continue with Google' }).isDisabled(), true)
   await page.evaluate(() => window.finishVerification('fixture-token'))
   await page.getByRole('button', { name: 'Continue with Google' }).click()

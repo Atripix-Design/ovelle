@@ -8,7 +8,7 @@ try {
   let invalid = true, posts = 0, prelogins = 0
   await context.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url())
-    if (url.origin === 'https://challenges.cloudflare.com') return route.fulfill({ status: 200, contentType: 'text/javascript', body: `window.turnstile={render:(element,options)=>{window.verificationAction=options.action;window.finishVerification=options.callback;return 'widget'},remove:()=>{},reset:()=>{}}` })
+    if (url.origin === 'https://challenges.cloudflare.com') return route.fulfill({ status: 200, contentType: 'text/javascript', body: `window.turnstile={render:(element,options)=>{window.verificationAction=options.action;window.verificationAppearance=options.appearance;window.finishVerification=options.callback;return 'widget'},remove:()=>{},reset:()=>{}}` })
     if (url.origin === 'https://login.microsoftonline.com') return route.fulfill({ status: 200, body: 'Provider fixture' })
     if (url.origin === 'https://idp.example.test') return route.fulfill({ status: 200, body: 'SSO fixture' })
     if (url.origin !== 'https://dev.ovelle.org') return route.abort()
@@ -30,6 +30,11 @@ try {
   await page.goto('https://dev.ovelle.org/account/sign-in')
   const microsoft = page.getByRole('button', { name: 'Continue with Microsoft' })
   await page.waitForFunction(() => typeof window.finishVerification === 'function')
+  assert.equal(await page.evaluate(() => window.verificationAppearance), 'interaction-only')
+  await page.getByRole('button', { name: 'Sign up' }).click()
+  await page.getByRole('heading', { name: 'Create your Ovelle account' }).waitFor()
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await page.getByRole('heading', { name: 'Sign in to Ovelle' }).waitFor()
   assert.equal(await microsoft.isDisabled(), true)
   assert.equal(prelogins, 1, 'Strict Mode must not create racing prelogin cookies')
   await page.evaluate(() => window.finishVerification('fixture-token'))

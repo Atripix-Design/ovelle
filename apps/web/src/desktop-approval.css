@@ -25,4 +25,9 @@
 .signin-mode:disabled { opacity:.6; cursor:not-allowed; }
 .signin-sso-field { text-align:left; }
 .signin-sso-field p { margin:0; font-size:14px; }
+.signin-verification { display:flex; justify-content:center; max-width:100%; }
+.signin-intent { margin:20px 0 0; font-size:14px !important; }
+.signin-intent button { border:0; padding:2px; background:transparent; color:#00598a; font:inherit; font-weight:600; cursor:pointer; }
+.signin-intent button:focus-visible { outline:2px solid #00598a; outline-offset:2px; }
+.signin-intent button:disabled { opacity:.6; cursor:not-allowed; }
 @media (max-width:480px) { .signin-page .desktop-approval-card { margin-top:32px; padding:28px 20px; } .signin-page .desktop-approval-card h1 { font-size:27px; } }
