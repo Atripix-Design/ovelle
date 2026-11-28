@@ -3,6 +3,7 @@ import { guardedBatch } from '../../db'
 import { Stage0Error } from '../../errors'
 import { assertIdentityLinkPrincipal, identityLinkGuard } from '../linking'
 import { randomSecret, secretDigest, secretPattern } from '../secrets'
+import { consumeRegistrationProof, type RegistrationProof } from './proof'
 
 /** The setup ID comes only from reviewed server configuration. The random
  * browser binding is distinct from the transaction selector. A future HTTP
@@ -27,10 +28,8 @@ export async function beginPasswordRegistration(ctx: RequestContext, principal: 
   return { token, binding }
 }
 
-/** Internal persistence boundary only. The future protocol adapter must verify
- * the registration ceremony and proof of possession before calling this. Shape
- * validation is not cryptographic proof. No HTTP route currently invokes it. */
-export async function registerFirstPasswordCredential(ctx: RequestContext, principal: Principal, token: string, binding: string, registrationRecord: string): Promise<void> {
+/** Internal persistence boundary only. No HTTP route currently invokes it. */
+export async function registerFirstPasswordCredential(ctx: RequestContext, principal: Principal, token: string, binding: string, registrationRecord: string, proof: RegistrationProof): Promise<void> {
   if (principal.transport !== 'browser' || typeof token !== 'string' || !secretPattern.test(token) || typeof binding !== 'string' || !secretPattern.test(binding)
     || typeof registrationRecord !== 'string' || !/^[A-Za-z0-9_-]{256}$/.test(registrationRecord)) throw new Stage0Error('invalid_input')
   const source = Object.freeze({ ...principal })
@@ -40,8 +39,11 @@ export async function registerFirstPasswordCredential(ctx: RequestContext, princ
   const transaction = await ctx.db.prepare(`SELECT setup_id FROM password_registration_transactions WHERE token_digest=? AND binding_digest=? AND account_id=? AND session_id=?
     AND consumed_at IS NULL AND created_at<=? AND expires_at>?`).bind(tokenDigest, bindingDigest, source.accountId, source.sessionId, selectedAt, selectedAt).first<{ setup_id: string }>()
   if (!transaction) throw new Stage0Error('unauthenticated')
+  const proofAt = ctx.clock.now()
+  if (proofAt < selectedAt) throw new Stage0Error('unauthenticated')
+  await consumeRegistrationProof(proof, source, token, binding, registrationRecord, transaction.setup_id, proofAt)
   const now = ctx.clock.now()
-  if (now < selectedAt) throw new Stage0Error('unauthenticated')
+  if (now < proofAt) throw new Stage0Error('unauthenticated')
   const authority = identityLinkGuard(source, now)
   await guardedBatch(ctx, `${authority.sql} AND EXISTS(SELECT 1 FROM accounts WHERE id=? AND disabled_at IS NULL AND email_verified_at IS NOT NULL)
     AND NOT EXISTS(SELECT 1 FROM password_credential_records WHERE account_id=?) AND NOT EXISTS(SELECT 1 FROM password_credential_active WHERE account_id=?)

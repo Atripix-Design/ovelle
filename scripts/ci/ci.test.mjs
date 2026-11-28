@@ -104,6 +104,8 @@ test('identity deployment gate requires protocol matrices and the existing passk
   assert.ok(browser.steps.some(step => step.run === 'npm run test:stage0-saml-browser'))
   assert.ok(browser.steps.some(step => step.run === 'npm run test:stage0-oidc-browser'))
   assert.ok(browser.steps.some(step => step.run === 'npm run test:stage0-passkey-browser'))
+  assert.ok(browser.steps.some(step => step.run === 'npm run test:stage0-opaque-fixture'))
+  assert.ok(browser.steps.some(step => step.run === 'npm run test:stage0-opaque-boundary'))
 })
 
 test('delivery accepts only the exact current SHA of an application-branch push', () => {

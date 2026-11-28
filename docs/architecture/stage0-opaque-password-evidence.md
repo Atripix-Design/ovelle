@@ -7,18 +7,24 @@ credentials, expose password routes, or infer production readiness from this tes
 
 Migrations `0020_password_credential_records.sql` and `0021_password_registration_transactions.sql`
 and the internal password service provide an append-only first-credential
-storage boundary for an existing verified account. They are not connected to the
-protocol or an HTTP route; these migrations are not applied by this code change.
+storage boundary for an existing verified account. They are not connected to an
+HTTP route; these migrations are not applied by this code change.
 The service checks a live, recent browser session and requires passkey assurance
 for owners and admins, then atomically checks account status, rejects overwrites,
 and records a credential and audit event. A distinct random selector and browser
 binding are hashed in a five-minute session-bound transaction, consumed atomically
 with the first credential; cross-session, expired and replayed completion fail.
-A versioned active pointer leaves room
-for a future reviewed reset without deleting prior records. The adapter that calls
-this service must bind the setup ID to server-owned configuration and validate a
-browser-bound registration ceremony; shape validation alone is not protocol proof.
-No new credential can be used to sign in through this service.
+A versioned active pointer leaves room for a future reviewed reset without deleting
+prior records. Storage now requires a process-local one-use proof after an OPAQUE
+login using the proposed credential. An encrypted ticket binds server ephemeral
+state to account, session, transaction, browser binding, credential digest, setup
+ID and setup digest. Future HTTP composition must select trusted keys and server
+implementation, enforce Origin, CSRF and rate limits, and verify and write in one
+request. No new credential can be used to sign in through this service.
+Ticket encryption uses a random 96-bit AES-GCM nonce and a separate 32-byte key.
+Before rollout, define key generation, protected storage, instance consistency,
+rotation, and an operation bound to keep nonce collisions acceptably unlikely;
+rotation invalidates in-flight tickets. Do not reuse the OPAQUE setup as this key.
 
 `npm run test:stage0-opaque-fixture` checks the exact published ESM JavaScript and
 embedded WebAssembly SHA-256 values. It replaces the package's dynamic compilation
@@ -29,6 +35,11 @@ and equal unknown-account response lengths. It cannot establish response timing
 indistinguishability, account authorization or resistance to application attacks.
 The package's published [2023 security review](https://7asecurity.com/reports/pentest-report-opaque.pdf)
 predates this fixture and does not audit this adaptation or Ovelle's integration.
+`npm run test:stage0-opaque-boundary` also exercises the real synthetic OPAQUE
+exchange through the encrypted proof boundary and ephemeral D1, with tampered
+tickets, altered records, wrong finish and replay checks. It uses a test-only
+adapter and synthetic setup; it is not the deployed application.
+Its initial browser session is trusted fixture setup, not a real password login.
 
 An isolated, bearer-protected development-account Worker with no Ovelle data or
 bindings completed 15 synthetic requests with a 10 ms limit, and was deleted with
