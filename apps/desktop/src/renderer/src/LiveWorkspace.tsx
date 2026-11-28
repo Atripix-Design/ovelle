@@ -119,6 +119,7 @@ const emptyWorkspaceTitle: Partial<Record<WorkspaceView, string>> = {
 /** Live data is always fetched through the fixed, main-process native bridge. */
 export default function LiveWorkspace() {
   const api = window.ovelleWorkflow;
+  const [entryDraftOpen, setEntryDraftOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const previewButton = useRef<HTMLButtonElement>(null);
   const closePreview = () => {
@@ -416,7 +417,10 @@ export default function LiveWorkspace() {
     setMutating(true);
     setError("");
     try {
-      setSignedIn((await api.signIn()).signedIn);
+      setEntryDraftOpen(true);
+      const result = await api.signIn();
+      if (result.signedIn) setSignedIn(true);
+      else setError("Browser approval wasn’t completed. You can try again.");
     } catch (e) {
       setError(message(e));
     } finally {
@@ -429,6 +433,7 @@ export default function LiveWorkspace() {
     try {
       const result = await api.signOut();
       setSignedIn(false);
+      setEntryDraftOpen(false);
       setScreen("today");
       setOrganizations([]);
       setOrganizationState("loading");
@@ -463,7 +468,8 @@ export default function LiveWorkspace() {
       setMutating(false);
     }
   };
-  const settingUp = signedIn && bridgeAvailable && organizationState === "ready" && organizations.length === 0;
+  const settingUp = bridgeAvailable && (!signedIn ||
+    (organizationState === "ready" ? organizations.length === 0 : entryDraftOpen));
   const hasWorkspace = signedIn && bridgeAvailable && organizationState === "ready" && organizations.length > 0 && !previewOpen;
   const { page, config: { label, views }, tab, record, destinations } = workspaceRoute(screen);
   const organization = organizations.find(item => item.id === org);
@@ -496,6 +502,8 @@ export default function LiveWorkspace() {
             {previewOpen ? "Exit preview" : "Preview onboarding"}
           </button>
         )}
+        {settingUp && !signedIn && !previewOpen && <button type="button" className="text-action"
+          disabled={busy} onClick={signIn}>Sign in to an existing account</button>}
         {signedIn && !previewOpen && (
           <button className="text-action" disabled={busy} onClick={signOut}>
             Sign out
@@ -505,7 +513,13 @@ export default function LiveWorkspace() {
       {previewOpen ? (
         <OrganizationSetup key="preview" mode="preview" onFinish={closePreview} />
       ) : settingUp ? (
-        <OrganizationSetup key="setup" mode="setup" request={api!.request} onBusyChange={setMutating} onCreated={(created) => {
+        <OrganizationSetup key="setup" mode="setup" request={api!.request} onBusyChange={setMutating}
+          access={!signedIn ? { kind: "signed-out", busy, error, continueInBrowser: signIn }
+            : organizationState === "error" ? { kind: "unavailable", error, retry: () => setOrganizationRevision(v => v + 1) }
+            : organizationState === "loading" ? { kind: "checking" }
+            : { kind: "ready" }}
+          onCreated={(created) => {
+          setEntryDraftOpen(false);
           setOrganizations([created]);
           setOrg(created.id);
           setScreen("today");
@@ -524,14 +538,6 @@ export default function LiveWorkspace() {
           </section>
         ) : bridgeAvailable === null ? (
           <p>Checking native connection…</p>
-        ) : !signedIn ? (
-          <section className="workflow-card">
-            <h2>Sign in to Ovelle</h2>
-            <p>Continue in your browser to approve this device.</p>
-            <Button disabled={busy} onClick={signIn}>
-              Sign in
-            </Button>
-          </section>
         ) : organizationState !== "ready" ? (
           <LoadingBoundary loading={organizationState === "loading"} label="Loading organizations">
             <section className="workflow-card">

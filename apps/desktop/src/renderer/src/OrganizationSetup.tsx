@@ -5,8 +5,13 @@ import tide from './onboarding-tide.svg'
 import { addressLimit, useAddressSuggestions } from './onboarding-address'
 import './organization-setup.css'
 
+type SetupAccess = { kind: 'ready' }
+  | { kind: 'signed-out'; busy: boolean; error: string; continueInBrowser: () => void }
+  | { kind: 'checking' }
+  | { kind: 'unavailable'; error: string; retry: () => void }
+
 type Props =
-  | { mode: 'setup'; request: (input: unknown) => Promise<unknown>; onCreated: (organization: { id: string; name: string }) => void; onBusyChange: (busy: boolean) => void }
+  | { mode: 'setup'; access: SetupAccess; request: (input: unknown) => Promise<unknown>; onCreated: (organization: { id: string; name: string }) => void; onBusyChange: (busy: boolean) => void }
   | { mode: 'preview'; onFinish: () => void }
 type Details = { name: string; contactEmail: string; timeZone: string; firstProgram: string; firstLocation: string }
 type Detail = Exclude<keyof Details, 'timeZone'>
@@ -37,6 +42,7 @@ export default function OrganizationSetup(props: Props) {
   const [details, setDetails] = useState<Details>(() => ({
     name: '', contactEmail: '', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', firstProgram: '', firstLocation: '',
   }))
+  const access = props.mode === 'setup' ? props.access : { kind: 'ready' } as const
   const [addressOpen, setAddressOpen] = useState(false)
   const [addressIndex, setAddressIndex] = useState(-1)
   const [chosenAddress, setChosenAddress] = useState('')
@@ -83,7 +89,7 @@ export default function OrganizationSetup(props: Props) {
   useEffect(() => { if (failed) alert.current?.focus() }, [failed])
 
   async function create() {
-    if (props.mode !== 'setup' || inFlight.current) return
+    if (props.mode !== 'setup' || props.access.kind !== 'ready' || inFlight.current) return
     inFlight.current = true
     const command = pending.current ?? {
       key: crypto.randomUUID(),
@@ -114,7 +120,9 @@ export default function OrganizationSetup(props: Props) {
     if (step === 2) {
       // The preview has no organization bridge or write callback.
       if (props.mode === 'preview') props.onFinish()
-      else void create()
+      else if (props.access.kind === 'signed-out' && !props.access.busy) props.access.continueInBrowser()
+      else if (props.access.kind === 'unavailable') props.access.retry()
+      else if (props.access.kind === 'ready') void create()
       return
     }
     const nextErrors: Partial<Record<Detail, string>> = {}
@@ -130,6 +138,11 @@ export default function OrganizationSetup(props: Props) {
   }
 
   const current = steps[step]
+  const connecting = access.kind === 'checking' || (access.kind === 'signed-out' && access.busy)
+  const reviewLabel = props.mode === 'preview' ? 'Finish preview'
+    : access.kind === 'signed-out' ? 'Continue in browser'
+    : access.kind === 'unavailable' ? 'Retry workspace check'
+    : 'Create organization'
   return <main className="organization-setup" data-ovelle-theme="light">
     <div className="organization-setup__content">
       <div className="organization-setup__tracker">
@@ -186,15 +199,19 @@ export default function OrganizationSetup(props: Props) {
             {allFields.map(key => <div key={key}><dt>{fields[key].label}</dt><dd>{details[key].trim()}</dd></div>)}
             <div><dt>Device time zone</dt><dd>{details.timeZone}</dd></div>
           </dl>}
+          {(access.kind === 'signed-out' || access.kind === 'unavailable') && access.error && (
+            <p className="organization-setup__alert" role="alert">{access.error}</p>
+          )}
           {failed && <div className="organization-setup__alert" tabIndex={-1} ref={alert} role="alert">
             <strong>Creation could not be confirmed.</strong>
             <p>Retry the same request to avoid creating a duplicate. If your session isn’t passkey verified, sign out and approve this device again.</p>
           </div>}
           <div className="organization-setup__actions">
-            {step > 0 && !pending.current && <Button variant="secondary" className="organization-setup__back" onClick={() => { setErrors({}); setPhase({ step: step - 1, direction: 'back' }) }}>Back</Button>}
+            {step > 0 && !pending.current && !connecting && <Button variant="secondary" className="organization-setup__back" onClick={() => { setErrors({}); setPhase({ step: step - 1, direction: 'back' }) }}>Back</Button>}
             <Button type="submit" className="organization-setup__next" surfaceClassName="organization-setup__next-surface"
-              material="solid" state={busy ? 'loading' : 'default'} loadingLabel="Creating organization…">
-              {failed ? 'Retry setup' : ['Continue', 'Review details', props.mode === 'preview' ? 'Finish preview' : 'Create organization'][step]}
+              material="solid" state={busy || (step === 2 && connecting) ? 'loading' : 'default'}
+              loadingLabel={busy ? 'Creating organization…' : access.kind === 'checking' ? 'Checking your workspace…' : 'Waiting for browser approval…'}>
+              {failed ? 'Retry setup' : ['Continue', 'Review details', reviewLabel][step]}
               {step < 2 && <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none">
                 <path d="M4.25 10h10.5m-4.7-4.55L14.75 10l-4.7 4.55" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
               </svg>}
@@ -202,7 +219,9 @@ export default function OrganizationSetup(props: Props) {
           </div>
           <span className="ov-sr-only" role="status">{busy ? 'Creating organization…' : ''}</span>
           {step === 2 && !pending.current && <p className="organization-setup__note">
-            {props.mode === 'preview' ? 'Preview only. No organization will be created or changed.' : 'Creating an organization requires a passkey-verified session.'}
+            {props.mode === 'preview' ? 'Preview only. No organization will be created or changed.'
+              : access.kind === 'signed-out' ? 'Verify your account in your browser, then return here to create your organization. Your details stay in this window.'
+              : 'Creating an organization requires a passkey-verified session.'}
           </p>}
         </form>
       </div>

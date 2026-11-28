@@ -19,7 +19,7 @@ try {
       } };
     });
     await page.goto(process.env.OVELLE_DESKTOP_PREVIEW_URL || 'http://127.0.0.1:4178/');
-    await page.getByRole('heading', { name: 'Sign in to Ovelle' }).waitFor();
+    await page.getByRole('heading', { name: 'Create your organization' }).waitFor();
     for (const width of [1100, 640]) {
       await page.setViewportSize({ width, height: 760 });
       const state = await page.evaluate(() => {

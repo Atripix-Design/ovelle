@@ -300,6 +300,52 @@ try {
     await page.waitForFunction(() => document.activeElement?.textContent?.trim() === 'Preview onboarding')
     assert.deepEqual(await attempts(), calls)
   }
+  const fresh = await browser.newPage({ viewport: { width: 640, height: 480 } })
+  fresh.on('pageerror', error => pageErrors.push(error.message))
+  await fresh.route('https://photon.komoot.io/api/**', route => route.abort())
+  await fresh.addInitScript(() => {
+    let signedIn = false
+    let attempts = 0
+    window.earlyCalls = []
+    window.ovelleWorkflow = {
+      status: async () => ({ signedIn }),
+      signIn: async () => {
+        window.earlyCalls.push('signIn')
+        signedIn = ++attempts === 2
+        return { signedIn }
+      },
+      request: async input => {
+        if (!signedIn) throw new Error('Attempted request before sign-in')
+        window.earlyCalls.push(input.operation)
+        if (input.operation === 'organizations') return { organizations: [], nextCursor: null }
+        if (input.operation === 'createOrganization') return { id: 'new', name: input.name }
+        if (input.operation === 'programs') return { programs: [] }
+        throw new Error('Unexpected request')
+      },
+    }
+  })
+  const freshButton = name => fresh.getByRole('button', { name, exact: true })
+  await fresh.goto(url)
+  await fresh.getByRole('heading', { name: 'Create your organization' }).waitFor()
+  await freshButton('Sign in to an existing account').waitFor()
+  await fresh.getByLabel('Organization name').fill('Maple Street Pantry')
+  await fresh.getByLabel('Organization contact email').fill('contact@example.org')
+  await fresh.getByLabel('First location address').fill('100 Main Street')
+  await freshButton('Continue').click()
+  await fresh.getByLabel('First program').fill('Pantry')
+  await freshButton('Review details').click()
+  assert.deepEqual(await fresh.evaluate(() => window.earlyCalls), [])
+  await freshButton('Continue in browser').click()
+  await fresh.getByText('Browser approval wasn’t completed. You can try again.').waitFor()
+  assert.deepEqual(await fresh.evaluate(() => window.earlyCalls), ['signIn'])
+  await freshButton('Continue in browser').click()
+  await freshButton('Create organization').waitFor()
+  await fresh.getByText('Maple Street Pantry', { exact: true }).waitFor()
+  assert.deepEqual(await fresh.evaluate(() => window.earlyCalls), ['signIn', 'signIn', 'organizations'])
+  await freshButton('Create organization').click()
+  await fresh.getByRole('heading', { name: 'Today', exact: true }).waitFor()
+  assert.equal(await fresh.locator('.workspace-organization').textContent(), 'Maple Street Pantry')
+  await fresh.close()
   assert.deepEqual(pageErrors, [])
   console.log('Verified setup validation, focus order, centered progress, reduced motion, reflow, retained values, explicit creation, safe retry, the six empty workspace pages and responsive icon navigation.')
 } finally {
