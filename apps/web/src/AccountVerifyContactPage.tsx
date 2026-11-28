@@ -41,5 +41,5 @@ export default function AccountVerifyContactPage() {
       window.location.assign('/account')
     } catch { setError('The confirmation could not be completed. Start sign-in again.'); setBusy(false) }
   }
-  return <main className="desktop-approval"><div className="desktop-approval-brand">ovelle</div><section className="desktop-approval-card"><h1>Confirm your contact email</h1><p>Only confirm if you started this Ovelle sign-in.</p>{error && <p role="alert">{error}</p>}{!error && <Button disabled={!csrf || busy} onClick={() => void confirm()}>Confirm email</Button>}</section></main>
+  return <main className="desktop-approval signin-page"><div className="desktop-approval-brand">ovelle</div><section className="desktop-approval-card"><h1>Confirm your contact email</h1><p>Only confirm if you started this Ovelle sign-in.</p>{error && <p role="alert">{error}</p>}{!error && <Button disabled={!csrf || busy} onClick={() => void confirm()}>Confirm email</Button>}</section></main>
 }
