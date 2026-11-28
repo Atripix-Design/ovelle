@@ -154,7 +154,11 @@ export default function OrganizationSetup(props: Props) {
     : access.kind === 'signed-out' ? 'Continue in browser'
     : access.kind === 'unavailable' ? 'Retry workspace check'
     : 'Create organization'
-  return <main className="organization-setup" data-ovelle-theme="light">
+  // Only a truly untouched first step may be restarted without losing a draft.
+  const pristine = step === 0 && !busy && !connecting && !failed && !pending.current &&
+    !Object.values(errors).some(Boolean) && allFields.every(key => details[key] === '') &&
+    access.kind !== 'unavailable' && (access.kind !== 'signed-out' || !access.error)
+  return <main className="organization-setup" data-ovelle-theme="light" data-dev-update-pristine={pristine ? 'true' : 'false'}>
     <div className="organization-setup__content">
       <div className="organization-setup__tracker">
         <div className="organization-setup__progress" aria-hidden="true">

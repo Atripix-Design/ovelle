@@ -152,6 +152,7 @@ jobs:
       - run: node --version
       - run: npm ci
       - run: npx playwright install chromium firefox webkit
+      - run: node --experimental-strip-types --test apps/desktop/src/main/development-update-safety.test.mjs
       - run: npm run build -w @ovelle/ui
       - run: npm run check:desktop-approval
       - run: npm run check:desktop-approval-page

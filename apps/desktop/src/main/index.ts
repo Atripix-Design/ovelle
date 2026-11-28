@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { registerDownloadHandlers } from './downloads.js'
 import { registerWorkflowHandlers } from './workflow-ipc.js'
 import { startDevelopmentUpdateGate } from './development-update-gate.js'
+import { developmentRestartSafetyScript } from './development-update-safety.js'
 import { macFullScreenChanged } from '../contracts/window-chrome.js'
 
 const currentDir = dirname(fileURLToPath(import.meta.url))
@@ -71,7 +72,7 @@ else void app.whenReady().then(() => {
   if (process.platform === 'darwin' && app.isPackaged && workflowEnabled && /^[a-f0-9]{40}$/.test(__OVELLE_RELEASE_SHA__)) {
     let disabledWindow: BrowserWindow | null = null
     const checkSafe = (window: BrowserWindow) => Promise.race([
-      window.webContents.executeJavaScript("document.querySelector('.workflow-app')?.getAttribute('data-dev-update-safe') === 'true' && !document.querySelector('form, input, textarea, [contenteditable=\"true\"], [role=\"dialog\"]')"),
+      window.webContents.executeJavaScript(developmentRestartSafetyScript),
       new Promise<boolean>(resolve => setTimeout(() => resolve(false), 1000)),
     ])
     const enableWindow = () => { if (disabledWindow && !disabledWindow.isDestroyed()) disabledWindow.setEnabled(true); disabledWindow = null }
