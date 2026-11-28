@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { createReadStream } from 'node:fs'
+import { createReadStream, realpathSync } from 'node:fs'
 import { chmod, lstat, mkdir, mkdtemp, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises'
 import { createConnection } from 'node:net'
 import { homedir } from 'node:os'
@@ -220,4 +220,4 @@ export async function runUpdater() {
   await writeFile(join(lock, 'pid'), String(process.pid), { mode: 0o600, flag: 'wx' })
   try { if (!await recoverInterruptedInstall()) await oneUpdate() } finally { await rm(lock, { recursive: true, force: true }) }
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) runUpdater().catch(error => { console.error(error.message); process.exitCode = 1 })
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) runUpdater().catch(error => { console.error(error.message); process.exitCode = 1 })

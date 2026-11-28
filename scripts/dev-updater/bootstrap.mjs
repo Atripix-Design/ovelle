@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
+import { realpathSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { chmod, lstat, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { inspectDevelopmentArchive } from './inspect-archive.mjs'
 
@@ -51,4 +52,4 @@ async function install() {
   catch { execFileSync('/bin/launchctl', ['bootstrap', domain, agent], { stdio: 'inherit' }) }
   console.log('Development updater installed. It will wait for a safe restart opportunity.')
 }
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) install().catch(error => { console.error(error.message); process.exitCode = 1 })
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) install().catch(error => { console.error(error.message); process.exitCode = 1 })

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { copyFile, mkdtemp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdtemp, mkdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -65,5 +65,18 @@ test('launcher reaches the independent recovery runner when the app bundle is mi
     const result = spawnSync(process.execPath, [join(state, 'launcher.mjs')], { env:{ ...process.env, HOME:home }, encoding:'utf8' })
     assert.equal(result.status, 0, result.stderr)
     assert.equal(await readFile(join(current, 'version'), 'utf8'), 'old')
+  } finally { await rm(home, { recursive:true, force:true }) }
+})
+
+test('the updater entry point runs when invoked through a symlinked path', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'ovelle-entry-'))
+  try {
+    const link = join(home, 'updater-link.mjs')
+    await symlink(join(import.meta.dirname, 'updater.mjs'), link)
+    const result = spawnSync(process.execPath, [link], { env:{ ...process.env, HOME:home }, encoding:'utf8' })
+    if (process.platform !== 'darwin' || process.arch !== 'arm64') {
+      assert.notEqual(result.status, 0)
+      assert.match(result.stderr, /limited to the development Apple silicon Mac/)
+    }
   } finally { await rm(home, { recursive:true, force:true }) }
 })
