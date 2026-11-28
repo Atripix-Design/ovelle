@@ -84,7 +84,7 @@ export async function handleSamlRequest(ctx: RequestContext, request: Request, d
       if (request.headers.get('Origin') !== new URL(settings.entryPoint).origin) throw new Stage0Error('forbidden')
       const input = await readSamlCallbackForm(request)
       const result = await completeSamlTransaction(ctx, settings, { ...input, browserBinding: binding.browserBinding }, deps.trustedIp, deps.budgetKey)
-      const headers = new Headers({ Location: result.kind === 'linked' ? '/account/security' : result.kind === 'enrollment' ? '/account/enroll' : '/account', 'Set-Cookie': bindingCookie(ctx, '', 0) })
+      const headers = new Headers({ Location: result.kind === 'linked' ? '/account/security' : result.kind === 'enrollment' ? '/account/enroll?flow=saml' : '/account', 'Set-Cookie': bindingCookie(ctx, '', 0) })
       headers.append('Set-Cookie', strictFlowCookie(ctx.config, 'prelogin', '', 0))
       if (result.kind === 'enrollment') headers.append('Set-Cookie', strictFlowCookie(ctx.config, 'saml_enrollment', `${settings.connectionId}.${result.token}`, Math.max(0, Math.floor((result.expiresAt - ctx.clock.now()) / 1000))))
       if (result.kind === 'signed_in') {

@@ -21,4 +21,9 @@
 .signin-provider > .ov-action-surface { height:52px; border-radius:10px; }
 .signin-provider-content { display:flex; align-items:center; justify-content:center; gap:18px; font-size:16px; font-weight:600; }
 .signin-provider-content svg { width:24px; height:24px; flex:none; }
+.signin-mode { margin-top:24px; border:0; padding:4px; background:transparent; color:#00598a; font:600 14px/20px Inter,ui-sans-serif,system-ui,sans-serif; cursor:pointer; }
+.signin-mode:focus-visible { outline:2px solid #00598a; outline-offset:2px; }
+.signin-mode:disabled { opacity:.6; cursor:not-allowed; }
+.signin-sso-field { text-align:left; }
+.signin-sso-field p { margin:0; font-size:14px; }
 @media (max-width:480px) { .signin-page .desktop-approval-card { margin-top:32px; padding:28px 20px; } .signin-page .desktop-approval-card h1 { font-size:27px; } }

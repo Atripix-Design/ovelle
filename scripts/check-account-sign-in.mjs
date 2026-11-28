@@ -8,8 +8,9 @@ try {
   let invalid = true, posts = 0, prelogins = 0
   await context.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url())
-    if (url.origin === 'https://challenges.cloudflare.com') return route.fulfill({ status: 200, contentType: 'text/javascript', body: `window.turnstile={render:(element,options)=>{window.finishVerification=options.callback;return 'widget'},remove:()=>{},reset:()=>{}}` })
+    if (url.origin === 'https://challenges.cloudflare.com') return route.fulfill({ status: 200, contentType: 'text/javascript', body: `window.turnstile={render:(element,options)=>{window.verificationAction=options.action;window.finishVerification=options.callback;return 'widget'},remove:()=>{},reset:()=>{}}` })
     if (url.origin === 'https://login.microsoftonline.com') return route.fulfill({ status: 200, body: 'Provider fixture' })
+    if (url.origin === 'https://idp.example.test') return route.fulfill({ status: 200, body: 'SSO fixture' })
     if (url.origin !== 'https://dev.ovelle.org') return route.abort()
     if (url.pathname === '/account/sign-in') return route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><div id="root"></div><script type="module" src="/fixture.js"></script>' })
     if (url.pathname === '/fixture.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: bundle.outputFiles[0].text })
@@ -17,6 +18,11 @@ try {
     if (url.pathname === '/api/v1/auth/oidc/microsoft/start') {
       posts++; assert.equal(request.headers()['x-csrf-token'], csrf); assert.deepEqual(request.postDataJSON(), { turnstileToken: 'fixture-token' })
       return route.fulfill({ status: 200, json: { authorizationUrl: invalid ? 'https://evil.example/steal' : 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize?state=fixture' } })
+    }
+    if (url.pathname === '/api/v1/auth/saml/start') {
+      assert.equal(request.headers()['x-csrf-token'], csrf)
+      assert.deepEqual(request.postDataJSON(), { connectionId: 'org-code', turnstileToken: 'saml-token' })
+      return route.fulfill({ status: 200, json: { authorizationUrl: 'https://idp.example.test/sso?SAMLRequest=fixture' } })
     }
     return route.abort()
   })
@@ -37,5 +43,14 @@ try {
   await microsoft.click()
   await page.getByText('Provider fixture').waitFor()
   assert.equal(posts, 2)
+  const sso = await context.newPage()
+  await sso.goto('https://dev.ovelle.org/account/sign-in')
+  await sso.waitForFunction(() => window.verificationAction === 'oidc_login')
+  await sso.getByRole('button', { name: 'Continue with organization SSO' }).click()
+  await sso.waitForFunction(() => window.verificationAction === 'saml_login')
+  await sso.getByLabel('Organization SSO code').fill('org-code')
+  await sso.evaluate(() => window.finishVerification('saml-token'))
+  await sso.getByRole('button', { name: 'Continue with SSO' }).click()
+  await sso.getByText('SSO fixture').waitFor()
   console.log('Account sign-in page: single prelogin, verification gate, CSRF and fixed provider redirects passed with simulated widget and HTTP.')
 } finally { await browser.close() }

@@ -4,11 +4,12 @@ import { createStage0Backend } from './stage0/backend'
 
 interface Env { APP_ENV: string; DB: D1Database; AUTH_EMAIL?: SendEmail; [key: string]: unknown }
 
-/** This development-only surface intentionally excludes SAML, recovery,
- * invitations and unrelated administration until their rollout is reviewed. */
+/** This development-only surface intentionally excludes identity linking,
+ * recovery, invitations and unrelated administration until rollout is reviewed. */
 function workflowPath(path: string): boolean {
   if (['/api/v1/auth/prelogin', '/api/v1/auth/enrollment', '/api/v1/auth/enrollment/contact', '/api/v1/auth/enrollment/confirm', '/api/v1/me', '/api/v1/auth/logout', '/api/v1/auth/logout-all', '/api/v1/auth/desktop/requests', '/api/v1/auth/desktop/exchange', '/api/v1/auth/desktop/approve', '/api/v1/native/me', '/api/v1/native/auth/logout', '/api/v1/native/me/organizations', '/api/v1/native/organizations'].includes(path)) return true
   if (/^\/api\/v1\/auth\/oidc\/(google|microsoft)\/(start|callback)$/.test(path)) return true
+  if (/^\/api\/v1\/auth\/saml\/(start|callback|enrollment(?:\/(contact|confirm))?)$/.test(path)) return true
   if (/^\/api\/v1\/auth\/passkeys\/(register|step-up)\/(start|finish)$/.test(path)) return true
   return /^\/api\/v1\/native\/organizations\/[^/]+\/(?:programs|locations|volunteers(?:\/search)?|volunteer-schedule|volunteer-readiness(?:\/(?:decision|evidence))?|volunteer-occurrences\/[^/]+(?:\/(?:roster|roles|publish|waitlist)|\/roles\/[^/]+\/criteria)?|volunteer-assignments(?:\/[^/]+\/(?:check-in|check-out|hours|cancel|presence|corrections))?|volunteer-hours(?:\/[^/]+\/(?:review|history|clarification))?|volunteer-waitlist\/[^/]+\/(?:offers|withdraw)|volunteer-offers\/[^/]+\/(?:confirm|withdraw)|volunteer-corrections(?:\/[^/]+\/resolve)?|volunteer-service-history)$/.test(path)
 }

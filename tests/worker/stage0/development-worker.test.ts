@@ -31,7 +31,8 @@ it('admits only reviewed development routes through direct Cloudflare edge metad
     const denied = await worker.fetch(request('/api/v1/auth/prelogin', input), env)
     expect(denied.status).toBe(503); expect(denied.headers.get('Cache-Control')).toBe('no-store')
   }
-  expect((await worker.fetch(request('/api/v1/auth/saml/start', { edge: true, ip: '192.0.2.9' }), env)).status).toBe(404)
+  expect((await worker.fetch(request('/api/v1/auth/saml/start', { edge: true, ip: '192.0.2.9' }), env)).status).toBe(405)
+  expect((await worker.fetch(request('/api/v1/auth/saml/link', { edge: true, ip: '192.0.2.9' }), env)).status).toBe(404)
   expect((await worker.fetch(request('/api/v1/auth/recovery/consume', { edge: true, ip: '192.0.2.9' }), env)).status).toBe(404)
   expect((await worker.fetch(request('/api/v1/organizations', { edge: true, ip: '192.0.2.9' }), env)).status).toBe(404)
   expect((await worker.fetch(request('/api/v1/native/me', { edge: true, ip: '192.0.2.9' }), env)).status).toBe(401)

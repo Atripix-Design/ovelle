@@ -12,6 +12,7 @@ import { createAuthMailer } from './auth/mail'
 import { createOidcSettingsResolver } from './auth/oidc/settings'
 import { handleOidcRequest } from './auth/oidc/routes'
 import { handleSamlRequest, type SamlHttpDependencies } from './auth/saml/routes'
+import { createSamlSettingsResolver } from './auth/saml/settings'
 import { handlePasskeyRequest } from './auth/passkeys/routes'
 import { handleRecoveryCodeRequest, handleRecoveryRequest } from './auth/recovery-routes'
 import { handleDesktopAuthRequest } from './auth/desktop-routes'
@@ -94,7 +95,7 @@ export function createStage0Backend(bindings: Record<string, unknown>, resources
   const clock = Object.freeze({ now: resources.clock ? resources.clock.now.bind(resources.clock) : () => Date.now() })
   const ids = Object.freeze({ next: resources.ids ? resources.ids.next.bind(resources.ids) : () => crypto.randomUUID() })
   const { providerFetch, turnstileFetch } = resources
-  const getSamlSettings = resources.getSamlSettings ?? (async () => { throw new Stage0Error('configuration') })
+  const getSamlSettings = resources.getSamlSettings ?? createSamlSettingsResolver(db, bindings)
   const turnstileSecret = bindings.TURNSTILE_SECRET_KEY as string
 
   async function serve(transport: Principal['transport'], request: Request, trustedIp: string): Promise<Response> {

@@ -19,7 +19,7 @@ async function enroll(extra: Partial<Parameters<typeof signedSamlResponse>[0]> =
   const body = new URLSearchParams({ RelayState: url.searchParams.get('RelayState')!, SAMLResponse: encodedSaml(signedSamlResponse({ now, callback: origin + '/api/v1/auth/saml/callback', requestId, responseId: '_r-' + requestId, assertionId: '_a-' + requestId, audience: settings.audience, subject: 'new-person-001', ...extra })) })
   const callback = () => handleSamlRequest(f.ctx, new Request(origin + '/api/v1/auth/saml/callback', { method: 'POST', body, headers: { Origin: 'https://identity.example.test', Cookie: 'ovelle_local_saml=saml-a.' + started.browserBinding } }), deps)
   const response = await callback()
-  expect(response.status).toBe(303); expect(response.headers.get('Location')).toBe('/account/enroll')
+  expect(response.status).toBe(303); expect(response.headers.get('Location')).toBe('/account/enroll?flow=saml')
   const line = response.headers.getSetCookie().find(x => x.startsWith('ovelle_local_saml_enrollment='))!
   expect(line).toContain('HttpOnly; SameSite=Strict'); expect(line).not.toContain('Domain=')
   const cookie = line.split(';')[0]

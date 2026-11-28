@@ -98,7 +98,7 @@ async function runBrowser(engine) {
     await wrongMode.context.close()
 
     const enrollment = await start('new-browser-person'), beforeEnrollment = await counts()
-    await submit(enrollment.page, '/account/enroll')
+    await submit(enrollment.page, '/account/enroll?flow=saml')
     const pending = await counts()
     assert.equal(pending.accounts, beforeEnrollment.accounts); assert.equal(pending.sessions, beforeEnrollment.sessions)
     assert.equal(pending.saml_enrollments, beforeEnrollment.saml_enrollments + 1)
