@@ -30,6 +30,7 @@ if (!existsSync(runner)) { console.error('Verified updater program is unavailabl
     } catch { console.error('Installed updater integrity check failed.'); process.exit(1) }
   }
 }
-const result = spawnSync(process.execPath, [runner], { stdio: 'inherit' })
+// launchd may omit HOME; gh needs the user's normal configuration directory.
+const result = spawnSync(process.execPath, [runner], { stdio: 'inherit', env: { ...process.env, HOME: homedir() } })
 if (result.error) { console.error('Could not start development updater.'); process.exit(1) }
 process.exit(result.status ?? 1)
