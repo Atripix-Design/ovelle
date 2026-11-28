@@ -38,3 +38,12 @@ it('refuses a changed issuer, organization or connection version', async () => {
     await expect(createSamlSettingsResolver(fixture.db, bindings([{ ...profile(), ...changed }]))('saml-a')).rejects.toMatchObject({ code: 'configuration' })
   }
 })
+
+it('does not read or validate SAML configuration until an SSO profile is requested', async () => {
+  let reads = 0
+  const get = createSamlSettingsResolver(fixture.db, { get AUTH_SAML_PROFILES() { reads++; return JSON.stringify([profile()]) } })
+  expect(reads).toBe(0)
+  await get('saml-a')
+  await get('saml-a')
+  expect(reads).toBe(1)
+})
