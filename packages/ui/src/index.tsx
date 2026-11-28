@@ -2,7 +2,7 @@ import type { AnchorHTMLAttributes, ButtonHTMLAttributes, CSSProperties, ReactNo
 import { useMaterial } from './material.js';
 import type { MaterialProps, Tone } from './material.js';
 import { FigmaAsset } from './figma-assets.js';
-export { OvelleProvider, glassVariables, normalizeFrost } from './material.js';
+export { OvelleProvider, glassVariables, normalizeFrost, useOvelleSettings } from './material.js';
 export type { Material, MaterialProps, MaterialSettings, Tone } from './material.js';
 
 type Visual = MaterialProps & { className?: string; style?: CSSProperties };
@@ -65,3 +65,5 @@ export { websiteImages } from './website-assets.js';
 
 export { SiteFooter } from './site-footer.js';
 export type { SiteFooterProps, SiteFooterLinkGroup, SiteFooterLink } from './site-footer.js';
+
+export { mountFooterTide } from './footer-tide.js';

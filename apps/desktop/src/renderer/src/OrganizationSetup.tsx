@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
-import { Button, Field } from '@ovelle/ui'
+import { Button, Field, mountFooterTide, useOvelleSettings } from '@ovelle/ui'
 import tide from './onboarding-tide.svg'
 import { addressLimit, useAddressSuggestions } from './onboarding-address'
 import './organization-setup.css'
@@ -39,6 +39,17 @@ function fieldError(key: Detail, raw: string) {
 
 /** Compose shared controls without moving the service’s passkey or write authority into the renderer. */
 export default function OrganizationSetup(props: Props) {
+  const tideCanvas = useRef<HTMLCanvasElement>(null)
+  const { reduceMotion } = useOvelleSettings()
+  useEffect(() => {
+    if (!tideCanvas.current) return
+    const preference = matchMedia('(prefers-reduced-motion: reduce)')
+    const renderer = mountFooterTide(tideCanvas.current, { motion: false, dark: false, artwork: true })
+    const updateMotion = () => renderer.setMotion(!reduceMotion && !preference.matches)
+    preference.addEventListener('change', updateMotion)
+    updateMotion()
+    return () => { preference.removeEventListener('change', updateMotion); renderer.dispose() }
+  }, [reduceMotion])
   const [details, setDetails] = useState<Details>(() => ({
     name: '', contactEmail: '', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', firstProgram: '', firstLocation: '',
   }))
@@ -228,6 +239,7 @@ export default function OrganizationSetup(props: Props) {
     </div>
     <div className="organization-setup__art" aria-hidden="true">
       <img src={tide} alt="" width="960" height="1022" />
+      <canvas ref={tideCanvas} className="organization-setup__tide" />
     </div>
   </main>
 }
