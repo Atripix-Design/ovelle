@@ -18,7 +18,7 @@ function query(path, command) {
 test('the local gate refuses interruption until the app explicitly reports it is safe', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'ovelle-gate-')), socketPath = join(dir, 'gate.sock')
   let safe = false, quits = 0
-  const close = await startDevelopmentUpdateGate({ socketPath, revision: 'a'.repeat(40), inspect: async () => safe, prepare: async () => safe, quit: () => quits++ })
+  const close = await startDevelopmentUpdateGate({ socketPath, revision: 'a'.repeat(40), inspect: async () => safe, prepare: async () => safe, cancel: () => {}, quit: () => quits++ })
   try {
     assert.deepEqual(await query(socketPath, 'status'), { revision: 'a'.repeat(40), safe: false })
     assert.deepEqual(await query(socketPath, 'prepare'), { ready: false })
@@ -27,5 +27,24 @@ test('the local gate refuses interruption until the app explicitly reports it is
     safe = true
     assert.deepEqual(await query(socketPath, 'prepare'), { ready: true })
     assert.equal(quits, 1)
+  } finally { close(); await rm(dir, { recursive: true, force: true }) }
+})
+
+test('a disconnected installer cancels a pending restart instead of quitting', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ovelle-gate-')), socketPath = join(dir, 'gate.sock')
+  let release, cancelled = 0, quits = 0
+  const close = await startDevelopmentUpdateGate({ socketPath, revision: 'b'.repeat(40), inspect: async () => true,
+    prepare: () => new Promise(resolve => { release = resolve }), cancel: () => cancelled++, quit: () => quits++ })
+  try {
+    const client = createConnection(socketPath)
+    await new Promise(resolve => client.once('connect', resolve))
+    client.write('prepare\n')
+    for (let i = 0; !release && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 2))
+    assert.ok(release)
+    client.destroy()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    release(true)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(cancelled, 1); assert.equal(quits, 0)
   } finally { close(); await rm(dir, { recursive: true, force: true }) }
 })

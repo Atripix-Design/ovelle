@@ -69,6 +69,12 @@ else void app.whenReady().then(() => {
   }
   createWindow()
   if (process.platform === 'darwin' && app.isPackaged && workflowEnabled && /^[a-f0-9]{40}$/.test(__OVELLE_RELEASE_SHA__)) {
+    let disabledWindow: BrowserWindow | null = null
+    const checkSafe = (window: BrowserWindow) => Promise.race([
+      window.webContents.executeJavaScript("document.querySelector('.workflow-app')?.getAttribute('data-dev-update-safe') === 'true' && !document.querySelector('form, input, textarea, [contenteditable=\"true\"], [role=\"dialog\"]')"),
+      new Promise<boolean>(resolve => setTimeout(() => resolve(false), 1000)),
+    ])
+    const enableWindow = () => { if (disabledWindow && !disabledWindow.isDestroyed()) disabledWindow.setEnabled(true); disabledWindow = null }
     void startDevelopmentUpdateGate({
       socketPath: join(app.getPath('userData'), 'development-updater', 'gate.sock'),
       revision: __OVELLE_RELEASE_SHA__,
@@ -77,7 +83,7 @@ else void app.whenReady().then(() => {
         if (hasPendingWorkflow() || windows.length > 1) return false
         if (windows.length === 0) return true
         // Only the idle workspace opts in; setup, dialogs and editing defer updates.
-        return Boolean(await windows[0].webContents.executeJavaScript("document.querySelector('.workflow-app')?.getAttribute('data-dev-update-safe') === 'true' && !document.querySelector('form, input, textarea, [contenteditable=\"true\"], [role=\"dialog\"]')")) && !hasPendingWorkflow()
+        return Boolean(await checkSafe(windows[0])) && !hasPendingWorkflow()
       },
       prepare: async () => {
         const windows = BrowserWindow.getAllWindows()
@@ -85,12 +91,14 @@ else void app.whenReady().then(() => {
         if (windows.length === 0) return true
         const window = windows[0]
         window.setEnabled(false)
+        disabledWindow = window
         try {
-          const safe = await window.webContents.executeJavaScript("document.querySelector('.workflow-app')?.getAttribute('data-dev-update-safe') === 'true' && !document.querySelector('form, input, textarea, [contenteditable=\"true\"], [role=\"dialog\"]')")
-          if (!safe || hasPendingWorkflow()) { window.setEnabled(true); return false }
+          const safe = await checkSafe(window)
+          if (!safe || hasPendingWorkflow()) { enableWindow(); return false }
           return true
-        } catch { window.setEnabled(true); return false }
+        } catch { enableWindow(); return false }
       },
+      cancel: enableWindow,
       quit: () => app.quit(),
     }).catch(() => { /* An unavailable gate leaves the running app untouched. */ })
   }

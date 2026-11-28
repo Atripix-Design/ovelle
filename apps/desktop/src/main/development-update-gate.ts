@@ -9,6 +9,7 @@ export async function startDevelopmentUpdateGate(options: {
   revision: string
   inspect: () => Promise<boolean>
   prepare: () => Promise<boolean>
+  cancel: () => void
   quit: () => void
 }) {
   if (!/^[a-f0-9]{40}$/.test(options.revision)) throw new Error('A verified development revision is required')
@@ -41,9 +42,14 @@ export async function startDevelopmentUpdateGate(options: {
       if (request !== 'prepare\n' || preparing) { socket.end('{"ready":false}\n'); return }
       preparing = true
       void options.prepare().then(ready => {
-        if (!ready) { preparing = false; socket.end('{"ready":false}\n'); return }
-        socket.end('{"ready":true}\n', () => options.quit())
-      }).catch(() => { preparing = false; socket.end('{"ready":false}\n') })
+        if (!ready) { preparing = false; if (!socket.destroyed) socket.end('{"ready":false}\n'); return }
+        // The installer can disappear while the renderer is being checked.
+        // Re-enable the window if the acknowledgement cannot be delivered.
+        if (socket.destroyed) { preparing = false; options.cancel(); return }
+        let committed = false
+        socket.once('close', () => { if (!committed) { preparing = false; options.cancel() } })
+        socket.end('{"ready":true}\n', () => { committed = true; options.quit() })
+      }).catch(() => { preparing = false; options.cancel(); if (!socket.destroyed) socket.end('{"ready":false}\n') })
     })
   })
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(options.socketPath, () => { server.off('error', reject); resolve() }) })
