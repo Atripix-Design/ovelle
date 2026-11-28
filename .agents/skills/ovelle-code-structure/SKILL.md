@@ -18,7 +18,7 @@ native capability boundaries; do not move checks out of their enforcement point.
 Apply the function, file and abstraction review criteria in the contract. Run the
 architecture check and meaningful behavior verification. Inspect failures rather
 than widening boundaries or updating baselines to accommodate them. For component
-changes, follow the repository's existing Figma workflow.
+changes, follow the repository's Penpot workflow.
 
 Before claiming completion, check every completion requirement in the contract
 against current files and output. Report exceptions and verification limitations.

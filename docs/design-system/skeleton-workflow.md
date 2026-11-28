@@ -1,6 +1,6 @@
 # Dynamic page loading
 
-Use `LoadingBoundary` from `@ovelle/ui` around the real data-dependent portion of a page. Keep navigation and loading/retry controls outside it. There is no Skeleton sheet in Figma and no component-to-mask registry.
+Use `LoadingBoundary` from `@ovelle/ui` around the real data-dependent portion of a page. Keep navigation and loading/retry controls outside it. There is no separate Skeleton sheet and no component-to-mask registry.
 
 ```tsx
 <LoadingBoundary loading={isFetching} label="Loading contacts…">
@@ -14,4 +14,4 @@ Initial loading requires a rendered expected layout. The boundary cannot know th
 
 For unusual custom artwork, mark its outer element `data-skeleton="block"`. Exclude decorative content using `data-skeleton="ignore"`. These are optional semantic overrides, not a per-component registry.
 
-For every new or changed component/page, check loaded/loading geometry at wide and narrow widths, multiline wrapping, asynchronous media, keyboard exclusion while loading and restored interaction afterward. Run `npm run check:components` and `npm run check:loading` in website and desktop previews. A loading state needs runtime evidence; it does not need a duplicated native Figma component.
+For every new or changed component/page, check loaded/loading geometry at wide and narrow widths, multiline wrapping, asynchronous media, keyboard exclusion while loading and restored interaction afterward. Run `npm run check:components` and `npm run check:loading` in website and desktop previews. A loading state needs runtime evidence; it does not need a duplicated design component.
