@@ -91,6 +91,8 @@ else void app.whenReady().then(() => {
         if (hasPendingWorkflow() || windows.length > 1) return false
         if (windows.length === 0) return true
         const window = windows[0]
+        // Check focus before disabling the window, which can blur an active editor.
+        try { if (!await checkSafe(window) || hasPendingWorkflow()) return false } catch { return false }
         window.setEnabled(false)
         disabledWindow = window
         try {
