@@ -35,6 +35,7 @@ describe('authentication mail binding', () => {
     ['verification', verification],
     ['verification', `${verification}&flow=saml`],
     ['verification', `${verification}&flow=password`],
+    ['verification', `${verification}&flow=password-reset`],
     ['staff_invitation', invitation],
   ] as const)('composes a single safe %s message with its exact fragment link', async (kind, url) => {
     const t = transport()
@@ -44,7 +45,7 @@ describe('authentication mail binding', () => {
     const message = t.messages[0]
     expect(message.from).toEqual({ email: 'accounts@auth.example.test', name: 'Ovelle' })
     expect(message.to).toEqual({ email: 'person@example.test', name: '' })
-    expect(message.subject).toMatch(kind === 'verification' ? /verify/i : /invitation/i)
+    expect(message.subject).toMatch(url.endsWith('&flow=password-reset') ? /reset/i : kind === 'verification' ? /verify/i : /invitation/i)
     expect(message.text).toContain(url)
     const links = [...message.html!.matchAll(/href="([^"]+)"/g)].map(match => match[1].replaceAll('&amp;', '&'))
     expect(links).toEqual([url])

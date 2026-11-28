@@ -1,7 +1,7 @@
 import { encodeBase64Url } from '../../domain/base64url'
 import { Stage0Error } from '../../errors'
 
-type Purpose = 'registration' | 'login' | 'signup'
+type Purpose = 'registration' | 'login' | 'signup' | 'reset'
 const encoder = new TextEncoder(), decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false })
 async function importKey(value: Uint8Array): Promise<CryptoKey> {
   if (!(value instanceof Uint8Array) || value.byteLength !== 32) throw new Stage0Error('configuration')

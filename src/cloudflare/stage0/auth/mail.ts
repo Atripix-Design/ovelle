@@ -28,12 +28,15 @@ function compose(origin: string, sender: string, input: AuthEmail): EmailMessage
   const prefix = `${origin}${path}#token=`
   if (!url.startsWith(prefix)) throw new Stage0Error('invalid_input')
   const suffix = url.slice(prefix.length)
-  const token = kind === 'verification' ? suffix.replace(/&flow=(?:saml|password)$/, '') : suffix
+  const token = kind === 'verification' ? suffix.replace(/&flow=(?:saml|password|password-reset)$/, '') : suffix
   if (!secretPattern.test(token)) throw new Stage0Error('invalid_input')
   const verification = kind === 'verification'
-  const subject = verification ? 'Verify your Ovelle contact email' : 'Your Ovelle staff invitation'
-  const action = verification ? 'Review and confirm your contact email' : 'Review your staff invitation'
-  const explanation = verification
+  const reset = verification && suffix.endsWith('&flow=password-reset')
+  const subject = reset ? 'Reset your Ovelle password' : verification ? 'Verify your Ovelle contact email' : 'Your Ovelle staff invitation'
+  const action = reset ? 'Continue resetting your password' : verification ? 'Review and confirm your contact email' : 'Review your staff invitation'
+  const explanation = reset
+    ? 'This link expires within 15 minutes. Opening it does not reset your password; complete the steps in the browser where you started your request.'
+    : verification
     ? 'This link expires within 15 minutes and may expire sooner when your sign-in attempt ends. Opening it does not confirm your email; confirmation requires an explicit action in Ovelle.'
     : 'This invitation expires after 72 hours. Opening it does not grant access; acceptance requires the intended verified account in Ovelle.'
   return {

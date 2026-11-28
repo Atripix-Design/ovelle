@@ -15,6 +15,7 @@ const fixture = await build({ stdin: { resolveDir: process.cwd(), loader: 'ts', 
   import { startPasswordLogin, finishPasswordLogin } from './src/cloudflare/stage0/auth/password/login';
   import { beginPasswordSignup, confirmPasswordSignupEmail } from './src/cloudflare/stage0/auth/password/signup';
   import { startSignupCredential, proveSignupCredential, finishPasswordSignup } from './src/cloudflare/stage0/auth/password/signup-credential';
+  import { beginPasswordReset, confirmPasswordResetEmail, startResetCredential, proveResetCredential, finishPasswordReset } from './src/cloudflare/stage0/auth/password/reset';
   const key = new Uint8Array(32).fill(7);
   let inbox = '';
   export default { async fetch(request, env) {
@@ -29,6 +30,11 @@ const fixture = await build({ stdin: { resolveDir: process.cwd(), loader: 'ts', 
       if(input.op==='signup-registration') return Response.json(await startSignupCredential(ctx,input,setup,server));
       if(input.op==='signup-prove') return Response.json(await proveSignupCredential(ctx,input,setup,key,server));
       if(input.op==='signup-finish') return Response.json(await finishPasswordSignup(ctx,input,setup,key,server));
+      if(input.op==='reset-start') return Response.json(await beginPasswordReset(ctx,{email:input.email,ip:'192.0.2.5'},budget));
+      if(input.op==='reset-confirm') { await confirmPasswordResetEmail(ctx,{token:input.token,binding:input.binding,contact:input.contact,ip:'192.0.2.5'},budget); return new Response(null,{status:204}); }
+      if(input.op==='reset-registration') return Response.json(await startResetCredential(ctx,input,setup,server));
+      if(input.op==='reset-prove') return Response.json(await proveResetCredential(ctx,input,setup,key,server));
+      if(input.op==='reset-finish') { await finishPasswordReset(ctx,input,setup,key,server); return new Response(null,{status:204}); }
       if(input.op==='login-start') return Response.json(await startPasswordLogin(ctx,{email:input.email,request:input.request,ip:input.ip || '192.0.2.1'},setup,key,budget,server));
       if(input.op==='login-finish') return Response.json(await finishPasswordLogin(ctx,{token:input.token,binding:input.binding,ticket:input.ticket,request:input.request,ip:input.ip || '192.0.2.1'},setup,key,budget,server));
       const principal = await resolveSession(ctx,input.session,'browser');
@@ -84,6 +90,26 @@ try {
   const signupLoginCompleted = await call('login-finish', { setup, token: signupLogin.token, binding: signupLogin.binding, ticket: signupLogin.ticket, request: signupLoginResult.finishLoginRequest, ip: '192.0.2.4' })
   assert.equal(signupLoginCompleted.status, 200)
   assert.equal((await signupLoginCompleted.json()).principal.method, 'password')
+  const reset = await (await call('reset-start', { email: 'signup@example.test' })).json()
+  const resetUrl = (await (await call('inbox')).json()).url
+  const resetContact = new URLSearchParams(new URL(resetUrl).hash.slice(1)).get('token')
+  assert.equal((await call('reset-confirm', { ...reset, contact: resetContact })).status, 204)
+  const newPassword = 'synthetic-new-password', resetRegistration = opaque.client.startRegistration({ password: newPassword })
+  const resetResponse = await (await call('reset-registration', { ...reset, setup, request: resetRegistration.registrationRequest })).json()
+  const resetRecord = opaque.client.finishRegistration({ password: newPassword, clientRegistrationState: resetRegistration.clientRegistrationState, registrationResponse: resetResponse.response, keyStretching }).registrationRecord
+  const resetClient = opaque.client.startLogin({ password: newPassword })
+  const resetProof = await (await call('reset-prove', { ...reset, setup, record: resetRecord, request: resetClient.startLoginRequest })).json()
+  const resetResult = opaque.client.finishLogin({ password: newPassword, clientLoginState: resetClient.clientLoginState, loginResponse: resetProof.response, keyStretching })
+  const resetPayload = { ...reset, setup, record: resetRecord, ticket: resetProof.ticket, request: resetResult.finishLoginRequest }
+  assert.equal((await call('reset-finish', resetPayload)).status, 204)
+  assert.equal((await call('reset-finish', resetPayload)).status, 400)
+  const oldPasswordClient = opaque.client.startLogin({ password })
+  const afterReset = await (await call('login-start', { email: 'signup@example.test', setup, request: oldPasswordClient.startLoginRequest, ip: '192.0.2.6' })).json()
+  assert.equal(opaque.client.finishLogin({ password, clientLoginState: oldPasswordClient.clientLoginState, loginResponse: afterReset.response, keyStretching }), undefined)
+  const newPasswordClient = opaque.client.startLogin({ password: newPassword })
+  const newPasswordStart = await (await call('login-start', { email: 'signup@example.test', setup, request: newPasswordClient.startLoginRequest, ip: '192.0.2.7' })).json()
+  const newPasswordFinish = opaque.client.finishLogin({ password: newPassword, clientLoginState: newPasswordClient.clientLoginState, loginResponse: newPasswordStart.response, keyStretching })
+  assert.equal((await call('login-finish', { setup, token: newPasswordStart.token, binding: newPasswordStart.binding, ticket: newPasswordStart.ticket, request: newPasswordFinish.finishLoginRequest, ip: '192.0.2.7' })).status, 200)
   const registration = opaque.client.startRegistration({ password })
   const begun = await call('begin', { session, setup, request: registration.registrationRequest })
   assert.equal(begun.status, 200)
@@ -136,5 +162,5 @@ try {
   const staleResult = opaque.client.finishLogin({ password, clientLoginState: staleClient.clientLoginState, loginResponse: staleStart.response, keyStretching })
   await db.prepare("UPDATE accounts SET disabled_at=? WHERE id='fixture-account'").bind(Date.now()).run()
   assert.equal((await call('login-finish', { setup, token: staleStart.token, binding: staleStart.binding, ticket: staleStart.ticket, request: staleResult.finishLoginRequest })).status, 400)
-  console.log('OPAQUE_SIGNUP_REGISTRATION_AND_LOGIN_BOUNDARIES_VERIFIED: real synthetic protocol, verified-email signup, encrypted tickets, D1 guards, unknown response, tamper, invalid proof, credential rotation, disabled account and replay; isolated fixture only')
+  console.log('OPAQUE_SIGNUP_RESET_AND_LOGIN_BOUNDARIES_VERIFIED: real synthetic protocol, verified-email signup and reset, encrypted tickets, D1 guards, old/new passwords, unknown response, tamper, disabled account and replay; isolated fixture only')
 } finally { await runtime.dispose() }

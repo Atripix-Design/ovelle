@@ -38,7 +38,17 @@ organization membership. Existing addresses suppress delivery, and an account
 claimed during the ceremony prevents completion. These services are not exposed
 by an HTTP route; verification mail for this flow is not yet a working public
 journey. An adapter must provide admission, rate limits, CSRF, exact Origin,
-Turnstile, safe cookies, and generic responses. Email recovery is still absent.
+Turnstile, safe cookies, and generic responses. Public email recovery is not yet available.
+
+Migration `0024_password_reset_transactions.sql` and internal reset services
+add browser-bound email verification and proof of a replacement credential. A
+single guarded write appends the new credential version, moves its active pointer,
+increments the account security epoch, revokes sessions and appends a reset event.
+The reset does not issue a session. Organization owners and active admins are
+ineligible for email-only reset, including if their role changes before commit;
+the existing stronger recovery remains separate. This has no public adapter or
+deployed mail journey. A future adapter must enforce the same Origin, CSRF,
+Turnstile, admission, generic error and browser-cookie requirements as signup.
 Ticket encryption uses a random 96-bit AES-GCM nonce and a separate 32-byte key.
 Before rollout, define key generation, protected storage, instance consistency,
 rotation, and an operation bound to keep nonce collisions acceptably unlikely;
@@ -54,7 +64,7 @@ indistinguishability, account authorization or resistance to application attacks
 The package's published [2023 security review](https://7asecurity.com/reports/pentest-report-opaque.pdf)
 predates this fixture and does not audit this adaptation or Ovelle's integration.
 `npm run test:stage0-opaque-boundary` also exercises the real synthetic OPAQUE
-exchange through the email signup, encrypted proof and login boundaries and ephemeral D1, with
+exchange through the email signup, reset, encrypted proof and login boundaries and ephemeral D1, with
 tampered tickets, altered records, wrong finish, credential changes, disabled
 accounts and replay checks. It uses a test-only
 adapter and synthetic setup; it is not the deployed application.
