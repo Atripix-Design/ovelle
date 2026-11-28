@@ -516,7 +516,8 @@ export default function LiveWorkspace() {
   };
 
   return (
-    <div className="workflow-app" data-workspace={hasWorkspace || undefined} data-organization-setup={settingUp || previewOpen || undefined}>
+    <div className="workflow-app" data-workspace={hasWorkspace || undefined} data-organization-setup={settingUp || previewOpen || undefined}
+      data-dev-update-safe={hasWorkspace && screen === "today" && !busy && !previewOpen && !addingShift && !addingVolunteer && !locationPending ? "true" : "false"}>
       <header className="workflow-topbar">
         {hasWorkspace && organization
           ? <strong className="workspace-organization" title={organization.name}>{organization.name}</strong>

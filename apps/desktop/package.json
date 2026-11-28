@@ -56,7 +56,12 @@
         "dmg"
       ],
       "category": "public.app-category.education",
-      "identity": null
+      "identity": null,
+      "extraResources": [{
+        "from": "../../scripts/dev-updater",
+        "to": "dev-updater",
+        "filter": ["updater.mjs", "manifest.mjs", "update-policy.mjs"]
+      }]
     },
     "win": {
       "target": [

@@ -103,6 +103,8 @@ jobs:
       - run: npm run check
       - run: npm run test:architecture
       - run: npm run test:macos-window-visual
+      - run: node --experimental-strip-types --test apps/desktop/src/main/development-update-gate.test.mjs
+      - run: node --test scripts/dev-updater/*.test.mjs
       - run: npm run test:browser-tooling
       - run: npm run check:download-email
       - run: npm run test:stage0 -- --maxWorkers=1
@@ -233,6 +235,15 @@ jobs:
           DELIVERY_SOURCE_REF: ${{ github.ref }}
           APP_ENV: ${{ steps.source.outputs.environment }}
         run: node scripts/ci/publish-github-release.mjs "$APP_ENV"
+      - name: Sign the verified development Mac update
+        if: github.ref == 'refs/heads/development'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DELIVERY_SOURCE_EVENT: ${{ github.event_name }}
+          DELIVERY_SOURCE_SHA: ${{ github.sha }}
+          DELIVERY_SOURCE_REF: ${{ github.ref }}
+          OVELLE_DEV_UPDATE_SIGNING_KEY: ${{ secrets.OVELLE_DEV_UPDATE_SIGNING_KEY }}
+        run: node scripts/dev-updater/publish-manifest.mjs
       - name: Upload packages and deploy Worker
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}

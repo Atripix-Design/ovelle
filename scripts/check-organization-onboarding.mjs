@@ -277,8 +277,11 @@ try {
   const preview = button('Preview onboarding')
   assert.equal(await preview.count(), expectPreview ? 1 : 0)
   if (expectPreview) {
+    await page.locator('.workflow-app[data-dev-update-safe="true"]').waitFor()
+    assert.equal(await page.locator('form, input, textarea, [contenteditable="true"], [role="dialog"]').count(), 0)
     await preview.click()
     await heading('Create your organization').waitFor()
+    assert.equal(await page.locator('.workflow-app').getAttribute('data-dev-update-safe'), 'false')
     assert.equal(await button('Sign out').count(), 0)
     await field('Organization name').fill('Unsaved Preview Organization')
     await button('Exit preview').click()
