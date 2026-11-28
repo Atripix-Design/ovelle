@@ -5,13 +5,16 @@ The package `@serenity-kit/opaque` is pinned to 1.1.0 as a development dependenc
 no application Worker or browser bundle imports it. Do not create live password
 credentials, expose password routes, or infer production readiness from this test.
 
-Migration `0020_password_credential_records.sql` and the internal
-`registerFirstPasswordCredential` service provide an append-only first-credential
+Migrations `0020_password_credential_records.sql` and `0021_password_registration_transactions.sql`
+and the internal password service provide an append-only first-credential
 storage boundary for an existing verified account. They are not connected to the
-protocol or an HTTP route and migration 0020 is not applied by this code change.
+protocol or an HTTP route; these migrations are not applied by this code change.
 The service checks a live, recent browser session and requires passkey assurance
 for owners and admins, then atomically checks account status, rejects overwrites,
-and records a credential and audit event. A versioned active pointer leaves room
+and records a credential and audit event. A distinct random selector and browser
+binding are hashed in a five-minute session-bound transaction, consumed atomically
+with the first credential; cross-session, expired and replayed completion fail.
+A versioned active pointer leaves room
 for a future reviewed reset without deleting prior records. The adapter that calls
 this service must bind the setup ID to server-owned configuration and validate a
 browser-bound registration ceremony; shape validation alone is not protocol proof.
