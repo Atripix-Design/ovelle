@@ -62,7 +62,9 @@ export async function createOrganization(ctx: CommandContext, input: CreateOrgan
     const bindings = new Bindings()
     const guard = `${creationPolicy(ctx, bindings)} AND NOT EXISTS(SELECT 1 FROM organizations WHERE created_by_account_id=${bindings.add(ctx.principal.accountId)})`
     return commit(ctx, 'organization.create', id, '', digest, bindings, guard, [
-      ctx.db.prepare('INSERT INTO organizations(id,name,contact_email,time_zone,owner_account_id,created_by_account_id,created_at,office_address) VALUES(?,?,?,?,?,?,?,?)').bind(id, result.name, result.contactEmail, result.timeZone, ctx.principal.accountId, ctx.principal.accountId, ctx.clock.now(), 'officeAddress' in normalized ? normalized.officeAddress : null),
+      'officeAddress' in normalized
+        ? ctx.db.prepare('INSERT INTO organizations(id,name,contact_email,time_zone,owner_account_id,created_by_account_id,created_at,office_address) VALUES(?,?,?,?,?,?,?,?)').bind(id, result.name, result.contactEmail, result.timeZone, ctx.principal.accountId, ctx.principal.accountId, ctx.clock.now(), normalized.officeAddress)
+        : ctx.db.prepare('INSERT INTO organizations(id,name,contact_email,time_zone,owner_account_id,created_by_account_id,created_at) VALUES(?,?,?,?,?,?,?)').bind(id, result.name, result.contactEmail, result.timeZone, ctx.principal.accountId, ctx.principal.accountId, ctx.clock.now()),
       ...grantableActions.map(action => ctx.db.prepare("INSERT INTO membership_grants(id,membership_id,organization_id,action,scope_kind) VALUES(?,?,?,?,'organization')").bind(ctx.ids.next(), `owner:${id}`, id, action)),
       ctx.db.prepare("INSERT INTO organization_policies(organization_id,status,assignment_review,eligibility_bypass,automatic_hour_approval,created_at) VALUES(?,'proposed','staff_reviewed',0,0,?)").bind(id, ctx.clock.now()),
       ctx.db.prepare('INSERT INTO programs(id,organization_id,name) VALUES(?,?,?)').bind(ctx.ids.next(), id, normalized.firstProgram),
