@@ -259,11 +259,11 @@ export async function handleOrganizationRequest(ctx:RequestContext,request:Reque
    const parsed=exactObject(await boundedJsonBody(request,16_384),['programId','locationId','reason'],true)
    return authResponse(ctx,await cancelAssignment({...ctx,principal,idempotencyKey:request.headers.get('Idempotency-Key')??''},{...parsed,organizationId:matched.organizationId,assignmentId:matched.assignmentId}))
   }
-  const fields=matched.kind==='create'?['name','contactEmail','timeZone','firstProgram','firstLocation']:matched.kind==='organization'?['name','contactEmail','timeZone','expectedVersion']:request.method==='POST'?['name']:['name','expectedVersion','archived']
-  const parsed=exactObject(await boundedJsonBody(request,16_384),fields,request.method==='POST'||matched.kind==='organization')
+  const fields=matched.kind==='create'?['name','contactEmail','timeZone','firstProgram','firstLocation','officeAddress']:matched.kind==='organization'?['name','contactEmail','timeZone','expectedVersion']:request.method==='POST'?['name']:['name','expectedVersion','archived']
+  const parsed=exactObject(await boundedJsonBody(request,16_384),fields,matched.kind!=='create' && (request.method==='POST'||matched.kind==='organization'))
   const command:CommandContext={...ctx,principal,idempotencyKey:request.headers.get('Idempotency-Key')??''}
   const settings={name:parsed.name as string,contactEmail:parsed.contactEmail as string,timeZone:parsed.timeZone as string}
-  if(matched.kind==='create')return authResponse(ctx,await createOrganization(command,{...settings,firstProgram:parsed.firstProgram as string,firstLocation:parsed.firstLocation as string}),201)
+  if(matched.kind==='create')return authResponse(ctx,await createOrganization(command,{...settings,firstProgram:parsed.firstProgram as string,firstLocation:parsed.firstLocation as string|undefined,officeAddress:parsed.officeAddress as string|undefined}),201)
   if(matched.kind==='organization')return authResponse(ctx,await updateOrganization(command,{...settings,organizationId:matched.organizationId,expectedVersion:parsed.expectedVersion as number}))
   const input={organizationId:matched.organizationId,name:parsed.name as string,...(matched.resourceId?{id:matched.resourceId,expectedVersion:parsed.expectedVersion as number,archived:parsed.archived as boolean|undefined}:{})}
   return authResponse(ctx,await(matched.kind==='programs'?saveProgram(command,input):saveLocation(command,input)),matched.resourceId?200:201)

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, EmptyState, LoadingBoundary } from "@ovelle/ui";
+import { Button, EmptyState, Field, LoadingBoundary } from "@ovelle/ui";
 import ScheduleEditor from "./ScheduleEditor";
 import ReadinessEvidence from "./ReadinessEvidence";
 import ReadinessIntake from "./ReadinessIntake";
@@ -159,6 +159,10 @@ export default function LiveWorkspace() {
     [selected, setSelected] = useState<Hours | null>(null),
     [reason, setReason] = useState("");
   const [revision, setRevision] = useState(0);
+  const [locationName, setLocationName] = useState("");
+  const [locationPending, setLocationPending] = useState(false);
+  const locationInFlight = useRef(false);
+  const locationCommand = useRef<{ organizationId: string; name: string; key: string } | null>(null);
   const [hoursPerson, setHoursPerson] = useState<RosterPerson | null>(null);
   const [offerEntry, setOfferEntry] = useState<WaitlistEntry | null>(null);
   const [offerDeadline, setOfferDeadline] = useState("");
@@ -412,6 +416,27 @@ export default function LiveWorkspace() {
     return () => { active = false; };
   }, [api, screen, org, program, location, revision]);
 
+  const createLocation = async () => {
+    if (!api || !org || !locationName.trim() || locationInFlight.current) return;
+    locationInFlight.current = true;
+    // A lost response may have committed. Keep the same command for retries.
+    const command = locationCommand.current ?? { organizationId: org, name: locationName.trim(), key: crypto.randomUUID() };
+    locationCommand.current = command;
+    setLocationPending(true);
+    setMutating(true);
+    setError("");
+    try {
+      const created = await request<Named>({ operation: "createLocation", organizationId: command.organizationId, name: command.name, idempotencyKey: command.key });
+      if (!created || typeof created.id !== "string" || typeof created.name !== "string") throw new Error("Location creation could not be confirmed.");
+      setLocations(items => [...items, created]);
+      setLocation(created.id);
+      setLocationName("");
+      locationCommand.current = null;
+      setLocationPending(false);
+    } catch {
+      setError("Location creation could not be confirmed. Retry the same request to avoid a duplicate.");
+    } finally { locationInFlight.current = false; setMutating(false); }
+  };
   const signIn = async () => {
     if (!api) return;
     setMutating(true);
@@ -569,14 +594,14 @@ export default function LiveWorkspace() {
                   disabled={busy} onClick={() => navigate(view)}>{title}</button>
               ))}
             </nav>}
-            {(needsScope || organizations.length > 1) && <details className="workspace-scope">
+            {(needsScope || organizations.length > 1) && <details className="workspace-scope" open={!scoped || undefined}>
               <summary>{organization ? "Workspace scope" : "Choose organization"}</summary>
             <section className="workflow-card live-selectors">
               <label>
                 Organization
                 <select
                   value={org}
-                  disabled={busy}
+                  disabled={busy || locationPending}
                   onChange={(e) => {
                     setOrg(e.target.value);
                     setProgram("");
@@ -598,7 +623,7 @@ export default function LiveWorkspace() {
                 Program
                 <select
                   value={program}
-                  disabled={!org || busy}
+                  disabled={!org || busy || locationPending}
                   onChange={(e) => {
                     setProgram(e.target.value);
                     setLocation("");
@@ -635,6 +660,14 @@ export default function LiveWorkspace() {
                   ))}
                 </select>
               </label>
+              {org && program && locations.length === 0 && <div>
+                <p>Add a service location to schedule volunteer work. This can be different from your home office.</p>
+                <Field label="Service location name" value={locationName} maxLength={120} material="solid"
+                  disabled={busy || locationPending} onChange={event => setLocationName(event.target.value)} />
+                <Button size="compact" disabled={busy || !locationName.trim()} onClick={() => void createLocation()}>
+                  {locationPending ? "Retry adding location" : "Add location"}
+                </Button>
+              </div>}
             </section>
             </details>}
             {screen === "today" && <div className="workspace-today">

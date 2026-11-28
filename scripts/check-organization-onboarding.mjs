@@ -91,7 +91,7 @@ try {
   }
   await field('Organization name').fill('Harbor Community Center ')
   await field('Organization contact email').fill('team@example.org')
-  const address = page.getByRole('combobox', { name: 'First location address' })
+  const address = page.getByRole('combobox', { name: 'Home office address' })
   const continueBefore = await button('Continue').boundingBox()
   await address.fill('350 5th')
   const option = page.getByRole('option', { name: expectedAddress, exact: true })
@@ -272,7 +272,7 @@ try {
   assert.deepEqual(calls[0], calls[1])
   assert.deepEqual({ ...calls[0], idempotencyKey: '<key>' }, {
     operation: 'createOrganization', name: 'Harbor Community Center', contactEmail: 'team@example.org', timeZone: 'America/New_York',
-    firstProgram: 'Community Pantry', firstLocation: expectedAddress, idempotencyKey: '<key>',
+    firstProgram: 'Community Pantry', officeAddress: expectedAddress, idempotencyKey: '<key>',
   })
   const preview = button('Preview onboarding')
   assert.equal(await preview.count(), expectPreview ? 1 : 0)
@@ -330,7 +330,7 @@ try {
   await freshButton('Sign in to an existing account').waitFor()
   await fresh.getByLabel('Organization name').fill('Maple Street Pantry')
   await fresh.getByLabel('Organization contact email').fill('contact@example.org')
-  await fresh.getByLabel('First location address').fill('100 Main Street')
+  await fresh.getByLabel('Home office address').fill('100 Main Street')
   await freshButton('Continue').click()
   await fresh.getByLabel('First program').fill('Pantry')
   await freshButton('Review details').click()

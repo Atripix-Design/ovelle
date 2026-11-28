@@ -180,7 +180,14 @@ try {
       window.setupCalls.push(input)
       if (input.operation === 'organizations') return { organizations: window.setupCalls.some(call => call.operation === 'createOrganization') ? [{ id: 'new-org', name: 'New organization' }] : [], nextCursor: null }
       if (input.operation === 'createOrganization') return { id: 'new-org', name: input.name }
-      if (input.operation === 'programs') return { programs: [] }
+      if (input.operation === 'programs') return { programs: [{id: 'program', name: 'Food pantry'}] }
+      if (input.operation === 'locations') return { locations: [] }
+      if (input.operation === 'createLocation') {
+        if (window.setupCalls.filter(call => call.operation === 'createLocation').length === 1) throw Error('Response lost')
+        return { id: 'service-location', name: input.name }
+      }
+      if (input.operation === 'schedule') return { occurrences: [], nextCursor: null }
+      if (input.operation === 'hours') return { submissions: [], nextCursor: null }
       throw Error('Unexpected request')
     } }
   })
@@ -188,7 +195,7 @@ try {
   await newAccount.getByLabel('Organization name').fill('New organization')
   await newAccount.getByLabel('Organization contact email').fill('team@example.test')
   await newAccount.route('https://photon.komoot.io/api/**', route => route.abort())
-  await newAccount.getByLabel('First location address').fill('123 Main Street')
+  await newAccount.getByLabel('Home office address').fill('123 Main Street')
   await newAccount.getByRole('button', { name: 'Continue', exact: true }).click()
   await newAccount.getByLabel('First program').fill('Food pantry')
   await newAccount.getByRole('button', { name: 'Review details' }).click()
@@ -197,7 +204,15 @@ try {
   await newAccount.getByText('New organization', { exact: true }).waitFor()
   await newAccount.getByRole('heading', { name: 'Today', exact: true }).waitFor()
   const created = (await newAccount.evaluate(() => window.setupCalls)).find(call => call.operation === 'createOrganization')
-  assert.equal(created.firstProgram, 'Food pantry'); assert.equal(created.timeZone, await newAccount.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)); assert.equal(created.firstLocation, '123 Main Street')
+  assert.equal(created.firstProgram, 'Food pantry'); assert.equal(created.timeZone, await newAccount.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)); assert.equal(created.officeAddress, '123 Main Street')
+  await newAccount.getByRole('navigation', { name: 'Workspace', exact: true }).getByRole('button', { name: 'Schedule', exact: true }).click()
+  await newAccount.getByLabel('Service location name').fill('Community pantry')
+  await newAccount.getByRole('button', { name: 'Add location', exact: true }).click()
+  await newAccount.getByRole('button', { name: 'Retry adding location' }).click()
+  await newAccount.waitForFunction(() => window.setupCalls.filter(call => call.operation === 'createLocation').length === 2)
+  const locations = (await newAccount.evaluate(() => window.setupCalls)).filter(call => call.operation === 'createLocation')
+  assert.equal(locations[0].idempotencyKey, locations[1].idempotencyKey)
+  assert.equal(locations[1].name, 'Community pantry')
   await newAccount.close()
   const unavailable = await browser.newPage()
   await unavailable.addInitScript(() => { window.ovelleWorkflow = { status: async () => { throw Error('No handler') } } })

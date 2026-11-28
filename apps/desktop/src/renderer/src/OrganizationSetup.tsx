@@ -13,20 +13,20 @@ type SetupAccess = { kind: 'ready' }
 type Props =
   | { mode: 'setup'; access: SetupAccess; request: (input: unknown) => Promise<unknown>; onCreated: (organization: { id: string; name: string }) => void; onBusyChange: (busy: boolean) => void }
   | { mode: 'preview'; onFinish: () => void }
-type Details = { name: string; contactEmail: string; timeZone: string; firstProgram: string; firstLocation: string }
+type Details = { name: string; contactEmail: string; timeZone: string; firstProgram: string; officeAddress: string }
 type Detail = Exclude<keyof Details, 'timeZone'>
 const steps = [
   { label: 'Organization', title: 'Create your organization', intro: 'Give your volunteer team a place to plan shifts, coordinate people, and track hours.' },
-  { label: 'First program', title: 'Build your experience', intro: 'Name the first program your team will run at this location.' },
+  { label: 'First program', title: 'Build your experience', intro: 'Name the first program your team will run for your organization.' },
   { label: 'Review', title: 'Review your workspace', intro: 'Check the details before you create your organization.' },
 ]
 const fields = {
   name: { label: 'Organization name', example: 'e.g. Harbor Community Center…', autoComplete: 'organization', hint: '' },
   contactEmail: { label: 'Organization contact email', example: 'e.g. team@example.org…', autoComplete: 'email', hint: 'This can be different from your sign-in email.' },
   firstProgram: { label: 'First program', example: 'e.g. Community Pantry…', autoComplete: 'off', hint: '' },
-  firstLocation: { label: 'First location address', example: 'Start with a street number and name…', autoComplete: 'street-address', hint: 'Choose an address from the list or enter it manually.' },
+  officeAddress: { label: 'Home office address', example: 'Start with a street number and name…', autoComplete: 'street-address', hint: 'Choose an address from the list or enter it manually.' },
 } satisfies Record<Detail, { label: string; example: string; autoComplete: string; hint: string }>
-const groups: readonly (readonly Detail[])[] = [['name', 'contactEmail', 'firstLocation'], ['firstProgram']]
+const groups: readonly (readonly Detail[])[] = [['name', 'contactEmail', 'officeAddress'], ['firstProgram']]
 const allFields = groups.flat()
 
 function fieldError(key: Detail, raw: string) {
@@ -51,7 +51,7 @@ export default function OrganizationSetup(props: Props) {
     return () => { preference.removeEventListener('change', updateMotion); renderer.dispose() }
   }, [reduceMotion])
   const [details, setDetails] = useState<Details>(() => ({
-    name: '', contactEmail: '', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', firstProgram: '', firstLocation: '',
+    name: '', contactEmail: '', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', firstProgram: '', officeAddress: '',
   }))
   const access = props.mode === 'setup' ? props.access : { kind: 'ready' } as const
   const [addressOpen, setAddressOpen] = useState(false)
@@ -66,8 +66,8 @@ export default function OrganizationSetup(props: Props) {
   const inFlight = useRef(false)
   // When the response is lost, the request may already have succeeded. Never regenerate the key on retry.
   const pending = useRef<{ values: Details; key: string } | null>(null)
-  const { options, unavailable } = useAddressSuggestions(details.firstLocation.trim(),
-    step === 0 && addressOpen && details.firstLocation !== chosenAddress)
+  const { options, unavailable } = useAddressSuggestions(details.officeAddress.trim(),
+    step === 0 && addressOpen && details.officeAddress !== chosenAddress)
   const expanded = addressOpen && options.length > 0
   useEffect(() => {
     if (expanded && addressIndex >= 0) document.getElementById(`setup-address-${addressIndex}`)?.scrollIntoView({ block: 'nearest' })
@@ -77,7 +77,7 @@ export default function OrganizationSetup(props: Props) {
     setErrors(prior => prior[key] ? { ...prior, [key]: undefined } : prior)
   }
   function chooseAddress(value: string) {
-    update('firstLocation', value)
+    update('officeAddress', value)
     setChosenAddress(value)
     setAddressOpen(false)
     setAddressIndex(-1)
@@ -105,7 +105,7 @@ export default function OrganizationSetup(props: Props) {
     const command = pending.current ?? {
       key: crypto.randomUUID(),
       values: { ...details, name: details.name.trim(), contactEmail: details.contactEmail.trim(),
-        timeZone: details.timeZone.trim(), firstProgram: details.firstProgram.trim(), firstLocation: details.firstLocation.trim() },
+        timeZone: details.timeZone.trim(), firstProgram: details.firstProgram.trim(), officeAddress: details.officeAddress.trim() },
     }
     pending.current = command
     setBusy(true)
@@ -168,7 +168,7 @@ export default function OrganizationSetup(props: Props) {
         <form noValidate onSubmit={advance}>
           {step < 2 ? <div className="organization-setup__fields">
             {groups[step].map(key => {
-              const address = key === 'firstLocation'
+              const address = key === 'officeAddress'
               const control = <Field id={`setup-${key}`} name={key}
                 label={fields[key].label} placeholder={fields[key].example} autoComplete={fields[key].autoComplete}
                 type={key === 'contactEmail' ? 'email' : 'text'} spellCheck={key !== 'contactEmail' && !address}

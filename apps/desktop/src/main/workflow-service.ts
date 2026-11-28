@@ -3,9 +3,10 @@ const scoped=['programId','locationId']
 const identity=[...scoped,'occurrenceId','roleId','personId']
 const specs:Record<string,Spec>={
   organizations:{path:'/me/organizations',method:'GET',optionalQuery:['limit','cursor']},
-  createOrganization:{path:'/organizations',method:'POST',body:['name','contactEmail','timeZone','firstProgram','firstLocation']},
+  createOrganization:{path:'/organizations',method:'POST',body:['name','contactEmail','timeZone','firstProgram','officeAddress']},
   programs:{path:'/organizations/:organizationId/programs',method:'GET',optionalQuery:['locationId']},
   locations:{path:'/organizations/:organizationId/locations',method:'GET',optionalQuery:['programId']},
+  createLocation:{path:'/organizations/:organizationId/locations',method:'POST',body:['name']},
   schedule:{path:'/organizations/:organizationId/volunteer-schedule',method:'GET',query:[...scoped,'from','until'],optionalQuery:['cursor']},
   occurrence:{path:'/organizations/:organizationId/volunteer-occurrences/:occurrenceId',method:'GET',query:scoped},
   readiness:{path:'/organizations/:organizationId/volunteer-readiness',method:'GET',query:scoped,optionalQuery:['cursor']},

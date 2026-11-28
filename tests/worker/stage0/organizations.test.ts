@@ -28,6 +28,13 @@ it('creates one complete organization and returns its recorded identity without 
   expect(await f.execute('SELECT status,assignment_review,eligibility_bypass,automatic_hour_approval FROM organization_policies WHERE organization_id=?', org.id).first()).toEqual({ status: 'proposed', assignment_review: 'staff_reviewed', eligibility_bypass: 0, automatic_hour_approval: 0 })
   expect(await f.execute("SELECT count(*) AS n FROM audit_events WHERE action='organization.create' AND organization_id=?", org.id).first('n')).toBe(1)
 })
+it('stores the home office on the organization without creating a service location', async () => {
+  const { firstLocation: _legacy, ...details } = input
+  const org = await createOrganization(command(), { ...details, officeAddress: ' 350 5th Avenue ' })
+  expect(await f.execute('SELECT office_address FROM organizations WHERE id=?', org.id).first('office_address')).toBe('350 5th Avenue')
+  expect(await f.execute('SELECT count(*) AS n FROM locations WHERE organization_id=?', org.id).first('n')).toBe(0)
+  expect(await createOrganization(command(), { ...details, officeAddress: '350 5th Avenue' })).toEqual(org)
+})
 it('replays identical and concurrent retries once, rejects changed content even with the same supplied digest', async () => {
   // Unsupported runtime fields cannot override the server-derived receipt digest.
   const injected = { ...command(), requestDigest: '0'.repeat(64) }

@@ -7,7 +7,7 @@ import { withReceipt, commit } from '../commands'
 import { accessPredicate } from './policy'
 import { authorizeOrganization, getOrganization } from './organizations'
 
-export interface CreateOrganizationInput { name: string; contactEmail: string; timeZone: string; firstProgram: string; firstLocation: string }
+export interface CreateOrganizationInput { name: string; contactEmail: string; timeZone: string; firstProgram: string; firstLocation?: string; officeAddress?: string }
 export interface UpdateOrganizationInput { organizationId: string; expectedVersion: number; name: string; contactEmail: string; timeZone: string }
 export interface SaveProgramInput { organizationId: string; id?: string; expectedVersion?: number; name: string; archived?: boolean }
 export type SaveLocationInput = SaveProgramInput
@@ -46,7 +46,11 @@ function creationPolicy(ctx: CommandContext, b: Bindings): string {
     AND (s.connection_id IS NULL OR c.organization_id IS NULL))`
 }
 export async function createOrganization(ctx: CommandContext, input: CreateOrganizationInput): Promise<OrganizationSnapshot> {
-  const normalized = { ...settings(input), firstProgram: text(input.firstProgram), firstLocation: text(input.firstLocation) }
+  if ((input.firstLocation === undefined) === (input.officeAddress === undefined)) throw new Stage0Error('invalid_input')
+  // Keep legacy requests and their idempotency digests intact during the transition.
+  const normalized = input.officeAddress === undefined
+    ? { ...settings(input), firstProgram: text(input.firstProgram), firstLocation: text(input.firstLocation) }
+    : { ...settings(input), firstProgram: text(input.firstProgram), officeAddress: text(input.officeAddress, 255) }
   const live = await loadLiveSession(ctx, ctx.principal)
   if (live.assurance !== 'passkey') throw new Stage0Error('forbidden')
   const b = new Bindings()
@@ -58,11 +62,11 @@ export async function createOrganization(ctx: CommandContext, input: CreateOrgan
     const bindings = new Bindings()
     const guard = `${creationPolicy(ctx, bindings)} AND NOT EXISTS(SELECT 1 FROM organizations WHERE created_by_account_id=${bindings.add(ctx.principal.accountId)})`
     return commit(ctx, 'organization.create', id, '', digest, bindings, guard, [
-      ctx.db.prepare('INSERT INTO organizations(id,name,contact_email,time_zone,owner_account_id,created_by_account_id,created_at) VALUES(?,?,?,?,?,?,?)').bind(id, result.name, result.contactEmail, result.timeZone, ctx.principal.accountId, ctx.principal.accountId, ctx.clock.now()),
+      ctx.db.prepare('INSERT INTO organizations(id,name,contact_email,time_zone,owner_account_id,created_by_account_id,created_at,office_address) VALUES(?,?,?,?,?,?,?,?)').bind(id, result.name, result.contactEmail, result.timeZone, ctx.principal.accountId, ctx.principal.accountId, ctx.clock.now(), 'officeAddress' in normalized ? normalized.officeAddress : null),
       ...grantableActions.map(action => ctx.db.prepare("INSERT INTO membership_grants(id,membership_id,organization_id,action,scope_kind) VALUES(?,?,?,?,'organization')").bind(ctx.ids.next(), `owner:${id}`, id, action)),
       ctx.db.prepare("INSERT INTO organization_policies(organization_id,status,assignment_review,eligibility_bypass,automatic_hour_approval,created_at) VALUES(?,'proposed','staff_reviewed',0,0,?)").bind(id, ctx.clock.now()),
       ctx.db.prepare('INSERT INTO programs(id,organization_id,name) VALUES(?,?,?)').bind(ctx.ids.next(), id, normalized.firstProgram),
-      ctx.db.prepare('INSERT INTO locations(id,organization_id,name) VALUES(?,?,?)').bind(ctx.ids.next(), id, normalized.firstLocation),
+      ...(!('firstLocation' in normalized) ? [] : [ctx.db.prepare('INSERT INTO locations(id,organization_id,name) VALUES(?,?,?)').bind(ctx.ids.next(), id, normalized.firstLocation)]),
       auditStatement(ctx, 'organization.create', id, ctx.principal, id),
     ], result)
   })
