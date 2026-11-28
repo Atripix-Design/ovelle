@@ -61,7 +61,7 @@ export default { async fetch(request: Request, env: FixtureEnv): Promise<Respons
     requestId: crypto.randomUUID(), mailer: { async send(message) { mail.push({ url: message.url }); return { status: 'accepted', providerId: 'fixture-only' } } } }
   if (url.pathname === '/api/v1/auth/prelogin') {
     const initial = await beginPrelogin(ctx, request, key)
-    return Response.json({ csrfToken: initial.csrfToken }, { headers: { 'Set-Cookie': initial.cookie } })
+    return Response.json({ csrfToken: initial.csrfToken, siteKey: 'fixture-site-key' }, { headers: { 'Set-Cookie': initial.cookie } })
   }
   // Independent sequential scenarios use distinct trusted TEST-NET clients;
   // application quotas are unchanged and remain covered by D1 route tests.
