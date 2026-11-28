@@ -162,6 +162,7 @@ jobs:
       - run: npm run test:stage0-saml-browser
       - run: npm run test:stage0-oidc-browser
       - run: npm run test:stage0-passkey-browser
+      - run: npm run test:stage0-opaque-fixture
 
   # Dedicated secret-bearing capacity is required; missing capacity blocks delivery.
   deploy:

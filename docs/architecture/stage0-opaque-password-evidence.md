@@ -1,0 +1,35 @@
+# OPAQUE password candidate: compatibility evidence
+
+This is research toward email-and-password sign-in, not an enabled login method.
+The package `@serenity-kit/opaque` is pinned to 1.1.0 as a development dependency;
+no application Worker or browser bundle imports it. Do not create password
+credentials, expose password routes, or infer production readiness from this test.
+
+`npm run test:stage0-opaque-fixture` checks the exact published ESM JavaScript and
+embedded WebAssembly SHA-256 values. It replaces the package's dynamic compilation
+with a static workerd module only in an in-memory fixture. The test connects the
+unmodified Node client to the adapted Worker server using synthetic credentials,
+and exercises registration, matching login keys, wrong password, malformed finish,
+and equal unknown-account response lengths. It cannot establish response timing
+indistinguishability, account authorization or resistance to application attacks.
+The package's published [2023 security review](https://7asecurity.com/reports/pentest-report-opaque.pdf)
+predates this fixture and does not audit this adaptation or Ovelle's integration.
+
+An isolated, bearer-protected development-account Worker with no Ovelle data or
+bindings completed 15 synthetic requests with a 10 ms limit, and was deleted with
+absence confirmed. Cloudflare reported CPU p50 2,292 and p99 8,091 microseconds
+over 17 mixed requests including health checks. This small sample is not per-operation
+or sustained headroom evidence. The actual application also incurs request admission,
+D1, rate limits, session issuance and authorization costs; it has not been measured.
+
+Before an application integration can issue sessions, it needs a reviewed credential
+lifecycle including verified-email enrollment and reset, safe server setup storage,
+backup and rotation, deliberate account recovery, bounded untrusted input, fake
+unknown-account responses, rate limits and browser-bound single-use transactions.
+The finish must atomically guard the credential version, account security epoch,
+enabled status, verified email and transaction consumption together with session
+issuance; `issueSession` alone does not verify a password credential. Password
+sessions must continue to obey organization SSO policy and live D1 authorization.
+Run race, replay, enumeration, recovery, tenant, session and real browser tests,
+plus hosted end-to-end CPU/concurrency and cleanup verification before enabling it.
+Neither the local fixture nor successful hosted protocol calls satisfy these gates.
