@@ -6,7 +6,7 @@ import { addressLimit, useAddressSuggestions } from './onboarding-address'
 import './organization-setup.css'
 
 type Props =
-  | { mode: 'setup'; request: (input: unknown) => Promise<unknown>; onCreated: () => void; onBusyChange: (busy: boolean) => void }
+  | { mode: 'setup'; request: (input: unknown) => Promise<unknown>; onCreated: (organization: { id: string; name: string }) => void; onBusyChange: (busy: boolean) => void }
   | { mode: 'preview'; onFinish: () => void }
 type Details = { name: string; contactEmail: string; timeZone: string; firstProgram: string; firstLocation: string }
 type Detail = Exclude<keyof Details, 'timeZone'>
@@ -95,8 +95,11 @@ export default function OrganizationSetup(props: Props) {
     props.onBusyChange(true)
     setFailed(false)
     try {
-      await props.request({ operation: 'createOrganization', ...command.values, idempotencyKey: command.key })
-      props.onCreated()
+      const receipt = await props.request({ operation: 'createOrganization', ...command.values, idempotencyKey: command.key }) as { id?: unknown; name?: unknown }
+      if (!receipt || typeof receipt.id !== 'string' || !receipt.id || typeof receipt.name !== 'string' || !receipt.name.trim()) {
+        throw new Error('Organization creation receipt is incomplete')
+      }
+      props.onCreated({ id: receipt.id, name: receipt.name })
     } catch {
       setFailed(true)
     } finally {

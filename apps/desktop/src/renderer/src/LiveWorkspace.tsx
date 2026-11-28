@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, LoadingBoundary } from "@ovelle/ui";
+import { Button, EmptyState, LoadingBoundary } from "@ovelle/ui";
 import ScheduleEditor from "./ScheduleEditor";
 import ReadinessEvidence from "./ReadinessEvidence";
 import ReadinessIntake from "./ReadinessIntake";
 import ReadinessAssignment from "./ReadinessAssignment";
 import HoursSubmission from "./HoursSubmission";
 import OrganizationSetup from "./OrganizationSetup";
+import VolunteerSetup from "./VolunteerSetup";
+import { endOfWeek, ScheduleWeek, startOfWeek } from "./ScheduleWeek";
+import { workspaceRoute, WorkspaceRail } from "./WorkspaceNavigation";
+import type { WorkspaceView } from "./WorkspaceNavigation";
+import "./workspace.css";
 
 declare const __OVELLE_ONBOARDING_PREVIEW__: boolean;
 
@@ -71,7 +76,7 @@ type WaitlistEntry = {
   offerId: string | null;
   offerExpiresAt: number | null;
 };
-type Screen = "schedule" | "readiness" | "roster" | "coverage" | "hours";
+type Volunteer = { id: string; displayName: string };
 
 declare global {
   interface Window {
@@ -84,6 +89,32 @@ const message = (error: unknown) =>
     : "Could not reach the workflow service";
 const displayTime = (value: number | null) =>
   value === null ? "Not recorded" : new Date(value).toLocaleString();
+
+const emptyWorkspaceTitle: Partial<Record<WorkspaceView, string>> = {
+  directory: "No volunteers yet",
+  intake: "No application forms",
+  duplicates: "No duplicates to review",
+  schedule: "No shifts scheduled",
+  opportunities: "No opportunities yet",
+  groups: "No group bookings",
+  roster: "No shift selected",
+  coverage: "No shift selected",
+  readiness: "No readiness cases",
+  hours: "No submitted hours",
+  "follow-up": "No hours need follow-up",
+  recognition: "No recognition records",
+  giving: "No gifts yet",
+  "payment-issues": "No payment issues",
+  "giving-page": "No giving page",
+  "donor-portal": "No donor records",
+  administration: "Organization settings",
+  access: "No access changes to review",
+  "data-operations": "No imports or exports",
+  "form-templates": "No form templates",
+  "role-requirements": "No role requirements",
+  imports: "No import batches",
+  reports: "No reports",
+};
 
 /** Live data is always fetched through the fixed, main-process native bridge. */
 export default function LiveWorkspace() {
@@ -102,17 +133,22 @@ export default function LiveWorkspace() {
   const busy = mutating || loading;
   const [organizationState, setOrganizationState] = useState<"loading" | "ready" | "error">("loading");
   const [organizationRevision, setOrganizationRevision] = useState(0);
-  const [createdOrganization, setCreatedOrganization] = useState(false);
   const [organizations, setOrganizations] = useState<Named[]>([]),
     [programs, setPrograms] = useState<Named[]>([]),
     [locations, setLocations] = useState<Named[]>([]);
   const [org, setOrg] = useState(""),
     [program, setProgram] = useState(""),
     [location, setLocation] = useState("");
-  const [screen, setScreen] = useState<Screen>("schedule"),
+  const [screen, setScreen] = useState<WorkspaceView>("today"),
     [shift, setShift] = useState(""),
     [selectedShift, setSelectedShift] = useState<Shift | null>(null),
     [draft, setDraft] = useState<Shift | null>(null);
+  const [volunteers, setVolunteers] = useState<Volunteer[]>([]);
+  const [addingVolunteer, setAddingVolunteer] = useState(false);
+  const [addingShift, setAddingShift] = useState(false);
+  const [scheduleView, setScheduleView] = useState<"week" | "agenda">("week");
+  const [week, setWeek] = useState(() => startOfWeek());
+  const [todayWork, setTodayWork] = useState<{ shift: Shift | undefined; pending: boolean; incomplete: boolean } | null>(null);
   const [shifts, setShifts] = useState<Shift[]>([]),
     [cases, setCases] = useState<Case[]>([]),
     [roster, setRoster] = useState<RosterPerson[]>([]),
@@ -167,6 +203,7 @@ export default function LiveWorkspace() {
       .then((data) => {
         if (active) {
           setOrganizations(data.organizations);
+          if (data.organizations.length === 1) setOrg(data.organizations[0].id);
           setOrganizationState("ready");
           if (data.nextCursor)
             setError("Only the first page of organizations is shown.");
@@ -249,7 +286,10 @@ export default function LiveWorkspace() {
       organizationId: org,
     })
       .then((data) => {
-        if (active) setPrograms(data.programs);
+        if (active) {
+          setPrograms(data.programs);
+          if (data.programs.length === 1) setProgram(data.programs[0].id);
+        }
       })
       .catch((e) => {
         if (active) setError(message(e));
@@ -269,7 +309,10 @@ export default function LiveWorkspace() {
       programId: program,
     })
       .then((data) => {
-        if (active) setLocations(data.locations);
+        if (active) {
+          setLocations(data.locations);
+          if (data.locations.length === 1) setLocation(data.locations[0].id);
+        }
       })
       .catch((e) => {
         if (active) setError(message(e));
@@ -283,6 +326,7 @@ export default function LiveWorkspace() {
     setLoading(false);
     setCursor(null);
     setShifts([]);
+    setVolunteers([]);
     setCases([]);
     setRoster([]);
     setHoursPerson(null);
@@ -293,6 +337,7 @@ export default function LiveWorkspace() {
     setSelected(null);
     setSelectedCase(null);
     if (
+      !["schedule", "opportunities", "directory", "readiness", "roster", "coverage", "hours"].includes(screen) ||
       !api ||
       !org ||
       !program ||
@@ -307,12 +352,12 @@ export default function LiveWorkspace() {
     };
     const now = Date.now();
     const input =
-      screen === "schedule"
+      (screen === "schedule" || screen === "opportunities")
         ? {
             operation: "schedule",
             ...scope,
-            from: now - 30 * 86400000,
-            until: now + 90 * 86400000,
+            from: screen === "schedule" && scheduleView === "week" ? week.getTime() : now - 30 * 86400000,
+            until: screen === "schedule" && scheduleView === "week" ? endOfWeek(week).getTime() : now + 90 * 86400000,
           }
         : screen === "roster" || screen === "coverage"
           ? {
@@ -320,14 +365,15 @@ export default function LiveWorkspace() {
               ...scope,
               occurrenceId: shift,
             }
-          : { operation: screen, ...scope };
+          : { operation: screen === "directory" ? "volunteers" : screen, ...scope };
     setLoading(true);
     setError("");
     request<Record<string, unknown>>(input)
       .then((data) => {
         if (!active) return;
         setCursor(typeof data.nextCursor === "string" ? data.nextCursor : null);
-        if (screen === "schedule") setShifts(data.occurrences as Shift[]);
+        if (screen === "schedule" || screen === "opportunities") setShifts(data.occurrences as Shift[]);
+        else if (screen === "directory") setVolunteers(data.volunteers as Volunteer[]);
         else if (screen === "readiness") setCases(data.cases as Case[]);
         else if (screen === "roster")
           setRoster(data.volunteers as RosterPerson[]);
@@ -344,7 +390,27 @@ export default function LiveWorkspace() {
     return () => {
       active = false;
     };
-  }, [api, org, program, location, screen, shift, revision]);
+  }, [api, org, program, location, screen, shift, revision, scheduleView, week]);
+  useEffect(() => {
+    setTodayWork(null);
+    if (!api || screen !== "today" || !org || !program || !location) return;
+    let active = true;
+    const scope = { organizationId: org, programId: program, locationId: location };
+    const now = Date.now();
+    void Promise.allSettled([
+      request<{ occurrences: Shift[] }>({ operation: "schedule", ...scope, from: now, until: now + 90 * 86400000 }),
+      request<{ submissions: Hours[] }>({ operation: "hours", ...scope }),
+    ]).then(([schedule, submissions]) => {
+      if (!active) return;
+      const upcoming = schedule.status === "fulfilled"
+        ? schedule.value.occurrences.find(item => item.status === "published" && item.endsAt >= now)
+        : undefined;
+      const pending = submissions.status === "fulfilled" && submissions.value.submissions.some(item => item.state === "pending");
+      setTodayWork({ shift: upcoming, pending, incomplete: schedule.status === "rejected" || submissions.status === "rejected" });
+    });
+    return () => { active = false; };
+  }, [api, screen, org, program, location, revision]);
+
   const signIn = async () => {
     if (!api) return;
     setMutating(true);
@@ -363,7 +429,7 @@ export default function LiveWorkspace() {
     try {
       const result = await api.signOut();
       setSignedIn(false);
-      setCreatedOrganization(false);
+      setScreen("today");
       setOrganizations([]);
       setOrganizationState("loading");
       setOrg("");
@@ -397,13 +463,33 @@ export default function LiveWorkspace() {
       setMutating(false);
     }
   };
-  const settingUp = signedIn && bridgeAvailable && organizationState === "ready" && organizations.length === 0 && !createdOrganization;
-  const awaitingOrganizations = signedIn && bridgeAvailable && organizationState !== "ready";
-  const emptyAfterCreate = signedIn && createdOrganization && organizationState === "ready" && organizations.length === 0;
+  const settingUp = signedIn && bridgeAvailable && organizationState === "ready" && organizations.length === 0;
+  const hasWorkspace = signedIn && bridgeAvailable && organizationState === "ready" && organizations.length > 0 && !previewOpen;
+  const { page, config: { label, views }, tab, record, destinations } = workspaceRoute(screen);
+  const organization = organizations.find(item => item.id === org);
+  const needsScope = ["schedule", "opportunities", "directory", "readiness", "roster", "coverage", "hours"].includes(screen);
+  const scoped = Boolean(org && program && location);
+  const navigate = (view: WorkspaceView) => {
+    if (view === screen) return;
+    setAddingVolunteer(false);
+    setAddingShift(false);
+    setDraft(null);
+    setError("");
+    setScreen(view);
+  };
+
+  const openShift = (item: Shift, destination: "roster" | "coverage" = "roster") => {
+    setShift(item.id);
+    setSelectedShift(item);
+    navigate(destination);
+  };
+
   return (
-    <div className="workflow-app" data-organization-setup={settingUp || previewOpen || undefined}>
+    <div className="workflow-app" data-workspace={hasWorkspace || undefined} data-organization-setup={settingUp || previewOpen || undefined}>
       <header className="workflow-topbar">
-        <strong className="workflow-brand">ovelle</strong>
+        {hasWorkspace && organization
+          ? <strong className="workspace-organization" title={organization.name}>{organization.name}</strong>
+          : <strong className="workflow-brand">ovelle</strong>}
         {__OVELLE_ONBOARDING_PREVIEW__ && !settingUp && (
           <button type="button" className="text-action" ref={previewButton} disabled={!previewOpen && busy}
             onClick={previewOpen ? closePreview : () => setPreviewOpen(true)}>
@@ -419,18 +505,15 @@ export default function LiveWorkspace() {
       {previewOpen ? (
         <OrganizationSetup key="preview" mode="preview" onFinish={closePreview} />
       ) : settingUp ? (
-        <OrganizationSetup key="setup" mode="setup" request={api!.request} onBusyChange={setMutating} onCreated={() => {
-          setCreatedOrganization(true);
-          setOrganizationState("loading");
-          setOrganizationRevision(v => v + 1);
+        <OrganizationSetup key="setup" mode="setup" request={api!.request} onBusyChange={setMutating} onCreated={(created) => {
+          setOrganizations([created]);
+          setOrg(created.id);
+          setScreen("today");
         }} />
-      ) : <main className="workflow-main">
-        <div className="workflow-heading">
-          <h1>Workspace</h1>
-          <p>
-            Manage your organization’s schedule, readiness, roster and hours.
-          </p>
-        </div>
+      ) : <div className={hasWorkspace ? "workspace-layout" : undefined}>
+        {hasWorkspace && <WorkspaceRail page={page} onNavigate={navigate} disabled={busy} />}
+        <main className={hasWorkspace ? "workflow-main workspace-content" : "workflow-main"}>
+          {!hasWorkspace && <div className="workflow-heading"><h1>Workspace</h1></div>}
         {!api || bridgeAvailable === false ? (
           <section className="workflow-card">
             <h2>Native connection unavailable</h2>
@@ -449,13 +532,13 @@ export default function LiveWorkspace() {
               Sign in
             </Button>
           </section>
-        ) : awaitingOrganizations || emptyAfterCreate ? (
+        ) : organizationState !== "ready" ? (
           <LoadingBoundary loading={organizationState === "loading"} label="Loading organizations">
             <section className="workflow-card">
-              <h2>{createdOrganization ? "Organization created" : "Your organizations"}</h2>
+              <h2>Your organizations</h2>
               {organizationState === "loading" ? <p role="status">Loading organizations…</p> : (
                 <>
-                  <p>{createdOrganization ? "Your organization was created. Refresh to load the workspace." : "The workspace list couldn’t be loaded."}</p>
+                  <p>The workspace list couldn’t be loaded.</p>
                   <Button onClick={() => setOrganizationRevision(v => v + 1)}>Refresh organizations</Button>
                 </>
               )}
@@ -463,6 +546,25 @@ export default function LiveWorkspace() {
           </LoadingBoundary>
         ) : (
           <>
+            <div className="workspace-page-heading">
+              <h1>{label}</h1>
+              {(screen === "schedule" || screen === "opportunities") && scoped && <Button className="workspace-action" size="compact" disabled={busy}
+                aria-expanded={addingShift || Boolean(draft)} onClick={() => { setAddingShift(!(addingShift || draft)); setDraft(null); }}>
+                {addingShift || draft ? "Close shift editor" : "New shift"}
+              </Button>}
+              {screen === "directory" && scoped && <Button className="workspace-action" size="compact" disabled={busy}
+                aria-expanded={addingVolunteer} onClick={() => setAddingVolunteer(value => !value)}>
+                {addingVolunteer ? "Close new volunteer" : "New volunteer"}
+              </Button>}
+            </div>
+            {views.length > 1 && <nav className="workflow-tabs workspace-tabs" aria-label={`${label} views`}>
+              {views.map(([view, title]) => (
+                <button type="button" key={view} aria-current={tab === view ? "page" : undefined}
+                  disabled={busy} onClick={() => navigate(view)}>{title}</button>
+              ))}
+            </nav>}
+            {(needsScope || organizations.length > 1) && <details className="workspace-scope">
+              <summary>{organization ? "Workspace scope" : "Choose organization"}</summary>
             <section className="workflow-card live-selectors">
               <label>
                 Organization
@@ -471,6 +573,8 @@ export default function LiveWorkspace() {
                   disabled={busy}
                   onChange={(e) => {
                     setOrg(e.target.value);
+                    setProgram("");
+                    setLocation("");
                     setShift("");
                     setSelectedShift(null);
                     setDraft(null);
@@ -491,6 +595,7 @@ export default function LiveWorkspace() {
                   disabled={!org || busy}
                   onChange={(e) => {
                     setProgram(e.target.value);
+                    setLocation("");
                     setShift("");
                     setSelectedShift(null);
                     setDraft(null);
@@ -525,50 +630,75 @@ export default function LiveWorkspace() {
                 </select>
               </label>
             </section>
-            <nav className="workflow-tabs" aria-label="Live workflow">
-              {(
-                [
-                  "schedule",
-                  "readiness",
-                  "roster",
-                  "coverage",
-                  "hours",
-                ] as Screen[]
-              ).map((item) => (
-                <button
-                  key={item}
-                  aria-current={screen === item ? "page" : undefined}
-                  disabled={busy}
-                  onClick={() => setScreen(item)}
-                >
-                  {item === "roster"
-                    ? "Day-of roster"
-                    : item === "hours"
-                      ? "Hours review"
-                      : item[0].toUpperCase() + item.slice(1)}
-                </button>
-              ))}
-            </nav>
-            {!org || !program || !location ? (
-              <p>Select an organization, program and location to continue.</p>
+            </details>}
+            {screen === "today" && <div className="workspace-today">
+              <EmptyState className="workspace-empty workspace-next-shift" material="solid" align="start" title="Next shift">
+                {todayWork?.shift ? <button type="button" className="workspace-link" onClick={() => { if (todayWork.shift) openShift(todayWork.shift, "roster"); }}>{todayWork.shift.title}</button> : <>
+                  {scoped && !todayWork ? "Checking for upcoming shifts…" : todayWork?.incomplete ? "Some workspace data is unavailable." : "No shifts to show."}
+                  {" "}<button type="button" className="workspace-link" onClick={() => navigate("schedule")}>Open Schedule</button>
+                </>}
+              </EmptyState>
+              <EmptyState className="workspace-empty" material="solid" align="start" title="Needs attention">
+                {todayWork?.pending ? <button type="button" className="workspace-link" onClick={() => navigate("hours")}>Review submitted hours</button>
+                  : scoped && !todayWork ? "Checking for submitted hours…" : todayWork?.incomplete ? "Some workspace data is unavailable." : "There’s nothing to review right now."}
+              </EmptyState>
+              <EmptyState className="workspace-empty workspace-giving" material="solid" align="start" title="Giving">
+                No gifts to show. <button type="button" className="workspace-link" onClick={() => navigate("giving")}>Open Giving</button>
+              </EmptyState>
+              <EmptyState className="workspace-empty" material="solid" align="start" title="Shift coverage">
+                {todayWork?.shift
+                  ? <>{todayWork.shift.assigned} of {todayWork.shift.capacity} places filled.{" "}
+                    <button type="button" className="workspace-link" onClick={() => { if (todayWork.shift) openShift(todayWork.shift, "coverage"); }}>Review coverage</button></>
+                  : "No upcoming shifts to staff."}
+              </EmptyState>
+            </div>}
+            {!needsScope && screen !== "today" && (
+              <>
+                {record && <div className="workspace-record-heading">
+                  <button type="button" className="workspace-link" onClick={() => navigate(record[2])}>
+                    Back to {views.find(([id]) => id === record[2])?.[1]}
+                  </button>
+                  <h2>{record[1]}</h2>
+                </div>}
+                <EmptyState className="workspace-empty" material="solid" align="start"
+                  title={emptyWorkspaceTitle[screen] ?? label}
+                  action={destinations.length ? <div className="workspace-destinations">
+                    {destinations.map(([id, title]) => <Button key={id} className="workspace-action" size="compact"
+                      variant="secondary" onClick={() => navigate(id)}>{title}</Button>)}
+                  </div> : undefined} />
+              </>
+            )}
+            {needsScope && (!scoped ? (
+              <EmptyState className="workspace-empty" material="solid" align="start" title={emptyWorkspaceTitle[screen] ?? "No records to show"}>
+                Choose a program and location in Workspace scope to continue.
+              </EmptyState>
             ) : (
               <LoadingBoundary loading={busy} label="Loading workflow">
                 <section className="workflow-card">
-                  <h2>
-                    {screen === "roster"
-                      ? "Day-of roster"
-                      : screen === "hours"
-                        ? "Hours review"
-                        : screen[0].toUpperCase() + screen.slice(1)}
-                  </h2>
-                  {screen === "schedule" && (
+                  {screen === "directory" && (
                     <>
-                      <ScheduleEditor key={`${org}:${program}:${location}`} request={api!.request} scope={{ organizationId: org, programId: program, locationId: location }} draft={draft} refresh={() => setRevision(v => v + 1)} onPublished={() => setDraft(null)} onBusyChange={setMutating} />
-                      {shifts.length === 0 ? (
-                        <p>
-                          No occurrences in the next 90 days or previous 30
-                          days.
-                        </p>
+                      {addingVolunteer && <VolunteerSetup key={`${org}:${program}:${location}`} request={api!.request}
+                        scope={{ organizationId: org, programId: program, locationId: location }}
+                        onCreated={() => { setAddingVolunteer(false); setRevision(value => value + 1); }} onBusyChange={setMutating} />}
+                      {volunteers.length ? <ul className="workspace-directory" aria-label="Volunteer directory">
+                        {volunteers.map(person => <li key={person.id}>{person.displayName}</li>)}
+                      </ul> : <EmptyState material="solid" align="start" title="No volunteers yet" />}
+                    </>
+                  )}
+                  {(screen === "schedule" || screen === "opportunities") && (
+                    <>
+                      {screen === "schedule" && <nav className="workspace-view-switch" aria-label="Calendar display">
+                        <Button className="workspace-action" size="compact" variant={scheduleView === "week" ? "secondary" : "quiet"}
+                          aria-pressed={scheduleView === "week"} onClick={() => setScheduleView("week")}>Week</Button>
+                        <Button className="workspace-action" size="compact" variant={scheduleView === "agenda" ? "secondary" : "quiet"}
+                          aria-pressed={scheduleView === "agenda"} onClick={() => setScheduleView("agenda")}>Agenda</Button>
+                      </nav>}
+                      {(addingShift || draft) && <ScheduleEditor key={`${org}:${program}:${location}`} request={api!.request} scope={{ organizationId: org, programId: program, locationId: location }} draft={draft} refresh={() => setRevision(v => v + 1)} onPublished={() => { setDraft(null); setAddingShift(false); }} onBusyChange={setMutating} />}
+                      {screen === "schedule" && scheduleView === "week" ? (
+                        <ScheduleWeek week={week} entries={shifts} onWeekChange={setWeek}
+                          onOpen={item => { if (item.status === "draft") setDraft(item); else openShift(item); }} />
+                      ) : shifts.length === 0 ? (
+                        <EmptyState material="solid" align="start" title={screen === "schedule" ? "No shifts scheduled" : "No opportunities yet"} />
                       ) : (
                         shifts.map((item) => (
                           <button
@@ -576,9 +706,7 @@ export default function LiveWorkspace() {
                             key={item.id}
                             onClick={() => {
                               if (item.status === "draft") { setDraft(item); return; }
-                              setShift(item.id);
-                              setSelectedShift(item);
-                              setScreen("roster");
+                              openShift(item, "roster");
                             }}
                           >
                             <strong>{item.title}</strong>
@@ -597,7 +725,7 @@ export default function LiveWorkspace() {
                     <>
                       {shift ? <ReadinessIntake key={`${org}:${program}:${location}:${shift}`} request={api!.request} scope={{organizationId: org, programId: program, locationId: location}} occurrenceId={shift} onOpened={() => setRevision(v => v + 1)} onBusyChange={setMutating} /> : <p>Select an occurrence from Schedule to start a new review.</p>}
                       {cases.length === 0 ? (
-                        <p>No readiness cases in this scope.</p>
+                        <EmptyState material="solid" align="start" title="No readiness cases" />
                       ) : (
                         cases.map((item) => (
                           <button
@@ -945,7 +1073,7 @@ export default function LiveWorkspace() {
                   {screen === "hours" && (
                     <>
                       {hours.length === 0 ? (
-                        <p>No submitted hours in this scope.</p>
+                        <EmptyState material="solid" align="start" title="No submitted hours" />
                       ) : (
                         hours.map((item) => (
                           <button
@@ -1084,7 +1212,7 @@ export default function LiveWorkspace() {
                   )}
                 </section>
               </LoadingBoundary>
-            )}
+            ))}
           </>
         )}
         {error && (
@@ -1092,7 +1220,7 @@ export default function LiveWorkspace() {
             {error}
           </p>
         )}
-      </main>}
+      </main></div>}
     </div>
   );
 }

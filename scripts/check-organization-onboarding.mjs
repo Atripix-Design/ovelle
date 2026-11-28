@@ -13,7 +13,7 @@ try {
   const pageErrors = []
   page.on('pageerror', error => pageErrors.push(error.message))
   await page.addInitScript(() => {
-    let created = false, readsAfterCreation = 0
+    let created = false
     window.setupAttempts = []
     window.releaseCreate = null
     window.ovelleWorkflow = {
@@ -21,9 +21,14 @@ try {
       signOut: async () => ({ revoked: true, localCleared: true }),
       request: async input => {
         if (input.operation === 'organizations') {
-          if (created && ++readsAfterCreation === 1) throw new Error('List temporarily unavailable')
           return { organizations: created ? [{ id: 'test-org', name: 'Harbor Community Center' }] : [], nextCursor: null }
         }
+        if (input.operation === 'programs') return { programs: [{ id: 'p', name: 'Community Pantry' }] }
+        if (input.operation === 'locations') return { locations: [{ id: 'l', name: '123 Main Street' }] }
+        if (input.operation === 'schedule') return { occurrences: [], nextCursor: null }
+        if (input.operation === 'hours') return { submissions: [], nextCursor: null }
+        if (input.operation === 'volunteers') return { volunteers: [], nextCursor: null }
+        if (input.operation === 'readiness') return { cases: [], nextCursor: null }
         if (input.operation !== 'createOrganization') throw Error('Unexpected operation ' + input.operation)
         window.setupAttempts.push(input)
         if (window.setupAttempts.length === 1) {
@@ -31,7 +36,7 @@ try {
           throw new Error('Response lost')
         }
         created = true
-        return { id: 'test-org' }
+        return { id: 'test-org', name: 'Harbor Community Center' }
       },
     }
   })
@@ -58,7 +63,7 @@ try {
 
   await heading('Create your organization').waitFor()
   await page.getByText('Choose an address from the list or enter it manually.', { exact: true }).waitFor()
-  assert.equal(await page.getByRole('navigation', { name: 'Live workflow' }).count(), 0)
+  assert.equal(await page.getByRole('navigation', { name: 'Workspace' }).count(), 0)
   assert.equal(await field('Time zone').count(), 0)
   assert.equal(await page.locator('.organization-setup__art img').evaluate(img => img.complete && img.naturalWidth === 960), true)
   const setup = name => page.locator('.organization-setup__' + name)
@@ -174,9 +179,94 @@ try {
   assert.equal(await button('Back').count(), 0)
   await capture('implemented-retry')
   await button('Retry setup').click()
-  await heading('Organization created').waitFor()
-  await button('Refresh organizations').click()
-  await page.getByRole('combobox', { name: 'Organization', exact: true }).waitFor()
+  await heading('Today').waitFor()
+  const workspaceName = page.locator('.workspace-organization')
+  assert.equal(await workspaceName.textContent(), 'Harbor Community Center')
+  const sideRail = page.getByRole('navigation', { name: 'Workspace', exact: true })
+  assert.equal(await sideRail.getByRole('button').count(), 6)
+  const today = sideRail.getByRole('button', { name: 'Today', exact: true })
+  assert.equal(await today.getAttribute('aria-current'), 'page')
+  const schedule = sideRail.getByRole('button', { name: 'Schedule', exact: true })
+  const scheduleTip = schedule.locator('..').locator('.workspace-rail-tooltip')
+  assert.equal(await scheduleTip.isVisible(), false)
+  await schedule.hover()
+  await scheduleTip.waitFor()
+  assert.equal(await scheduleTip.textContent(), 'Schedule')
+  await schedule.focus()
+  await schedule.press('Escape')
+  await scheduleTip.waitFor({ state: 'hidden' })
+  await page.mouse.move(100, 100)
+  await today.focus()
+  await page.keyboard.press('Tab')
+  const volunteerButton = sideRail.getByRole('button', { name: 'Volunteers', exact: true })
+  assert.equal(await volunteerButton.evaluate(element => document.activeElement === element), true)
+  const volunteerTip = volunteerButton.locator('..').locator('.workspace-rail-tooltip')
+  await volunteerTip.waitFor()
+  assert.equal(await volunteerTip.textContent(), 'Volunteers')
+  await page.keyboard.press('Escape')
+  await volunteerTip.waitFor({ state: 'hidden' })
+  for (const [width, height] of [[640, 480], [1920, 1080], [640, 480]]) {
+    await page.setViewportSize({ width, height })
+    for (const [name, empty] of [
+      ['Volunteers', 'No volunteers yet'], ['Schedule', 'No shifts scheduled'],
+      ['Service hours', 'No submitted hours'], ['Giving', 'No gifts yet'],
+      ['Administration', 'Organization settings'], ['Today', 'Next shift'],
+    ]) {
+      const item = sideRail.getByRole('button', { name, exact: true })
+      assert.equal(await item.textContent(), '')
+      await item.click()
+      await heading(name).waitFor()
+      if (name === 'Schedule') await page.getByText(empty, { exact: true }).waitFor()
+      else await heading(empty).waitFor()
+      assert.equal(await item.getAttribute('aria-current'), 'page')
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${name} at ${width}×${height}`)
+      assert.equal(await page.locator('.row-button,.table-row,.workspace-directory li').count(), 0)
+      assert.equal(await page.getByText('Community Pantry', { exact: true }).first().isVisible().catch(() => false), false)
+    }
+    await page.mouse.move(width - 5, height - 5)
+    await capture(`workspace-today-${width}`)
+  }
+  const subpages = {
+    Volunteers: [['Readiness', 'No readiness cases'], ['Intake setup', 'No application forms'], ['Possible duplicates', 'No duplicates to review']],
+    Schedule: [['Opportunities', 'No opportunities yet'], ['Group bookings', 'No group bookings'], ['Day-of roster', 'Choose an occurrence from Schedule'], ['Coverage', 'Choose an occurrence from Schedule']],
+    'Service hours': [['Follow-up', 'No hours need follow-up'], ['Recognition', 'No recognition records']],
+    Giving: [['Payment issues', 'No payment issues'], ['Giving page', 'No giving page'], ['Donor portal', 'No donor records']],
+    Administration: [['My access', 'No access changes to review'], ['Data operations', 'No imports or exports']],
+  }
+  for (const [name, views] of Object.entries(subpages)) {
+    await sideRail.getByRole('button', { name, exact: true }).click()
+    for (const [tab, empty] of views) {
+      const tabButton = page.getByRole('navigation', { name: `${name} views` }).getByRole('button', { name: tab, exact: true })
+      await tabButton.click()
+      await page.getByText(empty, { exact: !['Coverage', 'Day-of roster'].includes(tab) }).waitFor()
+      assert.equal(await tabButton.getAttribute('aria-current'), 'page')
+      assert.equal(await page.locator('.row-button,.table-row,.workspace-directory li').count(), 0)
+    }
+  }
+  for (const [name, tab, record, empty] of [
+    ['Volunteers', 'Intake setup', 'Form templates', 'No form templates'],
+    ['Volunteers', 'Intake setup', 'Role requirements', 'No role requirements'],
+    ['Administration', 'Data operations', 'Imports', 'No import batches'],
+    ['Administration', 'Data operations', 'Reports', 'No reports'],
+  ]) {
+    await sideRail.getByRole('button', { name, exact: true }).click()
+    const parent = page.getByRole('navigation', { name: `${name} views` }).getByRole('button', { name: tab, exact: true })
+    await parent.click()
+    await button(record).click()
+    await heading(empty).waitFor()
+    assert.equal(await parent.getAttribute('aria-current'), 'page')
+    await button(`Back to ${tab}`).click()
+    assert.equal(await button(record).isVisible(), true)
+  }
+  await schedule.click()
+  await page.getByText('No shifts scheduled', { exact: true }).waitFor()
+  const dateRange = page.locator('.workspace-week-toolbar [aria-live]')
+  const previousRange = await dateRange.textContent()
+  await button('Next week').click()
+  assert.notEqual(await dateRange.textContent(), previousRange)
+  await button('Previous week').click()
+  assert.equal(await dateRange.textContent(), previousRange)
+  await today.click()
   const calls = await attempts()
   assert.equal(calls.length, 2)
   assert.deepEqual(calls[0], calls[1])
@@ -187,8 +277,6 @@ try {
   const preview = button('Preview onboarding')
   assert.equal(await preview.count(), expectPreview ? 1 : 0)
   if (expectPreview) {
-    const organization = page.getByRole('combobox', { name: 'Organization', exact: true })
-    await organization.getByRole('option', { name: 'Harbor Community Center' }).waitFor({ state: 'attached' })
     await preview.click()
     await heading('Create your organization').waitFor()
     assert.equal(await button('Sign out').count(), 0)
@@ -208,12 +296,12 @@ try {
     await page.getByText('Preview only. No organization will be created or changed.', { exact: true }).waitFor()
     await capture('preview-review-no-write')
     await button('Finish preview').click()
-    await organization.getByRole('option', { name: 'Harbor Community Center' }).waitFor({ state: 'attached' })
+    await workspaceName.waitFor()
     await page.waitForFunction(() => document.activeElement?.textContent?.trim() === 'Preview onboarding')
     assert.deepEqual(await attempts(), calls)
   }
   assert.deepEqual(pageErrors, [])
-  console.log('Verified setup validation, focus order, centered progress, reduced motion, reflow, retained values, explicit creation, safe retry and workspace readback.')
+  console.log('Verified setup validation, focus order, centered progress, reduced motion, reflow, retained values, explicit creation, safe retry, the six empty workspace pages and responsive icon navigation.')
 } finally {
   await browser.close()
 }
