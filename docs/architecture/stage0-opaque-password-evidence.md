@@ -20,7 +20,15 @@ login using the proposed credential. An encrypted ticket binds server ephemeral
 state to account, session, transaction, browser binding, credential digest, setup
 ID and setup digest. Future HTTP composition must select trusted keys and server
 implementation, enforce Origin, CSRF and rate limits, and verify and write in one
-request. No new credential can be used to sign in through this service.
+request.
+
+Migration `0022_password_login_transactions.sql` and the internal login service
+add a browser-bound, five-minute OPAQUE exchange with encrypted ephemeral state,
+per-identity and per-IP attempt budgets, and an atomic check of the account
+security epoch, enabled and verified status, active credential version, and
+transaction consumption when issuing a password session. Unknown accounts use
+the protocol's fake response path. There is no public adapter or deployed crypto
+implementation, and equal response lengths do not establish equal timing.
 Ticket encryption uses a random 96-bit AES-GCM nonce and a separate 32-byte key.
 Before rollout, define key generation, protected storage, instance consistency,
 rotation, and an operation bound to keep nonce collisions acceptably unlikely;
@@ -36,8 +44,9 @@ indistinguishability, account authorization or resistance to application attacks
 The package's published [2023 security review](https://7asecurity.com/reports/pentest-report-opaque.pdf)
 predates this fixture and does not audit this adaptation or Ovelle's integration.
 `npm run test:stage0-opaque-boundary` also exercises the real synthetic OPAQUE
-exchange through the encrypted proof boundary and ephemeral D1, with tampered
-tickets, altered records, wrong finish and replay checks. It uses a test-only
+exchange through the encrypted proof and login boundaries and ephemeral D1, with
+tampered tickets, altered records, wrong finish, credential changes, disabled
+accounts and replay checks. It uses a test-only
 adapter and synthetic setup; it is not the deployed application.
 Its initial browser session is trusted fixture setup, not a real password login.
 
@@ -48,7 +57,7 @@ over 17 mixed requests including health checks. This small sample is not per-ope
 or sustained headroom evidence. The actual application also incurs request admission,
 D1, rate limits, session issuance and authorization costs; it has not been measured.
 
-Before an application integration can issue sessions, it needs a reviewed credential
+Before an application integration can issue sessions publicly, it needs a reviewed credential
 lifecycle including verified-email enrollment and reset, safe server setup storage,
 backup and rotation, deliberate account recovery, bounded untrusted input, fake
 unknown-account responses, rate limits and browser-bound single-use transactions.

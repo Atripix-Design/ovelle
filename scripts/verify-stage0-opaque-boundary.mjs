@@ -12,19 +12,22 @@ const fixture = await build({ stdin: { resolveDir: process.cwd(), loader: 'ts', 
   import { issueSession, resolveSession } from './src/cloudflare/stage0/auth/sessions';
   import { beginPasswordRegistration, registerFirstPasswordCredential } from './src/cloudflare/stage0/auth/password/credentials';
   import { startRegistrationProof, finishRegistrationProof } from './src/cloudflare/stage0/auth/password/proof';
+  import { startPasswordLogin, finishPasswordLogin } from './src/cloudflare/stage0/auth/password/login';
   const key = new Uint8Array(32).fill(7);
   export default { async fetch(request, env) {
     const input = await request.json(); await ready;
     const ctx = { db:env.DB, clock:{now:Date.now}, ids:{next:()=>crypto.randomUUID()}, requestId:crypto.randomUUID(), config:{}, mailer:{} };
     try {
       if(input.op==='bootstrap') return Response.json(await issueSession(ctx,{accountId:'fixture-account',method:'password'},'browser'));
+      const setup = {id:'fixture-setup',secret:input.setup}, budget = new Uint8Array(32).fill(8);
+      if(input.op==='login-start') return Response.json(await startPasswordLogin(ctx,{email:input.email,request:input.request,ip:input.ip || '192.0.2.1'},setup,key,budget,server));
+      if(input.op==='login-finish') return Response.json(await finishPasswordLogin(ctx,{token:input.token,binding:input.binding,ticket:input.ticket,request:input.request,ip:input.ip || '192.0.2.1'},setup,key,budget,server));
       const principal = await resolveSession(ctx,input.session,'browser');
       if(input.op==='begin') {
         const tx = await beginPasswordRegistration(ctx,principal,'fixture-setup');
         const result = server.createRegistrationResponse({serverSetup:input.setup,userIdentifier:'fixture-account',registrationRequest:input.request});
         return Response.json({...tx,...result});
       }
-      const setup = {id:'fixture-setup',secret:input.setup};
       if(input.op==='prove') return Response.json(await startRegistrationProof(ctx,principal,input.token,input.binding,input.record,input.request,setup,key,server));
       if(input.op==='finish') {
         const proof = await finishRegistrationProof(ctx,principal,input.token,input.binding,input.record,input.ticket,input.request,setup,key,server);
@@ -69,5 +72,37 @@ try {
   assert.equal((await call('finish', payload)).status, 400)
   assert.equal((await db.prepare('SELECT count(*) AS n FROM password_credential_records').first()).n, 1)
   assert.equal((await db.prepare('SELECT count(*) AS n FROM password_credential_events').first()).n, 1)
-  console.log('OPAQUE_REGISTRATION_BOUNDARY_VERIFIED: real synthetic protocol, encrypted proof ticket, D1 write, tamper, wrong proof and replay; isolated fixture only')
+  const loginClient = opaque.client.startLogin({ password })
+  const login = await call('login-start', { email: 'fixture@example.test', setup, request: loginClient.startLoginRequest })
+  assert.equal(login.status, 200)
+  const loginStart = await login.json()
+  const unknownClient = opaque.client.startLogin({ password })
+  const unknown = await call('login-start', { email: 'missing@example.test', setup, request: unknownClient.startLoginRequest })
+  assert.equal(unknown.status, 200)
+  const unknownStart = await unknown.json()
+  assert.equal(unknownStart.response.length, loginStart.response.length)
+  assert.equal(unknownStart.ticket.length, loginStart.ticket.length)
+  const loginResult = opaque.client.finishLogin({ password, clientLoginState: loginClient.clientLoginState, loginResponse: loginStart.response, keyStretching })
+  assert.ok(loginResult)
+  const loginPayload = { setup, token: loginStart.token, binding: loginStart.binding, ticket: loginStart.ticket, request: loginResult.finishLoginRequest }
+  assert.equal((await call('login-finish', { ...loginPayload, request: 'F'.repeat(86) })).status, 400)
+  assert.equal((await call('login-finish', { ...loginPayload, binding: 'X'.repeat(43) })).status, 400)
+  const complete = await call('login-finish', loginPayload)
+  assert.equal(complete.status, 200)
+  assert.equal((await complete.json()).principal.method, 'password')
+  assert.equal((await call('login-finish', loginPayload)).status, 400)
+  const rotatedClient = opaque.client.startLogin({ password })
+  const rotatedStart = await (await call('login-start', { email: 'fixture@example.test', setup, request: rotatedClient.startLoginRequest, ip: '192.0.2.2' })).json()
+  const rotatedResult = opaque.client.finishLogin({ password, clientLoginState: rotatedClient.clientLoginState, loginResponse: rotatedStart.response, keyStretching })
+  await db.batch([
+    db.prepare("INSERT INTO password_credential_records SELECT account_id,2,protocol,setup_id,registration_record,? FROM password_credential_records WHERE account_id='fixture-account' AND version=1").bind(Date.now()),
+    db.prepare("UPDATE password_credential_active SET version=2 WHERE account_id='fixture-account'"),
+  ])
+  assert.equal((await call('login-finish', { setup, token: rotatedStart.token, binding: rotatedStart.binding, ticket: rotatedStart.ticket, request: rotatedResult.finishLoginRequest, ip: '192.0.2.2' })).status, 400)
+  const staleClient = opaque.client.startLogin({ password })
+  const staleStart = await (await call('login-start', { email: 'fixture@example.test', setup, request: staleClient.startLoginRequest })).json()
+  const staleResult = opaque.client.finishLogin({ password, clientLoginState: staleClient.clientLoginState, loginResponse: staleStart.response, keyStretching })
+  await db.prepare("UPDATE accounts SET disabled_at=? WHERE id='fixture-account'").bind(Date.now()).run()
+  assert.equal((await call('login-finish', { setup, token: staleStart.token, binding: staleStart.binding, ticket: staleStart.ticket, request: staleResult.finishLoginRequest })).status, 400)
+  console.log('OPAQUE_REGISTRATION_AND_LOGIN_BOUNDARIES_VERIFIED: real synthetic protocol, encrypted tickets, D1 guards, unknown response, tamper, invalid proof, credential rotation, disabled account and replay; isolated fixture only')
 } finally { await runtime.dispose() }
