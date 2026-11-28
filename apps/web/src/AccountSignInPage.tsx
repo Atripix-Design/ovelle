@@ -50,6 +50,20 @@ export function AccountSignInForm({ beforeRedirect, onIntentChange }: { beforeRe
     return () => { active = false }
   }, [])
   useEffect(() => {
+    let active = true
+    const restore = (event: PageTransitionEvent) => {
+      if (!event.persisted) return
+      // A provider redirect consumes the challenge. Back-forward cache restores
+      // the old React state, so obtain a fresh cookie, CSRF token and widget.
+      setBusy(false); setToken(''); setError(''); setConfig(null)
+      initial = prelogin()
+      void initial.then(value => { if (active) setConfig(value) })
+        .catch(() => { if (active) setError('Sign-in is currently unavailable. Please try again later.') })
+    }
+    window.addEventListener('pageshow', restore)
+    return () => { active = false; window.removeEventListener('pageshow', restore) }
+  }, [])
+  useEffect(() => {
     if (!config) return
     let active = true
     const render = () => {

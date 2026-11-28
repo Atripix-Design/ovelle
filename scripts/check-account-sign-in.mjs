@@ -8,7 +8,7 @@ try {
   let invalid = true, posts = 0, prelogins = 0
   await context.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url())
-    if (url.origin === 'https://challenges.cloudflare.com') return route.fulfill({ status: 200, contentType: 'text/javascript', body: `window.turnstile={render:(element,options)=>{window.verificationAction=options.action;window.verificationAppearance=options.appearance;window.finishVerification=options.callback;return 'widget'},remove:()=>{},reset:()=>{}}` })
+    if (url.origin === 'https://challenges.cloudflare.com') return route.fulfill({ status: 200, contentType: 'text/javascript', body: `window.turnstile={render:(element,options)=>{window.verificationRenders=(window.verificationRenders||0)+1;window.verificationAction=options.action;window.verificationAppearance=options.appearance;window.finishVerification=options.callback;return 'widget'},remove:()=>{},reset:()=>{}}` })
     if (url.origin === 'https://login.microsoftonline.com') return route.fulfill({ status: 200, body: 'Provider fixture' })
     if (url.origin === 'https://idp.example.test') return route.fulfill({ status: 200, body: 'SSO fixture' })
     if (url.origin !== 'https://dev.ovelle.org') return route.abort()
@@ -37,6 +37,11 @@ try {
   await page.getByRole('heading', { name: 'Sign in to Ovelle' }).waitFor()
   assert.equal(await microsoft.isDisabled(), true)
   assert.equal(prelogins, 1, 'Strict Mode must not create racing prelogin cookies')
+  const renders = await page.evaluate(() => window.verificationRenders)
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
+  await page.waitForFunction(previous => window.verificationRenders > previous, renders)
+  assert.equal(prelogins, 2, 'Back-forward restoration must acquire a fresh prelogin')
+  assert.equal(await microsoft.isDisabled(), true, 'A restored page must require a fresh challenge')
   await page.evaluate(() => window.finishVerification('fixture-token'))
   await microsoft.click()
   await page.getByRole('alert').waitFor()
