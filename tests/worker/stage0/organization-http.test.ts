@@ -36,6 +36,24 @@ it('creates organization/initial structure/proposed policy through the existing 
  expect((await send(request('/api/v1/organizations','POST',input,admin))).status).toBe(409)
  expect((await send(request('/api/v1/organizations','POST',input,coordinator))).status).toBe(403)
 })
+it('accepts an explicitly skipped initial program without creating a placeholder',async()=>{
+ const req=request('/api/v1/organizations','POST',{...settings,firstProgram:null,firstLocation:'Center'},admin),retry=req.clone()
+ const response=await send(req);expect(response.status).toBe(201);const org=await response.json() as {id:string}
+ expect((await send(retry)).status).toBe(201)
+ expect(await f.execute('SELECT count(*) AS n FROM programs WHERE organization_id=?',org.id).first('n')).toBe(0)
+ expect(await f.execute('SELECT name FROM locations WHERE organization_id=?',org.id).first('name')).toBe('Center')
+})
+it('returns an initial event only for its authorized program and location',async()=>{
+ const data={...settings,firstProgram:'Pantry',officeAddress:'Main office',firstEventAddress:'Event venue',firstEventDescription:'Bring food',firstEventBanner:null}
+ const response=await send(request('/api/v1/organizations','POST',data,admin));expect(response.status).toBe(201)
+ const org=await response.json() as {id:string;initialScope:{programId:string;locationId:string}}
+ expect(await f.execute('SELECT office_address FROM organizations WHERE id=?',org.id).first('office_address')).toBe('Main office')
+ expect(await f.execute('SELECT count(*) AS n FROM locations WHERE organization_id=?',org.id).first('n')).toBe(1)
+ const path=`/api/v1/organizations/${org.id}/event-drafts?programId=${org.initialScope.programId}&locationId=${org.initialScope.locationId}`
+ expect(await (await send(request(path,'GET',undefined,admin))).json()).toMatchObject({events:[{title:'Pantry',address:'Event venue',description:'Bring food',banner:null}]})
+ expect(await (await send(request(path,'GET',undefined,coordinator))).json()).toEqual({events:[]})
+ expect((await send(request(`/api/v1/organizations/${org.id}/event-drafts?programId=bad`,'GET',undefined,admin))).status).toBe(400)
+})
 it.each(['programs','locations'])('composes %s creation/detail/rename/archive without changing historical references',async kind=>{
  const response=await send(request(`${root}/${kind}`,'POST',{name:'New structure'}));expect(response.status).toBe(201);const item=await response.json() as {id:string}
  expect((await send(request(`${root}/${kind}/${item.id}`))).status).toBe(200)

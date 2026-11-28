@@ -14,6 +14,7 @@
     "assets",
     "src/base.css",
     "src/controls.css",
+    "src/file-upload.css",
     "src/composites.css",
     "src/content.css",
     "src/github-link.css",

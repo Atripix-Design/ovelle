@@ -11,6 +11,7 @@ import {createVolunteer,listVolunteers} from '../volunteer/people'
 import {listReadiness,decideReadiness,openReadiness} from '../volunteer/readiness'
 import {readRoster} from '../volunteer/roster'
 import {listSchedule,getOccurrence,createOccurrence,createRole,publishOccurrence} from '../volunteer/schedule'
+import {listOnboardingEvents} from '../volunteer/onboarding-events'
 import {createAssignment,cancelAssignment} from '../volunteer/assignment'
 import {checkIn,checkOut,recordPresence} from '../volunteer/attendance'
 import {registerWalkIn} from '../volunteer/walk-in'
@@ -21,7 +22,7 @@ import {recordClarification,getHoursHistory} from '../volunteer/clarifications'
 import {getOrganization,getProgram,getLocation,listPrograms,listLocations} from './organizations'
 import {getOrganizationPolicies,listAccessAudit,listAccessibleOrganizations,type PageInput} from './reads'
 
-type Route = {kind:'create'} | {kind:'directory'} | {kind:'organization';organizationId:string}
+type Route = {kind:'event-drafts';organizationId:string} | {kind:'create'} | {kind:'directory'} | {kind:'organization';organizationId:string}
  | {kind:'person-create';organizationId:string}
  | {kind:'person-search';organizationId:string}
  | {kind:'readiness';organizationId:string}
@@ -56,6 +57,8 @@ type Route = {kind:'create'} | {kind:'directory'} | {kind:'organization';organiz
  | {kind:'programs'|'locations';organizationId:string;resourceId?:string}
 function route(path:string):Route|null{
  if(path==='/api/v1/organizations')return {kind:'create'}
+ const eventDrafts=/^\/api\/v1\/organizations\/([^/]+)\/event-drafts$/.exec(path)
+ if(eventDrafts)return {kind:'event-drafts',organizationId:segment(eventDrafts[1])}
  if(path==='/api/v1/me/organizations')return {kind:'directory'}
  const search=/^\/api\/v1\/organizations\/([^/]+)\/volunteers\/search$/.exec(path)
  if(search)return {kind:'person-search',organizationId:segment(search[1])}
@@ -144,8 +147,9 @@ export async function handleOrganizationRequest(ctx:RequestContext,request:Reque
    matched.kind==='programs'||matched.kind==='locations'?matched.resourceId?['GET','PATCH']:['GET','POST']:['GET']
   if(!methods.includes(request.method))return authResponse(ctx,{error:'method_not_allowed'},405,{Allow:methods.join(', ')})
   const read=request.method==='GET'
-  const selectors=query(url,!read?[]:matched.kind==='criterion-evidence'?['programId','locationId','occurrenceId','roleId','personId']:matched.kind==='service-history'?['programId','locationId','personId','cursor']:matched.kind==='hours-history'||matched.kind==='roster'||matched.kind==='waitlist'||matched.kind==='corrections'||matched.kind==='hours-queue'||matched.kind==='readiness'||matched.kind==='person-create'?['programId','locationId','cursor']:matched.kind==='occurrence'?['programId','locationId']:matched.kind==='schedule'?['programId','locationId','from','until','cursor']:matched.kind==='directory'||matched.kind==='audit'?['limit','cursor']:matched.kind==='programs'?['locationId']:matched.kind==='locations'?['programId']:[])
+  const selectors=query(url,!read?[]:matched.kind==='criterion-evidence'?['programId','locationId','occurrenceId','roleId','personId']:matched.kind==='service-history'?['programId','locationId','personId','cursor']:matched.kind==='hours-history'||matched.kind==='roster'||matched.kind==='waitlist'||matched.kind==='corrections'||matched.kind==='hours-queue'||matched.kind==='readiness'||matched.kind==='person-create'?['programId','locationId','cursor']:matched.kind==='occurrence'||matched.kind==='event-drafts'?['programId','locationId']:matched.kind==='schedule'?['programId','locationId','from','until','cursor']:matched.kind==='directory'||matched.kind==='audit'?['limit','cursor']:matched.kind==='programs'?['locationId']:matched.kind==='locations'?['programId']:[])
   const principal=await authenticateRequest(ctx,request,transport)
+  if(matched.kind==='event-drafts')return authResponse(ctx,await listOnboardingEvents(ctx,principal,matched.organizationId,selectors.programId,selectors.locationId))
   if(matched.kind==='hours-history')return authResponse(ctx,await getHoursHistory(ctx,principal,matched.organizationId,matched.submissionId,selectors))
   if(matched.kind==='hours-clarification'){
    const parsed=exactObject(await boundedJsonBody(request,16_384),['programId','locationId','expectedDecisionId','response'],true)
@@ -202,7 +206,9 @@ export async function handleOrganizationRequest(ctx:RequestContext,request:Reque
   if(matched.kind==='occurrence')return authResponse(ctx,await getOccurrence(ctx,principal,matched.organizationId,matched.occurrenceId,selectors))
   if(matched.kind==='schedule'&&read)return authResponse(ctx,await listSchedule(ctx,principal,matched.organizationId,selectors))
   if(matched.kind==='schedule'){
-   const parsed=exactObject(await boundedJsonBody(request,16_384),['programId','locationId','title','startsAt','endsAt','capacity'],true)
+   const required=['programId','locationId','title','startsAt','endsAt','capacity']
+   const parsed=exactObject(await boundedJsonBody(request,16_384),[...required,'onboardingEventId'])
+   if(required.some(key=>!Object.hasOwn(parsed,key)))throw new Stage0Error('invalid_input')
    return authResponse(ctx,await createOccurrence({...ctx,principal,idempotencyKey:request.headers.get('Idempotency-Key')??''},{...parsed,organizationId:matched.organizationId}),201)
   }
   if(matched.kind==='directory')return authResponse(ctx,await listAccessibleOrganizations(ctx,principal,page(selectors)))
@@ -259,11 +265,14 @@ export async function handleOrganizationRequest(ctx:RequestContext,request:Reque
    const parsed=exactObject(await boundedJsonBody(request,16_384),['programId','locationId','reason'],true)
    return authResponse(ctx,await cancelAssignment({...ctx,principal,idempotencyKey:request.headers.get('Idempotency-Key')??''},{...parsed,organizationId:matched.organizationId,assignmentId:matched.assignmentId}))
   }
-  const fields=matched.kind==='create'?['name','contactEmail','timeZone','firstProgram','firstLocation','officeAddress']:matched.kind==='organization'?['name','contactEmail','timeZone','expectedVersion']:request.method==='POST'?['name']:['name','expectedVersion','archived']
-  const parsed=exactObject(await boundedJsonBody(request,16_384),fields,matched.kind!=='create' && (request.method==='POST'||matched.kind==='organization'))
+  const createRequired=['name','contactEmail','timeZone','firstProgram']
+  const createEvent=['firstEventAddress','firstEventDescription','firstEventBanner']
+  const fields=matched.kind==='create'?[...createRequired,'firstLocation','officeAddress',...createEvent]:matched.kind==='organization'?['name','contactEmail','timeZone','expectedVersion']:request.method==='POST'?['name']:['name','expectedVersion','archived']
+  const parsed=exactObject(await boundedJsonBody(request,matched.kind==='create'?1_500_000:16_384),fields,matched.kind==='create'?false:request.method==='POST'||matched.kind==='organization')
+  if(matched.kind==='create' && createRequired.some(key=>!Object.hasOwn(parsed,key)))throw new Stage0Error('invalid_input')
   const command:CommandContext={...ctx,principal,idempotencyKey:request.headers.get('Idempotency-Key')??''}
   const settings={name:parsed.name as string,contactEmail:parsed.contactEmail as string,timeZone:parsed.timeZone as string}
-  if(matched.kind==='create')return authResponse(ctx,await createOrganization(command,{...settings,firstProgram:parsed.firstProgram as string,firstLocation:parsed.firstLocation as string|undefined,officeAddress:parsed.officeAddress as string|undefined}),201)
+  if(matched.kind==='create')return authResponse(ctx,await createOrganization(command,{...settings,firstProgram:parsed.firstProgram as string|null,firstLocation:parsed.firstLocation as string|undefined,officeAddress:parsed.officeAddress as string|undefined,...Object.fromEntries(createEvent.filter(key=>Object.hasOwn(parsed,key)).map(key=>[key,parsed[key]]))}),201)
   if(matched.kind==='organization')return authResponse(ctx,await updateOrganization(command,{...settings,organizationId:matched.organizationId,expectedVersion:parsed.expectedVersion as number}))
   const input={organizationId:matched.organizationId,name:parsed.name as string,...(matched.resourceId?{id:matched.resourceId,expectedVersion:parsed.expectedVersion as number,archived:parsed.archived as boolean|undefined}:{})}
   return authResponse(ctx,await(matched.kind==='programs'?saveProgram(command,input):saveLocation(command,input)),matched.resourceId?200:201)

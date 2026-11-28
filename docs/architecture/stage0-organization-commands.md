@@ -31,7 +31,7 @@ of these product defaults. Creation makes no nonprofit/payment verification clai
 
 | Service | Input and behavior |
 | --- | --- |
-| `createOrganization` | Bounded name/contact email/IANA time zone, first program and first location. Returns organization identity/settings/version only. |
+| `createOrganization` | Bounded name/contact email/IANA time zone, first location, and an optional initial program and unscheduled onboarding event. Returns organization identity/settings/version only. |
 | `updateOrganization` | Organization ID, complete settings and expected version. Uses `organization.update`; never changes owner, creating account, SSO requirements or policies. |
 | `saveProgram` / `saveLocation` | Organization ID and name; omit both ID/version to create, or provide both to update. Optional `archived: true` retains the row and references, hides it from ordinary reads and prevents subsequent edits. |
 | `getLocation` / `listLocations` | Tenant-qualified live reads; optional program context matches complete grant intersections. Lists are ordered and bounded to 100, as with programs. |
@@ -171,3 +171,5 @@ admission and error redaction. Directory session invalidation and audit grant
 removal immediately before their final SELECT return no protected rows. Full
 backend regressions also cover the unchanged staff parser consumers. This remains
 local service/adapter evidence, not provider, hosted identity or rendered UI proof.
+
+Onboarding event drafts and the isolated desktop guest runtime are described in [local-guest-workspace.md](./local-guest-workspace.md). Apply migration 0019 before deploying code that reads those drafts.

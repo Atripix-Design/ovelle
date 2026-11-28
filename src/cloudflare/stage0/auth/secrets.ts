@@ -11,7 +11,7 @@ export async function secretDigest(value: string): Promise<string> {
  */
 export async function secretMac(keyMaterial: Uint8Array | string, context: readonly unknown[]): Promise<string> {
   if (typeof keyMaterial === 'string' ? !secretPattern.test(keyMaterial) : !(keyMaterial instanceof Uint8Array) || keyMaterial.byteLength !== 32) throw new Stage0Error('configuration')
-  const key = await crypto.subtle.importKey('raw', typeof keyMaterial === 'string' ? new TextEncoder().encode(keyMaterial) : keyMaterial, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  const key = await crypto.subtle.importKey('raw', typeof keyMaterial === 'string' ? new TextEncoder().encode(keyMaterial) : Uint8Array.from(keyMaterial), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
   return encode(new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(JSON.stringify(context)))))
 }
 export function equalSecret(a: string, b: string): boolean {

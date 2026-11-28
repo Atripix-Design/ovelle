@@ -106,6 +106,8 @@ jobs:
       - run: node --experimental-strip-types --test apps/desktop/src/main/development-update-gate.test.mjs
       - run: node --test scripts/dev-updater/*.test.mjs
       - run: npm run test:browser-tooling
+      - run: npm run test:guest-database
+      - run: npm run test:guest-workflow
       - run: npm run check:download-email
       - run: npm run test:stage0 -- --maxWorkers=1
       - run: node scripts/check-repository-privacy.mjs
@@ -138,7 +140,7 @@ jobs:
     runs-on:
       group: atripix-private-builders
       labels: [self-hosted, linux, x64, atripix-build, atripix-ephemeral, atripix-browser]
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -154,6 +156,8 @@ jobs:
       - run: npx playwright install chromium firefox webkit
       - run: node --experimental-strip-types --test apps/desktop/src/main/development-update-safety.test.mjs
       - run: npm run build -w @ovelle/ui
+      - run: npm run build -w @ovelle/desktop
+      - run: xvfb-run -a npm run check:guest-onboarding
       - run: npm run check:desktop-approval
       - run: npm run check:desktop-approval-page
       - run: npm run check:account-sign-in
@@ -229,6 +233,14 @@ jobs:
           DELIVERY_SOURCE_SHA: ${{ github.sha }}
           DELIVERY_SOURCE_REF: ${{ github.ref }}
         run: node scripts/ci/verify-delivery-source.mjs
+      # A code-only rollout would otherwise publish an app and Worker that read
+      # a table which may not exist yet. Delivery never applies migrations.
+      - name: Verify target event schema
+        env:
+          APP_ENV: ${{ steps.source.outputs.environment }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/ci/require-event-schema.mjs
       - name: Publish verified GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}

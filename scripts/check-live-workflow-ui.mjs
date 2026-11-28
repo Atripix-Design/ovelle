@@ -22,6 +22,7 @@ try {
           case 'organizations': return { organizations: [{ id: 'org', name: 'Org' }], nextCursor: null }
           case 'programs': return { programs: [{ id: 'p', name: 'Program' }] }
           case 'locations': return { locations: [{ id: 'l', name: 'Location' }] }
+          case 'eventDrafts': return { events: [] }
           case 'schedule': return { occurrences: [{ id: 's', title: 'Shift', startsAt: 1700000000000, endsAt: 1700003600000, capacity: 2, assigned: 1, held: 0 }, ...(window.fixtureDraft ? [window.fixtureDraft] : [])], nextCursor: null }
           case 'createOccurrence': window.fixtureDraft = { id: 'draft', title: input.title, startsAt: input.startsAt, endsAt: input.endsAt, capacity: input.capacity, assigned: 0, held: 0, status: 'draft' }; return { id: 'draft' }
           case 'occurrence': return { roles: window.fixtureRoles, criteria: window.fixtureCriteria, truncated: false, criteriaTruncated: false }
@@ -197,7 +198,8 @@ try {
   await newAccount.route('https://photon.komoot.io/api/**', route => route.abort())
   await newAccount.getByLabel('Home office address').fill('123 Main Street')
   await newAccount.getByRole('button', { name: 'Continue', exact: true }).click()
-  await newAccount.getByLabel('First program').fill('Food pantry')
+  await newAccount.getByLabel('Program title').fill('Food pantry')
+  await newAccount.getByLabel('Event address').fill('2 Event Street')
   await newAccount.getByRole('button', { name: 'Review details' }).click()
   assert.equal((await newAccount.evaluate(() => window.setupCalls)).filter(call => call.operation === 'createOrganization').length, 0)
   await newAccount.getByRole('button', { name: 'Create organization', exact: true }).click()

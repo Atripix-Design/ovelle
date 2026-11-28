@@ -2,16 +2,16 @@ import { useEffect, useState } from 'react'
 import { Button } from '@ovelle/ui'
 
 type Scope = { organizationId: string; programId: string; locationId: string }
-type Props = { request: (value: unknown) => Promise<unknown>; scope: Scope; draft: { id: string; title: string } | null; refresh: () => void; onPublished: () => void; onBusyChange: (busy: boolean) => void }
+type Props = { request: (value: unknown) => Promise<unknown>; scope: Scope; draft: { id: string; title: string } | null; onboardingEvent?: { id: string; title: string } | null; refresh: () => void; onPublished: () => void; onBusyChange: (busy: boolean) => void }
 
 /** Draft creation, role setup and publication are separate server operations. */
-export default function ScheduleEditor({ request, scope, draft, refresh, onPublished, onBusyChange }: Props) {
-  const [title, setTitle] = useState(''), [start, setStart] = useState(''), [end, setEnd] = useState(''), [capacity, setCapacity] = useState('1')
+export default function ScheduleEditor({ request, scope, draft, onboardingEvent, refresh, onPublished, onBusyChange }: Props) {
+  const [title, setTitle] = useState(onboardingEvent?.title ?? ''), [start, setStart] = useState(''), [end, setEnd] = useState(''), [capacity, setCapacity] = useState('1')
   const [role, setRole] = useState(''), [roleCapacity, setRoleCapacity] = useState('1')
   const [criterionRole, setCriterionRole] = useState(''), [criterionName, setCriterionName] = useState('')
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('')
   const [confirmPublish, setConfirmPublish] = useState(false)
-  const [details, setDetails] = useState<{ roles: { id: string; name: string; capacity: number }[]; criteria: { id: string; roleId: string; name: string }[]; truncated: boolean; criteriaTruncated: boolean } | null>(null)
+  const [details, setDetails] = useState<{ occurrence: { eventAddress: string | null; eventDescription: string | null; eventBanner: string | null }; roles: { id: string; name: string; capacity: number }[]; criteria: { id: string; roleId: string; name: string }[]; truncated: boolean; criteriaTruncated: boolean } | null>(null)
   const [detailVersion, setDetailVersion] = useState(0)
   useEffect(() => {
     let active = true
@@ -48,11 +48,12 @@ export default function ScheduleEditor({ request, scope, draft, refresh, onPubli
     <label>Start <input type="datetime-local" value={start} disabled={busy || !!pending} onChange={e => setStart(e.target.value)} /></label>
     <label>End <input type="datetime-local" value={end} disabled={busy || !!pending} onChange={e => setEnd(e.target.value)} /></label>
     <label>Capacity <input type="number" min="1" max="100000" value={capacity} disabled={busy || !!pending} onChange={e => setCapacity(e.target.value)} /></label>
-    {!pending && <Button disabled={busy || !validDraft} onClick={() => void send('createOccurrence', { title: title.trim(), startsAt: startAt, endsAt: endAt, capacity: seats })}>Create draft</Button>}
+    {!pending && <Button disabled={busy || !validDraft} onClick={() => void send('createOccurrence', { title: title.trim(), startsAt: startAt, endsAt: endAt, capacity: seats, ...(onboardingEvent ? { onboardingEventId: onboardingEvent.id } : {}) })}>Create draft</Button>}
     {draft && <div>
       <h3>Set up {draft.title}</h3>
       <p>Add roles and the requirements volunteers must meet before publishing.</p>
       {!details ? <p>Loading draft details…</p> : <>
+        {details.occurrence?.eventAddress && <div className="onboarding-event-card">{details.occurrence.eventBanner && <img src={details.occurrence.eventBanner} alt="" />}<div><p>{details.occurrence.eventAddress}</p>{details.occurrence.eventDescription && <p>{details.occurrence.eventDescription}</p>}</div></div>}
         {(details.truncated || details.criteriaTruncated) && <p>Some roles or requirements are not shown. Publication is unavailable in this view.</p>}
         {details.roles.length === 0 ? <p>No roles yet.</p> : details.roles.map(item => <p key={item.id}><strong>{item.name}</strong> · {item.capacity} places · {details.criteria.filter(criterion => criterion.roleId === item.id).map(criterion => criterion.name).join(', ') || 'No requirements recorded'}</p>)}
       </>}

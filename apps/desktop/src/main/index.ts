@@ -12,7 +12,8 @@ declare const __OVELLE_LIVE_URL__: string
 declare const __OVELLE_STAGE0_ORIGIN__: string
 declare const __OVELLE_RELEASE_SHA__: string
 const liveURL = __OVELLE_LIVE_URL__
-const workflowEnabled=!liveURL && !!__OVELLE_STAGE0_ORIGIN__ && !process.env.ELECTRON_RENDERER_URL
+const workflowEnabled=!liveURL && !process.env.ELECTRON_RENDERER_URL
+const developmentUpdatesEnabled = workflowEnabled && !!__OVELLE_STAGE0_ORIGIN__
 const primaryInstance=!workflowEnabled || app.requestSingleInstanceLock()
 
 function createWindow(): void {
@@ -66,10 +67,10 @@ else void app.whenReady().then(() => {
     const rendererURL=process.env.ELECTRON_RENDERER_URL || new URL('../renderer/index.html', import.meta.url).href
     registerDownloadHandlers(rendererURL)
     // Native workflow authority belongs only to the bundled file renderer.
-    if (workflowEnabled) hasPendingWorkflow = registerWorkflowHandlers(rendererURL,__OVELLE_STAGE0_ORIGIN__)
+    if (workflowEnabled) hasPendingWorkflow = registerWorkflowHandlers(rendererURL,__OVELLE_STAGE0_ORIGIN__, app.isPackaged ? join(process.resourcesPath, 'migrations') : join(currentDir, '../../../../migrations'))
   }
   createWindow()
-  if (process.platform === 'darwin' && app.isPackaged && workflowEnabled && /^[a-f0-9]{40}$/.test(__OVELLE_RELEASE_SHA__)) {
+  if (process.platform === 'darwin' && app.isPackaged && developmentUpdatesEnabled && /^[a-f0-9]{40}$/.test(__OVELLE_RELEASE_SHA__)) {
     let disabledWindow: BrowserWindow | null = null
     const checkSafe = (window: BrowserWindow) => Promise.race([
       window.webContents.executeJavaScript(developmentRestartSafetyScript),

@@ -15,12 +15,22 @@ import "./workspace.css";
 declare const __OVELLE_ONBOARDING_PREVIEW__: boolean;
 
 type Bridge = {
-  status: () => Promise<{ signedIn: boolean }>;
+  status: () => Promise<{ signedIn: boolean; guest?: boolean; guestAvailable?: boolean }>;
   signIn: () => Promise<{ signedIn: boolean }>;
+  enterGuest: () => Promise<{ signedIn: boolean; guest: boolean }>;
   signOut: () => Promise<{ revoked: boolean; localCleared: boolean }>;
   request: (input: unknown) => Promise<unknown>;
 };
 type Named = { id: string; name: string };
+function storedScope(organizationId: string) {
+  try {
+    const value = JSON.parse(localStorage.getItem(`ovelle:scope:${organizationId}`) ?? 'null') as { programId?: unknown; locationId?: unknown } | null;
+    return typeof value?.programId === 'string' && typeof value.locationId === 'string' ? { organizationId, programId: value.programId, locationId: value.locationId } : null;
+  } catch { return null; }
+}
+function rememberScope(organizationId: string, programId: string, locationId: string) {
+  try { localStorage.setItem(`ovelle:scope:${organizationId}`, JSON.stringify({ programId, locationId })); } catch { /* Scope can still be selected manually. */ }
+}
 type Shift = {
   id: string;
   title: string;
@@ -131,6 +141,11 @@ export default function LiveWorkspace() {
     [mutating, setMutating] = useState(false),
     [loading, setLoading] = useState(false),
     [error, setError] = useState("");
+  const [guest, setGuest] = useState(false);
+  const [guestAvailable, setGuestAvailable] = useState(false);
+  const [newProgram, setNewProgram] = useState('');
+  const pendingProgram = useRef<{ organizationId: string; name: string; key: string } | null>(null);
+  const [scopeRevision, setScopeRevision] = useState(0);
   const busy = mutating || loading;
   const [organizationState, setOrganizationState] = useState<"loading" | "ready" | "error">("loading");
   const [organizationRevision, setOrganizationRevision] = useState(0);
@@ -140,6 +155,8 @@ export default function LiveWorkspace() {
   const [org, setOrg] = useState(""),
     [program, setProgram] = useState(""),
     [location, setLocation] = useState("");
+  const initialScope = useRef<{ organizationId: string; programId: string; locationId: string } | null>(null);
+  const [onboardingEvent, setOnboardingEvent] = useState<{ id: string; title: string; address: string; description: string; banner: string | null } | null>(null);
   const [screen, setScreen] = useState<WorkspaceView>("today"),
     [shift, setShift] = useState(""),
     [selectedShift, setSelectedShift] = useState<Shift | null>(null),
@@ -189,7 +206,7 @@ export default function LiveWorkspace() {
       api
         .status()
         .then((status) => {
-          if (active) { setSignedIn(status.signedIn); setBridgeAvailable(true); }
+          if (active) { setSignedIn(status.signedIn); setGuest(Boolean(status.guest)); setGuestAvailable(Boolean(status.guestAvailable)); setBridgeAvailable(true); }
         })
         .catch(() => { if (active) setBridgeAvailable(false); });
     return () => {
@@ -281,6 +298,7 @@ export default function LiveWorkspace() {
   }, [api, selectedCase, org, program, location]);
   useEffect(() => {
     let active = true;
+    if (org && initialScope.current?.organizationId !== org) initialScope.current = storedScope(org);
     setPrograms([]);
     setLocations([]);
     setProgram("");
@@ -293,7 +311,9 @@ export default function LiveWorkspace() {
       .then((data) => {
         if (active) {
           setPrograms(data.programs);
-          if (data.programs.length === 1) setProgram(data.programs[0].id);
+          const preferred = initialScope.current?.organizationId === org ? initialScope.current.programId : '';
+          if (data.programs.some(item => item.id === preferred)) setProgram(preferred);
+          else if (data.programs.length === 1) setProgram(data.programs[0].id);
         }
       })
       .catch((e) => {
@@ -302,7 +322,7 @@ export default function LiveWorkspace() {
     return () => {
       active = false;
     };
-  }, [api, org]);
+  }, [api, org, scopeRevision]);
   useEffect(() => {
     let active = true;
     setLocations([]);
@@ -316,7 +336,10 @@ export default function LiveWorkspace() {
       .then((data) => {
         if (active) {
           setLocations(data.locations);
-          if (data.locations.length === 1) setLocation(data.locations[0].id);
+          const preferred = initialScope.current?.organizationId === org && initialScope.current.programId === program ? initialScope.current.locationId : '';
+          const chosen = data.locations.some(item => item.id === preferred) ? preferred : data.locations.length === 1 ? data.locations[0].id : '';
+          if (chosen) { setLocation(chosen); rememberScope(org, program, chosen); }
+          initialScope.current = null;
         }
       })
       .catch((e) => {
@@ -326,6 +349,15 @@ export default function LiveWorkspace() {
       active = false;
     };
   }, [api, org, program]);
+  useEffect(() => {
+    let active = true;
+    setOnboardingEvent(null);
+    if (!api || !org || !program || !location) return;
+    request<{ events: { id: string; title: string; address: string; description: string; banner: string | null }[] }>({ operation: 'eventDrafts', organizationId: org, programId: program, locationId: location })
+      .then(value => { if (active) setOnboardingEvent(value.events[0] ?? null); })
+      .catch(error => { if (active) setError(message(error)); });
+    return () => { active = false; };
+  }, [api, org, program, location, revision]);
   useEffect(() => {
     let active = true;
     setLoading(false);
@@ -444,7 +476,7 @@ export default function LiveWorkspace() {
     try {
       setEntryDraftOpen(true);
       const result = await api.signIn();
-      if (result.signedIn) setSignedIn(true);
+      if (result.signedIn) { setGuest(false); setSignedIn(true); }
       else setError("Browser approval wasn’t completed. You can try again.");
     } catch (e) {
       setError(message(e));
@@ -458,6 +490,8 @@ export default function LiveWorkspace() {
     try {
       const result = await api.signOut();
       setSignedIn(false);
+      setGuest(false);
+      if (guest) setGuestAvailable(true);
       setEntryDraftOpen(false);
       setScreen("today");
       setOrganizations([]);
@@ -517,7 +551,7 @@ export default function LiveWorkspace() {
 
   return (
     <div className="workflow-app" data-workspace={hasWorkspace || undefined} data-organization-setup={settingUp || previewOpen || undefined}
-      data-dev-update-safe={!busy && !error && !addingShift && !addingVolunteer && !locationPending && ((hasWorkspace && screen === "today") || settingUp || (previewOpen && screen === "today")) ? "true" : "false"}>
+      data-dev-update-safe={!busy && !error && !addingShift && !addingVolunteer && !locationPending && !pendingProgram.current && ((hasWorkspace && screen === "today") || settingUp || (previewOpen && screen === "today")) ? "true" : "false"}>
       <header className="workflow-topbar">
         {hasWorkspace && organization
           ? <strong className="workspace-organization" title={organization.name}>{organization.name}</strong>
@@ -532,19 +566,21 @@ export default function LiveWorkspace() {
           disabled={busy} onClick={signIn}>Sign in to an existing account</button>}
         {signedIn && !previewOpen && (
           <button className="text-action" disabled={busy} onClick={signOut}>
-            Sign out
+            {guest ? 'Exit guest workspace' : 'Sign out'}
           </button>
         )}
       </header>
       {previewOpen ? (
         <OrganizationSetup key="preview" mode="preview" onFinish={closePreview} />
       ) : settingUp ? (
-        <OrganizationSetup key="setup" mode="setup" request={api!.request} onBusyChange={setMutating}
+        <OrganizationSetup key="setup" mode="setup" request={api!.request} guestAvailable={guestAvailable} startGuest={async () => { await api!.enterGuest() }} onBusyChange={setMutating}
           access={!signedIn ? { kind: "signed-out", busy, error, continueInBrowser: signIn }
             : organizationState === "error" ? { kind: "unavailable", error, retry: () => setOrganizationRevision(v => v + 1) }
             : organizationState === "loading" ? { kind: "checking" }
             : { kind: "ready" }}
-          onCreated={(created) => {
+          onCreated={(created, isGuest) => {
+          if (isGuest) { setGuest(true); setSignedIn(true); setOrganizationState('ready'); }
+          if (created.initialScope) initialScope.current = { organizationId: created.id, ...created.initialScope };
           setEntryDraftOpen(false);
           setOrganizations([created]);
           setOrg(created.id);
@@ -558,8 +594,8 @@ export default function LiveWorkspace() {
           <section className="workflow-card">
             <h2>Native connection unavailable</h2>
             <p>
-              Ovelle couldn’t connect to your organization. Check your connection
-              and reopen the app.
+              Ovelle couldn’t open your workspace. Check your connection and
+              application data, then reopen the app.
             </p>
           </section>
         ) : bridgeAvailable === null ? (
@@ -589,6 +625,11 @@ export default function LiveWorkspace() {
                 {addingVolunteer ? "Close new volunteer" : "New volunteer"}
               </Button>}
             </div>
+            {screen === 'today' && org && programs.length === 0 && <section className="workflow-card"><h2>Set up a program</h2><p>Add a program when you’re ready to organize an event.</p><Button variant="secondary" onClick={() => navigate('schedule')}>Add a program</Button></section>}
+            {onboardingEvent && (screen === 'today' || screen === 'schedule' || screen === 'opportunities') && <section className="workflow-card onboarding-event-card">
+              {onboardingEvent.banner && <img src={onboardingEvent.banner} alt="" />}
+              <div><p>Event draft · Add a date and time to schedule</p><h2>{onboardingEvent.title}</h2><p>{onboardingEvent.address}</p>{onboardingEvent.description && <p>{onboardingEvent.description}</p>}<Button variant="secondary" onClick={() => { navigate('schedule'); setAddingShift(true); }}>Add date and time</Button></div>
+            </section>}
             {views.length > 1 && <nav className="workflow-tabs workspace-tabs" aria-label={`${label} views`}>
               {views.map(([view, title]) => (
                 <button type="button" key={view} aria-current={tab === view ? "page" : undefined}
@@ -602,7 +643,7 @@ export default function LiveWorkspace() {
                 Organization
                 <select
                   value={org}
-                  disabled={busy || locationPending}
+                  disabled={busy || locationPending || !!pendingProgram.current}
                   onChange={(e) => {
                     setOrg(e.target.value);
                     setProgram("");
@@ -620,6 +661,19 @@ export default function LiveWorkspace() {
                   ))}
                 </select>
               </label>
+              {programs.length === 0 && org && <div>
+                <label>Program title <input value={newProgram} maxLength={120} disabled={busy || !!pendingProgram.current} onChange={event => setNewProgram(event.target.value)} /></label>
+                <Button disabled={busy || !newProgram.trim()} onClick={async () => {
+                  setMutating(true); setError('');
+                  const command = pendingProgram.current ?? { organizationId: org, name: newProgram.trim(), key: crypto.randomUUID() };
+                  pendingProgram.current = command;
+                  try {
+                    await request({ operation: 'createProgram', organizationId: command.organizationId, name: command.name, idempotencyKey: command.key });
+                    pendingProgram.current = null;
+                    setNewProgram(''); setScopeRevision(value => value + 1);
+                  } catch (error) { setError(message(error)); } finally { setMutating(false); }
+                }}>{pendingProgram.current ? 'Retry adding program' : 'Add program'}</Button>
+              </div>}
               <label>
                 Program
                 <select
@@ -648,6 +702,7 @@ export default function LiveWorkspace() {
                   disabled={!program || busy}
                   onChange={(e) => {
                     setLocation(e.target.value);
+                    if (e.target.value) rememberScope(org, program, e.target.value);
                     setShift("");
                     setSelectedShift(null);
                     setDraft(null);
@@ -733,7 +788,7 @@ export default function LiveWorkspace() {
                         <Button className="workspace-action" size="compact" variant={scheduleView === "agenda" ? "secondary" : "quiet"}
                           aria-pressed={scheduleView === "agenda"} onClick={() => setScheduleView("agenda")}>Agenda</Button>
                       </nav>}
-                      {(addingShift || draft) && <ScheduleEditor key={`${org}:${program}:${location}`} request={api!.request} scope={{ organizationId: org, programId: program, locationId: location }} draft={draft} refresh={() => setRevision(v => v + 1)} onPublished={() => { setDraft(null); setAddingShift(false); }} onBusyChange={setMutating} />}
+                      {(addingShift || draft) && <ScheduleEditor key={`${org}:${program}:${location}`} request={api!.request} scope={{ organizationId: org, programId: program, locationId: location }} draft={draft} onboardingEvent={addingShift ? onboardingEvent : null} refresh={() => setRevision(v => v + 1)} onPublished={() => { setDraft(null); setAddingShift(false); }} onBusyChange={setMutating} />}
                       {screen === "schedule" && scheduleView === "week" ? (
                         <ScheduleWeek week={week} entries={shifts} onWeekChange={setWeek}
                           onOpen={item => { if (item.status === "draft") setDraft(item); else openShift(item); }} />

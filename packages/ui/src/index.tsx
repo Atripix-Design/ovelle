@@ -53,6 +53,8 @@ export { DatePicker } from './date-picker.js';
 export type { DatePickerProps } from './date-picker.js';
 export { Pagination } from './pagination.js';
 export type { PaginationProps } from './pagination.js';
+export { FileUpload } from './file-upload.js';
+export type { FileUploadProps } from './file-upload.js';
 export { EmptyState } from './empty-state.js';
 export type { EmptyStateProps } from './empty-state.js';
 export { Skeleton, SkeletonRegion, LoadingBoundary } from './skeleton.js';

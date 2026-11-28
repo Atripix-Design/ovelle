@@ -47,6 +47,7 @@ The path is relative to that stylesheet; adjust it for your project. In this mon
 | `Button` | `variant`, `tone`, `size`, `disabled`, `state`, `loadingLabel`, `successLabel` |
 | `IconAction` | `icon`, accessible `label`, Button props |
 | `Field` | `label`, `kind`, `value`/`defaultValue`, `hint`, `error`, `success` |
+| `FileUpload` | `label`, `hint`, `accept`, `fileName`, `error`, `disabled`, `onFile`, `onInvalidDrop` |
 | `Select` | `label`, `options`, `value`/`defaultValue`, `error`, `disabled` |
 | `FilterChip` | `selected`, `tone`, `onClick`, `disabled` |
 | `Checkbox` | `label`, `checked`/`defaultChecked`, `mixed`, `onChange` |
@@ -185,3 +186,27 @@ The decorative tide does no work offscreen and respects system reduced motion.
 The optional animation setting is saved in local storage and does not affect links.
 See the [native Penpot variant mapping](./penpot-manifest.json) and the
 [visual review](../../docs/design-system/migration/site-footer/README.md).
+
+### File upload
+
+`FileUpload` is a reusable single-file picker and drop target. Pass an accessible
+`label`, a short `hint`, an optional native `accept` filter, and `onFile`. The
+caller validates file type and size, owns processing and persistence, and passes
+`fileName`, `error`, and `disabled` back to the component. `onInvalidDrop` handles
+multiple or empty drops. The native file input remains keyboard-accessible.
+
+```tsx
+<FileUpload
+  label="Event cover"
+  hint="JPEG, PNG or WebP · up to 1 MB"
+  accept="image/jpeg,image/png,image/webp"
+  fileName={coverName}
+  error={coverError}
+  onFile={chooseCover}
+/>
+```
+
+The component inherits theme, material, frost and reduced-transparency settings,
+accepts wrapper `className` and `style` overrides, and shows default, dragging,
+focus, disabled, selected-file and error states. It does not upload on its own;
+network progress, success and cancellation belong to the caller's workflow.

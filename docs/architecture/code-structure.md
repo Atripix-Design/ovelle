@@ -28,7 +28,7 @@ cleanup. Preserve current live-session SQL guards and transactional invariants.
   It must not import app code, backend policy, Node or Electron capabilities.
 - Shared app code owns routing-independent application composition and data loading.
   Web and renderer code may consume it; it cannot depend on either consumer.
-- Desktop main and preload own native capabilities. Renderer code cannot import
+- Desktop main and preload own native capabilities. The desktop-local-workflow zone composes the existing backend transport and domain against an isolated local database; it cannot select a hosted credential or endpoint. Renderer code cannot import
   them, even through type-only imports. Shared transport contracts should be
   platform-independent when extracted.
 - Worker code cannot import frontend, test or tooling implementations.

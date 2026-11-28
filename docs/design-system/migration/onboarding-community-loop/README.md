@@ -2,15 +2,15 @@
 
 Design source is the Penpot page **10 Onboarding — Community Loop** in Ovelle Website — Manual Design Workspace. [Open the first board](https://design.penpot.app/?screen=viewer&file-id=51f2d744-23b9-8138-8008-f3bdd65662b2&page-id=cb37fa3a-905d-809a-8009-024a1ada5579&section=interactions&frame-id=cb37fa3a-905d-809a-8009-024a4a306892).
 
-- The flow appears only after a signed-in user has a successful empty-organization lookup. Returning users take the existing workspace path. Signing in and verifying the account still happen outside this UI.
-- Step 1 collects organization name, contact email and the first location’s street address. Step 2 asks for the first program. The device supplies the IANA time zone. Step 3 reviews the details, including the detected time zone, and requires deliberate confirmation. The existing first-location display name stores the formatted address.
+- The flow is available before sign-in and after a signed-in user has a successful empty-organization lookup. Returning users take their existing workspace path. Account authentication remains in the browser; guest data stays on the device.
+- Step 1 collects organization name, contact email and home office address. Step 2 optionally captures a program title, separate event address, description and cover, with a live preview. The device supplies the IANA time zone without displaying it on step 3. The final step offers account creation or a local guest workspace. An event is stored as an unscheduled draft until dates are supplied.
 - Pressing Continue shows an inline, associated message and focuses the first invalid field. Back preserves entered data. The organization email can differ from the sign-in email. For address suggestions, Arrow keys select a result, Enter fills the entire address, and Escape dismisses the list. The form still accepts manual entry if no result appears or the service fails. Only the debounced address query goes to the public Photon service. The public endpoint is best-effort and may limit traffic. No device coordinates, email, organization name, or session token are sent.
 - A lost create response locks the reviewed values and reuses the same command key. A confirmed create followed by a failed list read offers a list refresh, not another create. Backend passkey enforcement and the idempotency receipt remain authoritative.
-- The wide view clips an editable dotted wave derived from the site footer’s tide inside its right half. The art is decorative, so the narrow layout removes it. The renderer reuses the shared Field and Button implementations. Penpot holds linked field, button and icon instances with onboarding-specific layout and material overrides. No public component API or canonical source reference was replaced.
+- The wide view clips an editable dotted wave derived from the site footer’s tide inside its right half. The art is decorative; the event preview moves below the form in the narrow layout. The renderer reuses the shared Field and Button implementations. Penpot holds linked field, button and icon instances with onboarding-specific layout and material overrides. No public component API or canonical source reference was replaced.
 
 ## UX review
 
-Persistent labels, visible focus, contrast and field errors take priority over the soft inset styling. The preview does not claim accessibility conformance. Follow-up usability testing should ask first-time coordinators whether “first program” and “first location” are immediately clear and whether the device time zone is a sensible default for their organization.
+Persistent labels, visible focus, contrast and field errors take priority over the soft inset styling. The preview does not claim accessibility conformance. Follow-up usability testing should assess the program title, event preview, guest choice and the automatic time zone.
 
 Criteria used: [WCAG 2.2 quick reference](https://www.w3.org/WAI/WCAG22/quickref/) and [Vercel Web Interface Guidelines](https://raw.githubusercontent.com/vercel-labs/web-interface-guidelines/main/command.md).
 
@@ -24,3 +24,5 @@ OVELLE_DESKTOP_PREVIEW_URL=http://127.0.0.1:5175/ npm run check:live-workflow-ui
 ```
 
 The focused check can capture 1920 × 1080 evidence with `OVELLE_ONBOARDING_CAPTURES`. The prior screen showed empty selectors beneath all five setup fields. The new layout closes that dead end and verifies widths from 320 to 1920 CSS pixels, keyboard continuation, field validation, safe replay and the transition to the workspace.
+
+The event and cover changes are recorded in [event-onboarding-update.md](event-onboarding-update.md); that note distinguishes the current implementation from the still-unsynced Penpot source.

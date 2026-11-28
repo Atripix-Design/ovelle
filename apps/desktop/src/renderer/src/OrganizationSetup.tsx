@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
-import { Button, Field, mountFooterTide, useOvelleSettings } from '@ovelle/ui'
+import { Button, Field, FileUpload, mountFooterTide, useOvelleSettings } from '@ovelle/ui'
 import tide from './onboarding-tide.svg'
 import { addressLimit, useAddressSuggestions } from './onboarding-address'
 import './organization-setup.css'
@@ -11,23 +11,23 @@ type SetupAccess = { kind: 'ready' }
   | { kind: 'unavailable'; error: string; retry: () => void }
 
 type Props =
-  | { mode: 'setup'; access: SetupAccess; request: (input: unknown) => Promise<unknown>; onCreated: (organization: { id: string; name: string }) => void; onBusyChange: (busy: boolean) => void }
+  | { mode: 'setup'; access: SetupAccess; request: (input: unknown) => Promise<unknown>; guestAvailable: boolean; startGuest: () => Promise<void>; onCreated: (organization: { id: string; name: string; initialScope?: { programId: string; locationId: string } }, guest: boolean) => void; onBusyChange: (busy: boolean) => void }
   | { mode: 'preview'; onFinish: () => void }
-type Details = { name: string; contactEmail: string; timeZone: string; firstProgram: string; officeAddress: string }
+type Details = { name: string; contactEmail: string; timeZone: string; firstProgram: string; officeAddress: string; eventAddress: string }
 type Detail = Exclude<keyof Details, 'timeZone'>
 const steps = [
   { label: 'Organization', title: 'Create your organization', intro: 'Give your volunteer team a place to plan shifts, coordinate people, and track hours.' },
-  { label: 'First program', title: 'Build your experience', intro: 'Name the first program your team will run for your organization.' },
-  { label: 'Review', title: 'Review your workspace', intro: 'Check the details before you create your organization.' },
+  { label: 'Event', title: 'Create an event', intro: 'Start with the basics. You can add dates and other details later.' },
+  { label: 'Account', title: 'Create your account', intro: 'Create an account to finish setting up your organization.' },
 ]
 const fields = {
   name: { label: 'Organization name', example: 'e.g. Harbor Community Center…', autoComplete: 'organization', hint: '' },
   contactEmail: { label: 'Organization contact email', example: 'e.g. team@example.org…', autoComplete: 'email', hint: 'This can be different from your sign-in email.' },
-  firstProgram: { label: 'First program', example: 'e.g. Community Pantry…', autoComplete: 'off', hint: '' },
+  firstProgram: { label: 'Program title', example: 'e.g. Community Pantry…', autoComplete: 'off', hint: '' },
+  eventAddress: { label: 'Event address', example: 'Start with a street number and name…', autoComplete: 'street-address', hint: 'Choose an address from the list or enter it manually.' },
   officeAddress: { label: 'Home office address', example: 'Start with a street number and name…', autoComplete: 'street-address', hint: 'Choose an address from the list or enter it manually.' },
 } satisfies Record<Detail, { label: string; example: string; autoComplete: string; hint: string }>
-const groups: readonly (readonly Detail[])[] = [['name', 'contactEmail', 'officeAddress'], ['firstProgram']]
-const allFields = groups.flat()
+const groups: readonly (readonly Detail[])[] = [['name', 'contactEmail', 'officeAddress'], ['firstProgram', 'eventAddress']]
 
 function fieldError(key: Detail, raw: string) {
   const value = raw.trim()
@@ -51,9 +51,17 @@ export default function OrganizationSetup(props: Props) {
     return () => { preference.removeEventListener('change', updateMotion); renderer.dispose() }
   }, [reduceMotion])
   const [details, setDetails] = useState<Details>(() => ({
-    name: '', contactEmail: '', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', firstProgram: '', officeAddress: '',
+    name: '', contactEmail: '', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', firstProgram: '', officeAddress: '', eventAddress: '',
   }))
   const access = props.mode === 'setup' ? props.access : { kind: 'ready' } as const
+  const [description, setDescription] = useState('')
+  const [descriptionError, setDescriptionError] = useState('')
+  const [banner, setBanner] = useState<string | null>(null)
+  const [bannerName, setBannerName] = useState('')
+  const [bannerError, setBannerError] = useState('')
+  const [bannerLoading, setBannerLoading] = useState(false)
+  const bannerVersion = useRef(0)
+  const [skipped, setSkipped] = useState(false)
   const [addressOpen, setAddressOpen] = useState(false)
   const [addressIndex, setAddressIndex] = useState(-1)
   const [chosenAddress, setChosenAddress] = useState('')
@@ -65,9 +73,10 @@ export default function OrganizationSetup(props: Props) {
   const alert = useRef<HTMLDivElement>(null)
   const inFlight = useRef(false)
   // When the response is lost, the request may already have succeeded. Never regenerate the key on retry.
-  const pending = useRef<{ values: Details; key: string } | null>(null)
-  const { options, unavailable } = useAddressSuggestions(details.officeAddress.trim(),
-    step === 0 && addressOpen && details.officeAddress !== chosenAddress)
+  const pending = useRef<{ values: Details; event: { firstEventAddress: string; firstEventDescription: string; firstEventBanner: string | null } | null; guest: boolean; key: string } | null>(null)
+  const addressKey = step === 0 ? 'officeAddress' : 'eventAddress'
+  const { options, unavailable } = useAddressSuggestions(details[addressKey].trim(),
+    step < 2 && addressOpen && details[addressKey] !== chosenAddress)
   const expanded = addressOpen && options.length > 0
   useEffect(() => {
     if (expanded && addressIndex >= 0) document.getElementById(`setup-address-${addressIndex}`)?.scrollIntoView({ block: 'nearest' })
@@ -77,7 +86,7 @@ export default function OrganizationSetup(props: Props) {
     setErrors(prior => prior[key] ? { ...prior, [key]: undefined } : prior)
   }
   function chooseAddress(value: string) {
-    update('officeAddress', value)
+    update(addressKey, value)
     setChosenAddress(value)
     setAddressOpen(false)
     setAddressIndex(-1)
@@ -94,29 +103,77 @@ export default function OrganizationSetup(props: Props) {
       chooseAddress(options[addressIndex].value)
     }
   }
+  function chooseBanner(file: File) {
+    const version = ++bannerVersion.current
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 20 * 1024 * 1024) {
+      setBannerLoading(false); setBannerError('Choose a JPEG, PNG, or WebP image under 20 MB.'); return
+    }
+    setBannerError(''); setBannerLoading(true)
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (version !== bannerVersion.current || typeof reader.result !== 'string') return
+      const image = new Image(), data = reader.result
+      image.onload = () => {
+        if (version !== bannerVersion.current) return
+        try {
+          let output = data
+          // Encoded length includes the MIME prefix, which differs by format.
+          if (file.size > 1024 * 1024 || data.length > 1_398_126) {
+            const canvas = document.createElement('canvas')
+            const scale = Math.min(1, 2400 / Math.max(image.naturalWidth, image.naturalHeight))
+            const context = canvas.getContext('2d')
+            if (!context) throw new Error('Image processing unavailable')
+            for (const factor of [1, .65]) {
+              canvas.width = Math.max(1, Math.round(image.naturalWidth * scale * factor)); canvas.height = Math.max(1, Math.round(image.naturalHeight * scale * factor))
+              context.drawImage(image, 0, 0, canvas.width, canvas.height)
+              for (const quality of [.88, .75, .6, .45, .3]) {
+                output = canvas.toDataURL('image/webp', quality)
+                if (output.startsWith('data:image/webp;base64,') && output.length <= 1_398_126) break
+              }
+              if (output.startsWith('data:image/webp;base64,') && output.length <= 1_398_126) break
+            }
+            if (!output.startsWith('data:image/webp;base64,') || output.length > 1_398_126) throw new Error('Image too large after optimization')
+          }
+          setBanner(output); setBannerName(file.name); setBannerLoading(false)
+        } catch { setBannerLoading(false); setBannerError('This image could not be prepared. Choose a smaller image.') }
+      }
+      image.onerror = () => { if (version === bannerVersion.current) { setBannerLoading(false); setBannerError('This image could not be opened. Choose another file.') } }
+      image.src = data
+    }
+    reader.onerror = () => { if (version === bannerVersion.current) { setBannerLoading(false); setBannerError('Could not read the image. Try another file.') } }
+    reader.readAsDataURL(file)
+  }
 
 
   useEffect(() => { heading.current?.focus() }, [step])
   useEffect(() => { if (failed) alert.current?.focus() }, [failed])
 
-  async function create() {
-    if (props.mode !== 'setup' || props.access.kind !== 'ready' || inFlight.current) return
+  async function create(guest = false) {
+    if (props.mode !== 'setup' || (!guest && props.access.kind !== 'ready') || inFlight.current) return
+    if (pending.current && pending.current.guest !== guest) return
     inFlight.current = true
     const command = pending.current ?? {
       key: crypto.randomUUID(),
-      values: { ...details, name: details.name.trim(), contactEmail: details.contactEmail.trim(),
-        timeZone: details.timeZone.trim(), firstProgram: details.firstProgram.trim(), officeAddress: details.officeAddress.trim() },
+      guest,
+      values: { name: details.name.trim(), contactEmail: details.contactEmail.trim(),
+        timeZone: details.timeZone.trim(), firstProgram: skipped ? '' : details.firstProgram.trim(), officeAddress: details.officeAddress.trim(), eventAddress: details.eventAddress.trim() },
+      event: skipped ? null : { firstEventAddress: details.eventAddress.trim(), firstEventDescription: description.trim(), firstEventBanner: banner },
     }
     pending.current = command
     setBusy(true)
     props.onBusyChange(true)
     setFailed(false)
     try {
-      const receipt = await props.request({ operation: 'createOrganization', ...command.values, idempotencyKey: command.key }) as { id?: unknown; name?: unknown }
+      if (guest) {
+        await props.startGuest()
+        const existing = await props.request({ operation: 'organizations' }) as { organizations: { id: string; name: string }[] }
+        if (existing.organizations.length > 0) { pending.current = null; props.onCreated(existing.organizations[0], true); return }
+      }
+      const receipt = await props.request({ operation: 'createOrganization', name: command.values.name, contactEmail: command.values.contactEmail, timeZone: command.values.timeZone, firstProgram: command.event ? command.values.firstProgram : null, officeAddress: command.values.officeAddress, ...command.event, idempotencyKey: command.key }) as { id?: unknown; name?: unknown; initialScope?: { programId: string; locationId: string } }
       if (!receipt || typeof receipt.id !== 'string' || !receipt.id || typeof receipt.name !== 'string' || !receipt.name.trim()) {
         throw new Error('Organization creation receipt is incomplete')
       }
-      props.onCreated({ id: receipt.id, name: receipt.name })
+      props.onCreated({ id: receipt.id, name: receipt.name, initialScope: receipt.initialScope }, guest)
     } catch {
       setFailed(true)
     } finally {
@@ -145,20 +202,30 @@ export default function OrganizationSetup(props: Props) {
       requestAnimationFrame(() => document.getElementById(`setup-${invalid}`)?.focus())
       return
     }
+    if (step === 1 && [...description].some(character => {
+      const code = character.charCodeAt(0)
+      return (code < 32 && ![9, 10, 13].includes(code)) || (code >= 127 && code <= 159)
+    })) {
+      setDescriptionError('Remove unsupported control characters from the description.')
+      requestAnimationFrame(() => document.getElementById('setup-description')?.focus())
+      return
+    }
+    if (step === 1) { setDescriptionError(''); setSkipped(false) }
     setPhase({ step: step + 1, direction: 'forward' })
   }
 
   const current = steps[step]
   const connecting = access.kind === 'checking' || (access.kind === 'signed-out' && access.busy)
-  const reviewLabel = props.mode === 'preview' ? 'Finish preview'
-    : access.kind === 'signed-out' ? 'Continue in browser'
+  const reviewLabel = props.mode === 'preview' ? 'Create account'
+    : access.kind === 'signed-out' ? 'Create account'
     : access.kind === 'unavailable' ? 'Retry workspace check'
     : 'Create organization'
-  // Only a truly untouched first step may be restarted without losing a draft.
+  // An update must not discard event details retained after navigating back.
   const pristine = step === 0 && !busy && !connecting && !failed && !pending.current &&
-    !Object.values(errors).some(Boolean) && allFields.every(key => details[key] === '') &&
+    !Object.values(errors).some(Boolean) && groups.flat().every(key => details[key] === '') &&
+    !description && !descriptionError && !banner && !bannerName && !bannerError && !bannerLoading && !skipped &&
     access.kind !== 'unavailable' && (access.kind !== 'signed-out' || !access.error)
-  return <main className="organization-setup" data-ovelle-theme="light" data-dev-update-pristine={pristine ? 'true' : 'false'}>
+  return <main className="organization-setup" data-ovelle-theme="light" data-dev-update-pristine={pristine ? 'true' : 'false'} data-event-preview={step === 1 || undefined}>
     <div className="organization-setup__content">
       <div className="organization-setup__tracker">
         <div className="organization-setup__progress" aria-hidden="true">
@@ -167,12 +234,12 @@ export default function OrganizationSetup(props: Props) {
         <p className="organization-setup__step">Step {step + 1} of {steps.length} / {current.label}</p>
       </div>
       <div className="organization-setup__stack" key={step} data-direction={direction}>
-        <h1 className="organization-setup__title" tabIndex={-1} ref={heading}>{current.title}</h1>
-        <p className="organization-setup__intro">{current.intro}</p>
+        <h1 className="organization-setup__title" tabIndex={-1} ref={heading}>{step === 2 && props.mode === 'setup' && access.kind === 'ready' ? 'Finish setting up' : current.title}</h1>
+        <p className="organization-setup__intro">{step === 2 && props.mode === 'setup' && access.kind === 'ready' ? 'Create your organization to finish setting up your workspace.' : current.intro}</p>
         <form noValidate onSubmit={advance}>
           {step < 2 ? <div className="organization-setup__fields">
             {groups[step].map(key => {
-              const address = key === 'officeAddress'
+              const address = key === 'officeAddress' || key === 'eventAddress'
               const control = <Field id={`setup-${key}`} name={key}
                 label={fields[key].label} placeholder={fields[key].example} autoComplete={fields[key].autoComplete}
                 type={key === 'contactEmail' ? 'email' : 'text'} spellCheck={key !== 'contactEmail' && !address}
@@ -210,10 +277,16 @@ export default function OrganizationSetup(props: Props) {
                 </span>}
               </div>
             })}
-          </div> : <dl className="organization-setup__summary">
-            {allFields.map(key => <div key={key}><dt>{fields[key].label}</dt><dd>{details[key].trim()}</dd></div>)}
-            <div><dt>Device time zone</dt><dd>{details.timeZone}</dd></div>
-          </dl>}
+            {step === 1 && <>
+              <label className="organization-setup__extra"><span className="organization-setup__extra-label">Description <small>(optional)</small></span><textarea id="setup-description" value={description} maxLength={2000} rows={2} aria-invalid={!!descriptionError || undefined} aria-describedby={descriptionError ? 'setup-description-error' : undefined} onChange={event => { setDescription(event.target.value); setDescriptionError('') }} />{descriptionError && <span id="setup-description-error" role="alert">{descriptionError}</span>}</label>
+              <div className="organization-setup__extra"><span className="organization-setup__extra-label">Event cover <small>(optional)</small></span>
+                <FileUpload label="Banner image" hint="JPEG, PNG or WebP · up to 20 MB" accept="image/jpeg,image/png,image/webp" fileName={bannerName} error={bannerError} onFile={chooseBanner} onInvalidDrop={() => { bannerVersion.current++; setBannerLoading(false); setBannerError('Drop one image at a time.') }} />
+              </div>
+              {banner && <Button variant="quiet" className="organization-setup__upload-remove" onClick={() => { bannerVersion.current++; setBanner(null); setBannerName(''); setBannerLoading(false); setBannerError('') }}>Remove banner</Button>}
+              {!banner && bannerError && <Button variant="quiet" className="organization-setup__upload-remove" onClick={() => setBannerError('')}>Clear upload error</Button>}
+              {bannerLoading && <p role="status">Loading image…</p>}
+            </>}
+          </div> : <p className="organization-setup__note">Your organization details will be used to set up your workspace.</p>}
           {(access.kind === 'signed-out' || access.kind === 'unavailable') && access.error && (
             <p className="organization-setup__alert" role="alert">{access.error}</p>
           )}
@@ -223,7 +296,9 @@ export default function OrganizationSetup(props: Props) {
           </div>}
           <div className="organization-setup__actions">
             {step > 0 && !pending.current && !connecting && <Button variant="secondary" className="organization-setup__back" onClick={() => { setErrors({}); setPhase({ step: step - 1, direction: 'back' }) }}>Back</Button>}
-            <Button type="submit" className="organization-setup__next" surfaceClassName="organization-setup__next-surface"
+            {step === 1 && <Button variant="secondary" onClick={() => { setSkipped(true); setErrors({}); setPhase({ step: 2, direction: 'forward' }) }}>Skip</Button>}
+            {step === 2 && (props.mode === 'preview' || access.kind !== 'ready' || pending.current?.guest) && !connecting && <Button variant="secondary" disabled={busy || (!!pending.current && !pending.current.guest)} onClick={() => { if (props.mode === 'preview') props.onFinish(); else void create(true) }}>{pending.current?.guest ? 'Retry guest setup' : 'Continue as a guest'}</Button>}
+            <Button type="submit" disabled={(step === 1 && (bannerLoading || !!bannerError)) || !!pending.current?.guest} className="organization-setup__next" surfaceClassName="organization-setup__next-surface"
               material="solid" state={busy || (step === 2 && connecting) ? 'loading' : 'default'}
               loadingLabel={busy ? 'Creating organization…' : access.kind === 'checking' ? 'Checking your workspace…' : 'Waiting for browser approval…'}>
               {failed ? 'Retry setup' : ['Continue', 'Review details', reviewLabel][step]}
@@ -238,12 +313,17 @@ export default function OrganizationSetup(props: Props) {
               : access.kind === 'signed-out' ? 'Verify your account in your browser, then return here to create your organization. Your details stay in this window.'
               : 'Creating an organization requires a passkey-verified session.'}
           </p>}
+          {step === 2 && props.mode === 'setup' && props.guestAvailable && access.kind !== 'ready' && <p className="organization-setup__note">Continuing as a guest opens the existing guest workspace on this device. The details entered here will not be saved.</p>}
         </form>
       </div>
     </div>
     <div className="organization-setup__art" aria-hidden="true">
       <img src={tide} alt="" width="960" height="1022" />
       <canvas ref={tideCanvas} className="organization-setup__tide" />
+      {step === 1 && <div className="organization-setup__event-preview" aria-hidden="true">
+        <div className="organization-setup__preview-image">{banner && <img src={banner} alt="" />}</div>
+        <div className="organization-setup__preview-body"><small>EVENT PREVIEW</small><h2>{details.firstProgram || 'Your event title'}</h2><p>{details.eventAddress || 'Event address'}</p><p>{description || 'Your event description will appear here.'}</p></div>
+      </div>}
     </div>
   </main>
 }

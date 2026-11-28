@@ -1,0 +1,93 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { openGuestRuntime } from './runtime.ts'
+
+// Exercise the actual backend routes against the durable local adapter, with no server.
+test('guest workflow creates and reopens an isolated local organization', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ovelle-guest-runtime-'))
+  try {
+    const db = join(dir, 'workspace.sqlite')
+    const migrations = join(process.cwd(), 'migrations')
+    const runtime = await openGuestRuntime(db, migrations)
+    const send = (operation, method = 'GET', body, key = 'local-test-command-0001') => runtime.fetch('https://dev.ovelle.org/api/v1/native' + operation, {
+      method, headers: { Authorization: `Bearer ${runtime.session.token}`, ...(body ? { 'Content-Type': 'application/json', 'Idempotency-Key': key } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}),
+    })
+    const created = await send('/organizations', 'POST', { name: 'Local group', contactEmail: 'contact@example.test', timeZone: 'UTC', firstProgram: 'Food pantry', officeAddress: 'Center', firstEventAddress: 'Separate event venue', firstEventDescription: 'Help neighbors', firstEventBanner: null })
+    assert.equal(created.status, 201, await created.clone().text())
+    const organization = await created.json()
+    const programs = await (await send(`/organizations/${organization.id}/programs`)).json()
+    const locations = await (await send(`/organizations/${organization.id}/locations`)).json()
+    assert.equal(programs.programs[0].name, 'Food pantry')
+    assert.deepEqual(locations.locations.map(item => item.name), ['Separate event venue'])
+    const scope = { programId: programs.programs[0].id, locationId: locations.locations.find(item => item.name === 'Separate event venue').id }
+    const eventRoute = `/organizations/${organization.id}/event-drafts?programId=${scope.programId}&locationId=${scope.locationId}`
+    const event = (await (await send(eventRoute)).json()).events[0]
+    assert.equal(event.description, 'Help neighbors')
+    const startsAt = Date.now() + 60_000, endsAt = startsAt + 3_600_000
+    const payload = { ...scope, title: 'Shift', startsAt, endsAt, capacity: 5, onboardingEventId: event.id }
+    const draft = await send(`/organizations/${organization.id}/volunteer-schedule`, 'POST', payload, 'local-test-command-0002')
+    assert.equal(draft.status, 201, await draft.clone().text())
+    const retry = await send(`/organizations/${organization.id}/volunteer-schedule`, 'POST', payload, 'local-test-command-0002')
+    assert.equal(retry.status, 201)
+    const occurrence = (await retry.json()).id
+    assert.deepEqual({ id: occurrence }, await draft.json())
+    assert.equal((await (await send(eventRoute)).json()).events.length, 0)
+    const duplicate = await send(`/organizations/${organization.id}/volunteer-schedule`, 'POST', payload, 'local-test-command-0003')
+    assert.equal(duplicate.status, 409)
+    let sequence = 10
+    const write = async (path, body) => {
+      const result = await send(`/organizations/${organization.id}${path}`, 'POST', { ...scope, ...body }, `local-test-command-${String(sequence++).padStart(4, '0')}`)
+      assert.ok(result.ok, `${path}: ${result.status} ${await result.clone().text()}`)
+      return result.json()
+    }
+    const role = await write(`/volunteer-occurrences/${occurrence}/roles`, { name: 'Volunteer', capacity: 5 })
+    await write(`/volunteer-occurrences/${occurrence}/publish`, {})
+    const person = await write('/volunteers', { displayName: 'Local Volunteer' })
+    const identity = { occurrenceId: occurrence, roleId: role.id, personId: person.id }
+    await write('/volunteer-readiness', identity)
+    await write('/volunteer-readiness/decision', { ...identity, state: 'ready', evidenceNote: 'Checked locally' })
+    const assignment = await write('/volunteer-assignments', identity)
+    await write(`/volunteer-assignments/${assignment.id}/check-in`, {})
+    await write(`/volunteer-assignments/${assignment.id}/check-out`, {})
+    const submission = await write(`/volunteer-assignments/${assignment.id}/hours`, { startAt: 0, endAt: 60_000, breakMinutes: 0 })
+    await write(`/volunteer-hours/${submission.id}/review`, { decision: 'approve', approvedMinutes: 1, reason: null })
+    // Exercise the reads behind the workspace's implemented views against the
+    // SQLite adapter, including joins and parameter reuse after real writes.
+    const query = `programId=${scope.programId}&locationId=${scope.locationId}`
+    for (const [path, collection] of [
+      [`/volunteer-schedule?${query}&from=${startsAt - 1}&until=${endsAt + 1}`, 'occurrences'],
+      [`/volunteer-readiness?${query}`, 'cases'],
+      [`/volunteer-occurrences/${occurrence}/roster?${query}`, 'volunteers'],
+      [`/volunteer-occurrences/${occurrence}/waitlist?${query}`, 'entries'],
+      [`/volunteer-hours?${query}`, 'submissions'],
+      [`/volunteer-hours/${submission.id}/history?${query}`, 'decisions'],
+      [`/volunteer-corrections?${query}`, 'corrections'],
+      [`/volunteer-service-history?${query}`, 'records'],
+      [`/volunteers?${query}`, 'volunteers'],
+    ]) {
+      const response = await send(`/organizations/${organization.id}${path}`)
+      assert.equal(response.status, 200, `${path}: ${await response.clone().text()}`)
+      assert.ok(Array.isArray((await response.json())[collection]), `${path}: missing ${collection}`)
+    }
+    const search = await send(`/organizations/${organization.id}/volunteers/search`, 'POST', { ...scope, search: 'Local' })
+    assert.equal(search.status, 200, await search.clone().text())
+    assert.ok((await search.json()).volunteers.some(item => item.displayName === 'Local Volunteer'))
+    runtime.close()
+    const reopened = await openGuestRuntime(db, migrations)
+    const directory = await reopened.fetch('https://dev.ovelle.org/api/v1/native/me/organizations', { headers: { Authorization: `Bearer ${reopened.session.token}` } })
+    assert.equal(directory.status, 200)
+    assert.equal((await directory.json()).organizations[0].name, 'Local group')
+    const restored = await reopened.fetch(`https://dev.ovelle.org/api/v1/native/organizations/${organization.id}/volunteer-service-history?${query}`, { headers: { Authorization: `Bearer ${reopened.session.token}` } })
+    assert.equal(restored.status, 200, await restored.clone().text())
+    assert.ok((await restored.json()).records.some(item => item.submissionId === submission.id))
+    const history = await reopened.fetch(`https://dev.ovelle.org/api/v1/native/organizations/${organization.id}/volunteer-hours/${submission.id}/history?${query}`, { headers: { Authorization: `Bearer ${reopened.session.token}` } })
+    assert.equal(history.status, 200, await history.clone().text())
+    const restoredHours = await history.json()
+    assert.equal(restoredHours.submission.state, 'approved')
+    assert.ok(restoredHours.decisions.some(item => item.decision === 'approve'))
+    reopened.close()
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})

@@ -35,6 +35,33 @@ it('stores the home office on the organization without creating a service locati
   expect(await f.execute('SELECT count(*) AS n FROM locations WHERE organization_id=?', org.id).first('n')).toBe(0)
   expect(await createOrganization(command(), { ...details, officeAddress: '350 5th Avenue' })).toEqual(org)
 })
+it('creates the organization without inventing a program when onboarding is skipped', async () => {
+  const { firstLocation: _legacy, ...details } = input
+  const skipped = { ...details, officeAddress: 'Home office', firstProgram: null }
+  const org = await createOrganization(command(), skipped)
+  expect(await createOrganization(command(), skipped)).toEqual(org)
+  expect(await f.execute('SELECT count(*) AS n FROM programs WHERE organization_id=?', org.id).first('n')).toBe(0)
+  expect(await f.execute('SELECT count(*) AS n FROM locations WHERE organization_id=?', org.id).first('n')).toBe(0)
+  expect(await f.execute('SELECT office_address FROM organizations WHERE id=?', org.id).first('office_address')).toBe('Home office')
+  await expect(createOrganization(command(), { ...details, officeAddress: 'Home office', firstProgram: input.firstProgram })).rejects.toMatchObject({ code: 'conflict' })
+})
+it('stores the first event and its separate address atomically and replays the same draft', async () => {
+  const event = { ...input, firstEventAddress: '42 Second Street', firstEventDescription: 'Bring supplies', firstEventBanner: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=' }
+  const org = await createOrganization(command(), event)
+  expect(await createOrganization(command(), event)).toEqual(org)
+  const saved = await f.execute('SELECT title,address,description,banner_data_url,location_id FROM onboarding_event_drafts WHERE organization_id=?', org.id).first<{ title:string; address:string; description:string; banner_data_url:string; location_id:string }>()
+  expect(saved).toMatchObject({ title: 'Food support', address: '42 Second Street', description: 'Bring supplies', banner_data_url: event.firstEventBanner })
+  expect(await f.execute('SELECT name FROM locations WHERE organization_id=? AND id=?', org.id, saved!.location_id).first('name')).toBe('42 Second Street')
+  expect(await f.execute('SELECT count(*) AS n FROM onboarding_event_drafts WHERE organization_id=?', org.id).first('n')).toBe(1)
+  await expect(createOrganization(command(), { ...event, firstEventDescription: 'Changed' })).rejects.toMatchObject({ code: 'conflict' })
+})
+it('rejects incomplete or malformed event banners without creating an organization', async () => {
+  for (const event of [
+    { firstEventAddress: '42 Second Street' },
+    { firstEventAddress: '42 Second Street', firstEventDescription: '', firstEventBanner: 'data:image/png;base64,SGVsbG8=' },
+  ]) await expect(createOrganization(command(), { ...input, ...event })).rejects.toMatchObject({ code: 'invalid_input' })
+  expect(await f.execute("SELECT count(*) AS n FROM organizations WHERE created_by_account_id='d'").first('n')).toBe(0)
+})
 it('replays identical and concurrent retries once, rejects changed content even with the same supplied digest', async () => {
   // Unsupported runtime fields cannot override the server-derived receipt digest.
   const injected = { ...command(), requestDigest: '0'.repeat(64) }

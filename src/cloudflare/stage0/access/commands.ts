@@ -7,7 +7,7 @@ import { withReceipt, commit } from '../commands'
 import { accessPredicate } from './policy'
 import { authorizeOrganization, getOrganization } from './organizations'
 
-export interface CreateOrganizationInput { name: string; contactEmail: string; timeZone: string; firstProgram: string; firstLocation?: string; officeAddress?: string }
+export interface CreateOrganizationInput { name: string; contactEmail: string; timeZone: string; firstProgram: string | null; firstLocation?: string; officeAddress?: string; firstEventAddress?: string; firstEventDescription?: string; firstEventBanner?: string | null }
 export interface UpdateOrganizationInput { organizationId: string; expectedVersion: number; name: string; contactEmail: string; timeZone: string }
 export interface SaveProgramInput { organizationId: string; id?: string; expectedVersion?: number; name: string; archived?: boolean }
 export type SaveLocationInput = SaveProgramInput
@@ -45,12 +45,36 @@ function creationPolicy(ctx: CommandContext, b: Bindings): string {
     AND s.created_at<=${b.add(ctx.clock.now())} AND s.expires_at>${b.add(ctx.clock.now())} AND s.assurance='passkey'
     AND (s.connection_id IS NULL OR c.organization_id IS NULL))`
 }
+// Event fields are an all-or-none extension so retries from older clients retain
+// their original receipt digest. Banner bytes are bounded before atomic storage.
+function initialEvent(input: CreateOrganizationInput) {
+  if (!input || typeof input !== 'object') throw new Stage0Error('invalid_input')
+  const keys = ['firstEventAddress', 'firstEventDescription', 'firstEventBanner'] as const
+  if (keys.every(key => !Object.hasOwn(input, key))) return undefined
+  if (keys.some(key => !Object.hasOwn(input, key)) || input.firstProgram === null) throw new Stage0Error('invalid_input')
+  const address = text(input.firstEventAddress)
+  if (typeof input.firstEventDescription !== 'string' || input.firstEventDescription.length > 2000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u.test(input.firstEventDescription)) throw new Stage0Error('invalid_input')
+  const banner = input.firstEventBanner
+  if (banner !== null) {
+    if (typeof banner !== 'string' || banner.length > 1398126) throw new Stage0Error('invalid_input')
+    const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(banner)
+    if (!match) throw new Stage0Error('invalid_input')
+    let bytes: string
+    try { bytes = atob(match[2]) } catch { throw new Stage0Error('invalid_input') }
+    if (bytes.length > 1048576 || btoa(bytes) !== match[2]) throw new Stage0Error('invalid_input')
+    const valid = match[1] === 'png' ? bytes.startsWith('\x89PNG\r\n\x1a\n') : match[1] === 'jpeg' ? bytes.startsWith('\xff\xd8\xff') : bytes.startsWith('RIFF') && bytes.slice(8, 12) === 'WEBP'
+    if (!valid) throw new Stage0Error('invalid_input')
+  }
+  return { address, description: input.firstEventDescription.trim(), banner }
+}
 export async function createOrganization(ctx: CommandContext, input: CreateOrganizationInput): Promise<OrganizationSnapshot> {
-  if ((input.firstLocation === undefined) === (input.officeAddress === undefined)) throw new Stage0Error('invalid_input')
-  // Keep legacy requests and their idempotency digests intact during the transition.
+  if (!input || (input.firstLocation === undefined) === (input.officeAddress === undefined)) throw new Stage0Error('invalid_input')
+  const event = initialEvent(input)
+  const firstProgram = input.firstProgram === null ? null : text(input.firstProgram)
+  // Preserve the legacy and home-office receipt digests when no event is supplied.
   const normalized = input.officeAddress === undefined
-    ? { ...settings(input), firstProgram: text(input.firstProgram), firstLocation: text(input.firstLocation) }
-    : { ...settings(input), firstProgram: text(input.firstProgram), officeAddress: text(input.officeAddress, 255) }
+    ? { ...settings(input), firstProgram, firstLocation: text(input.firstLocation), ...(event ? { event } : {}) }
+    : { ...settings(input), firstProgram, officeAddress: text(input.officeAddress, 255), ...(event ? { event } : {}) }
   const live = await loadLiveSession(ctx, ctx.principal)
   if (live.assurance !== 'passkey') throw new Stage0Error('forbidden')
   const b = new Bindings()
@@ -58,7 +82,11 @@ export async function createOrganization(ctx: CommandContext, input: CreateOrgan
   if (!await ctx.db.prepare(`SELECT 1 WHERE ${allowed}`).bind(...b.values).first()) throw new Stage0Error('forbidden')
   return withReceipt(ctx, 'organization.create', '', normalized, (bindings, org) => `${creationPolicy(ctx, bindings)} AND ${policy(ctx, org, 'organization.read', orgScope, bindings)}`, async digest => {
     const id = ctx.ids.next()
-    const result = { id, name: normalized.name, contactEmail: normalized.contactEmail, timeZone: normalized.timeZone, version: 1 }
+    const programId = normalized.firstProgram === null ? null : ctx.ids.next()
+    const locationId = 'firstLocation' in normalized ? ctx.ids.next() : null
+    const eventLocationId = event ? (locationId && 'firstLocation' in normalized && event.address === normalized.firstLocation ? locationId : ctx.ids.next()) : null
+    const result = { id, name: normalized.name, contactEmail: normalized.contactEmail, timeZone: normalized.timeZone, version: 1,
+      ...(event && programId && eventLocationId ? { initialScope: { programId, locationId: eventLocationId } } : {}) }
     const bindings = new Bindings()
     const guard = `${creationPolicy(ctx, bindings)} AND NOT EXISTS(SELECT 1 FROM organizations WHERE created_by_account_id=${bindings.add(ctx.principal.accountId)})`
     return commit(ctx, 'organization.create', id, '', digest, bindings, guard, [
@@ -67,8 +95,10 @@ export async function createOrganization(ctx: CommandContext, input: CreateOrgan
         : ctx.db.prepare('INSERT INTO organizations(id,name,contact_email,time_zone,owner_account_id,created_by_account_id,created_at) VALUES(?,?,?,?,?,?,?)').bind(id, result.name, result.contactEmail, result.timeZone, ctx.principal.accountId, ctx.principal.accountId, ctx.clock.now()),
       ...grantableActions.map(action => ctx.db.prepare("INSERT INTO membership_grants(id,membership_id,organization_id,action,scope_kind) VALUES(?,?,?,?,'organization')").bind(ctx.ids.next(), `owner:${id}`, id, action)),
       ctx.db.prepare("INSERT INTO organization_policies(organization_id,status,assignment_review,eligibility_bypass,automatic_hour_approval,created_at) VALUES(?,'proposed','staff_reviewed',0,0,?)").bind(id, ctx.clock.now()),
-      ctx.db.prepare('INSERT INTO programs(id,organization_id,name) VALUES(?,?,?)').bind(ctx.ids.next(), id, normalized.firstProgram),
-      ...(!('firstLocation' in normalized) ? [] : [ctx.db.prepare('INSERT INTO locations(id,organization_id,name) VALUES(?,?,?)').bind(ctx.ids.next(), id, normalized.firstLocation)]),
+      ...(programId === null ? [] : [ctx.db.prepare('INSERT INTO programs(id,organization_id,name) VALUES(?,?,?)').bind(programId, id, normalized.firstProgram)]),
+      ...(locationId && 'firstLocation' in normalized ? [ctx.db.prepare('INSERT INTO locations(id,organization_id,name) VALUES(?,?,?)').bind(locationId, id, normalized.firstLocation)] : []),
+      ...(event && eventLocationId && eventLocationId !== locationId ? [ctx.db.prepare('INSERT INTO locations(id,organization_id,name) VALUES(?,?,?)').bind(eventLocationId, id, event.address)] : []),
+      ...(event && programId && eventLocationId ? [ctx.db.prepare('INSERT INTO onboarding_event_drafts(id,organization_id,program_id,location_id,title,address,description,banner_data_url,created_at) VALUES(?,?,?,?,?,?,?,?,?)').bind(ctx.ids.next(), id, programId, eventLocationId, normalized.firstProgram, event.address, event.description, event.banner, ctx.clock.now())] : []),
       auditStatement(ctx, 'organization.create', id, ctx.principal, id),
     ], result)
   })

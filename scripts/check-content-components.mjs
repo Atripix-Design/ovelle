@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { loadChromium } from './browser-tooling.mjs';
 const manifest = JSON.parse(await readFile(new URL('../packages/ui/figma-manifest.json', import.meta.url)));
-const expectedPairs = manifest.components.length;
+const expectedNames = [...manifest.components.map(component => component.name.replace(/^Ovelle \/ /, '')), 'File upload'];
 const chromium = await loadChromium();
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
@@ -44,7 +44,7 @@ try {
       hidden.querySelector('button,input,a,select')?.focus();
       return { name: item.dataset.specimen, width: Math.abs(a.width - b.width), height: Math.abs(a.height - b.height), inert: skeleton.inert && skeleton.getAttribute('aria-hidden') === 'true', focus: skeleton.contains(document.activeElement), count: item.querySelectorAll('.preview-pair > :last-child > [role="status"]').length };
     }));
-    assert.equal(geometry.length, expectedPairs);
+    assert.deepEqual(geometry.map(result => result.name).sort(), expectedNames.toSorted());
     for (const result of geometry) {
       assert.ok(result.width < 1 && result.height < 1, JSON.stringify(result));
       assert.ok(result.inert && !result.focus, JSON.stringify(result));
@@ -68,5 +68,5 @@ try {
   await page.setViewportSize({ width: 390, height: 844 }); await checkSkeletons();
   assert.equal(await interactive.locator('.ov-pagination-pages').isVisible(), false);
   assert.deepEqual(errors, []);
-  console.log(`Passed: calendar keyboard/bounds/focus, pagination boundaries, all ${expectedPairs} loaded/skeleton pairs, 12 theme/material/frost combinations, transparency, motion and mobile layout.`);
+  console.log(`Passed: calendar keyboard/bounds/focus, pagination boundaries, all ${expectedNames.length} loaded/skeleton pairs, 12 theme/material/frost combinations, transparency, motion and mobile layout.`);
 } finally { await browser.close(); }

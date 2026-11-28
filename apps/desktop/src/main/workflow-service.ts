@@ -3,8 +3,10 @@ const scoped=['programId','locationId']
 const identity=[...scoped,'occurrenceId','roleId','personId']
 const specs:Record<string,Spec>={
   organizations:{path:'/me/organizations',method:'GET',optionalQuery:['limit','cursor']},
-  createOrganization:{path:'/organizations',method:'POST',body:['name','contactEmail','timeZone','firstProgram','officeAddress']},
+  createOrganization:{path:'/organizations',method:'POST',body:['name','contactEmail','timeZone','firstProgram','officeAddress'],optionalBody:['firstEventAddress','firstEventDescription','firstEventBanner']},
+  eventDrafts:{path:'/organizations/:organizationId/event-drafts',method:'GET',query:scoped},
   programs:{path:'/organizations/:organizationId/programs',method:'GET',optionalQuery:['locationId']},
+  createProgram:{path:'/organizations/:organizationId/programs',method:'POST',body:['name']},
   locations:{path:'/organizations/:organizationId/locations',method:'GET',optionalQuery:['programId']},
   createLocation:{path:'/organizations/:organizationId/locations',method:'POST',body:['name']},
   schedule:{path:'/organizations/:organizationId/volunteer-schedule',method:'GET',query:[...scoped,'from','until'],optionalQuery:['cursor']},
@@ -21,7 +23,7 @@ const specs:Record<string,Spec>={
   searchVolunteers:{path:'/organizations/:organizationId/volunteers/search',method:'POST',body:[...scoped,'search'],optionalBody:['cursor']},
   volunteerGrants:{path:'/organizations/:organizationId/memberships/:membershipId/volunteer-grants',method:'GET'},
   replaceVolunteerGrants:{path:'/organizations/:organizationId/memberships/:membershipId/volunteer-grants',method:'PATCH',body:['expectedVersion','grants']},
-  createOccurrence:{path:'/organizations/:organizationId/volunteer-schedule',method:'POST',body:[...scoped,'title','startsAt','endsAt','capacity']},
+  createOccurrence:{path:'/organizations/:organizationId/volunteer-schedule',method:'POST',body:[...scoped,'title','startsAt','endsAt','capacity'],optionalBody:['onboardingEventId']},
   createRole:{path:'/organizations/:organizationId/volunteer-occurrences/:occurrenceId/roles',method:'POST',body:[...scoped,'name','capacity']},
   createCriterion:{path:'/organizations/:organizationId/volunteer-occurrences/:occurrenceId/roles/:roleId/criteria',method:'POST',body:[...scoped,'name']},
   publishOccurrence:{path:'/organizations/:organizationId/volunteer-occurrences/:occurrenceId/publish',method:'POST',body:scoped},
@@ -161,7 +163,7 @@ export function createWorkflowService(options:{origin:string;openApproval:(url:s
         }else if(v!==null && typeof v!=='string' && typeof v!=='boolean' && !(typeof v==='number' && Number.isSafeInteger(v)))throw invalid()
         data[name]=v
       }
-      body=JSON.stringify(data);if(Buffer.byteLength(body)>16_384)throw invalid()
+      body=JSON.stringify(data);if(Buffer.byteLength(body)>(operation==='createOrganization'?1_500_000:16_384))throw invalid()
       headers['Content-Type']='application/json';if(needsIdempotency)headers['Idempotency-Key']=input.idempotencyKey as string
     }
     const current=active();if(!current)throw new Error('Sign in required')
@@ -170,7 +172,7 @@ export function createWorkflowService(options:{origin:string;openApproval:(url:s
     try {response=await fetcher(`${options.origin}/api/v1/native${path}${query.size?`?${query}`:''}`,{method:spec.method,headers,body,redirect:'error',signal:AbortSignal.timeout(15_000)})} catch {throw unavailable()}
     if(response.status===401){if(session===current){session=null;persistent=false;if(options.vault)await enqueue(()=>options.vault!.clear()).catch(()=>false)}throw new Error('Sign in required')}
     if(!response.ok){if(response.status===409)throw new Error('Workflow changed; refresh and retry');if(response.status===403 || response.status===404)throw new Error('Workflow unavailable or access denied');if(response.status===400)throw invalid();throw unavailable()}
-    return readJson(response)
+    return readJson(response, operation === 'eventDrafts' || operation === 'occurrence' ? 1_500_000 : 1_048_576)
   }
   async function status(){await ready;if(signingOut)await signingOut;return {signedIn:!!active(),persistent}}
   return Object.freeze({signIn,signOut,status,request})
@@ -187,9 +189,9 @@ function validRestoredIdentity(value:unknown):boolean{
     && Number.isSafeInteger(s.authenticatedAt) && (s.authenticatedAt as number)>=0 && (s.passkeyVerifiedAt===null || (Number.isSafeInteger(s.passkeyVerifiedAt) && (s.passkeyVerifiedAt as number)>=0))
 }
 
-async function readJson(response:Response):Promise<unknown>{
+async function readJson(response:Response, limit=1_048_576):Promise<unknown>{
   if(!response.body)throw unavailable()
   const reader=response.body.getReader(),chunks:Uint8Array[]=[];let size=0
-  try {for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>1_048_576){await reader.cancel();throw unavailable()}chunks.push(value)}} catch {throw unavailable()}
+  try {for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>limit){await reader.cancel();throw unavailable()}chunks.push(value)}} catch {throw unavailable()}
   try {return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown} catch {throw unavailable()}
 }

@@ -32,7 +32,7 @@ try {
       if(!response.ok)throw new Error('fixture callback failed')
     }
   })
-  assert.deepEqual(await page.evaluate(()=>window.ovelleWorkflow.status()),{signedIn:false,persistent:false})
+  assert.deepEqual(await page.evaluate(()=>window.ovelleWorkflow.status()),{signedIn:false,persistent:false,guest:false,guestAvailable:false})
   const signedIn=await page.evaluate(()=>window.ovelleWorkflow.signIn())
   assert.equal(signedIn.signedIn,true);assert.equal(typeof signedIn.persistent,'boolean')
   const result=await page.evaluate(()=>window.ovelleWorkflow.request({operation:'organizations'}))
@@ -44,6 +44,7 @@ try {
   await page.goto('about:blank')
   await page.waitForFunction(()=>Boolean(window.ovelleWorkflow))
   await assert.rejects(page.evaluate(()=>window.ovelleWorkflow.status()),/Untrusted workflow request/)
+  await assert.rejects(page.evaluate(()=>window.ovelleWorkflow.enterGuest()),/Untrusted workflow request/)
   await assert.rejects(page.evaluate(()=>window.ovelleWorkflow.request({operation:'organizations'})),/Untrusted workflow request/)
   console.log('Electron workflow IPC: fixture handoff, bearer isolation, allowlist and navigation revocation passed.')
 } finally {await app.close();await rm(userData,{recursive:true,force:true})}

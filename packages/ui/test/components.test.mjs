@@ -7,6 +7,14 @@ import * as ui from '../dist/index.js';
 const manifest = JSON.parse(readFileSync(new URL('../figma-manifest.json', import.meta.url)));
 const render = (component, props, children) => renderToStaticMarkup(h(component, props, children));
 
+test('file upload exposes native selection, feedback and material settings', () => {
+  const markup = render(ui.FileUpload, { label: 'Cover', hint: 'Images only', accept: 'image/png', fileName: 'cover.png', error: 'Too large', disabled: true, material: 'liquid-glass', glassFrost: 70, reduceTransparency: true, onFile() {} });
+  assert.match(markup, /type="file"/); assert.match(markup, /aria-label="Cover"/);
+  assert.match(markup, /aria-invalid="true"/); assert.match(markup, /disabled=""/);
+  assert.match(markup, /cover\.png/); assert.match(markup, /Too large/);
+  assert.match(markup, /data-material="liquid-glass"/); assert.match(markup, /data-reduce-transparency="true"/);
+});
+
 test('every public Figma asset has a distinct React export and mapping', () => {
   assert.equal(manifest.components.length, 31);
   assert.equal(new Set(manifest.components.map(c => c.id)).size, 31);

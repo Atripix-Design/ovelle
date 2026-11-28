@@ -391,3 +391,8 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+.onboarding-event-card { display: flex; gap: 20px; align-items: center; margin-block: 16px; }
+.onboarding-event-card img { width: min(38%, 260px); aspect-ratio: 16 / 9; object-fit: cover; border-radius: 12px; }
+.onboarding-event-card h2 { margin: 6px 0; }
+.onboarding-event-card p { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 720px) { .onboarding-event-card { align-items: stretch; flex-direction: column; } .onboarding-event-card img { width: 100%; } }

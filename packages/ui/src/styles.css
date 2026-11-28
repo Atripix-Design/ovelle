@@ -5,6 +5,7 @@
 @import "./tokens.css";
 @import "./base.css";
 @import "./controls.css";
+@import "./file-upload.css";
 @import "./composites.css";
 @import "./github-link.css";
 @import "./content.css";

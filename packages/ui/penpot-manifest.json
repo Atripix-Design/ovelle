@@ -94,6 +94,240 @@
           "componentId": "77c95fc7-4c17-805c-8009-02592dda8e5e"
         }
       ]
+    },
+    {
+      "name": "Ovelle / File upload",
+      "export": "FileUpload",
+      "source": "src/file-upload.tsx",
+      "type": "VARIANT_CONTAINER",
+      "containerId": "8cd19e0b-3df0-8073-8009-043bbf9c0705",
+      "page": {
+        "name": "05 Components",
+        "id": "2afdd151-2efd-80d3-8008-f3bd24d32ed7"
+      },
+      "propertyMapping": {
+        "State": "Native input and drag state, fileName, error and disabled props.",
+        "Theme": "Ovelle settings provider theme.",
+        "Material": "material; glassFrost and reduceTransparency are continuous runtime controls."
+      },
+      "variants": [
+        {
+          "properties": {
+            "State": "Default",
+            "Theme": "Light",
+            "Material": "Solid"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043bb74cfa1f",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043bb57540cb"
+        },
+        {
+          "properties": {
+            "State": "Drag over",
+            "Theme": "Light",
+            "Material": "Solid"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043bb94bc1af",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043bb76cbdbe"
+        },
+        {
+          "properties": {
+            "State": "Selected",
+            "Theme": "Light",
+            "Material": "Solid"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043bbb358d47",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043bb969e570"
+        },
+        {
+          "properties": {
+            "State": "Error",
+            "Theme": "Light",
+            "Material": "Solid"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043bbd51b08f",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043bbb4b2cd6"
+        },
+        {
+          "properties": {
+            "State": "Disabled",
+            "Theme": "Light",
+            "Material": "Solid"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043bbf7b22b5",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043bbd6e0712"
+        },
+        {
+          "properties": {
+            "State": "Focus",
+            "Theme": "Light",
+            "Material": "Solid"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043e84d7c764",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043e84d7c765"
+        },
+        {
+          "properties": {
+            "State": "Default",
+            "Theme": "Light",
+            "Material": "Glass"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ec55c4400",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ec55c4401"
+        },
+        {
+          "properties": {
+            "State": "Drag over",
+            "Theme": "Light",
+            "Material": "Glass"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ec62a971a",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ec62a971b"
+        },
+        {
+          "properties": {
+            "State": "Selected",
+            "Theme": "Light",
+            "Material": "Glass"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ec698ed9e",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ec698ed9f"
+        },
+        {
+          "properties": {
+            "State": "Error",
+            "Theme": "Light",
+            "Material": "Glass"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ec701373d",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ec701373e"
+        },
+        {
+          "properties": {
+            "State": "Disabled",
+            "Theme": "Light",
+            "Material": "Glass"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ec7c86a7b",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ec7c86a7c"
+        },
+        {
+          "properties": {
+            "State": "Focus",
+            "Theme": "Light",
+            "Material": "Glass"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ec8237772",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ec8237773"
+        },
+        {
+          "properties": {
+            "State": "Default",
+            "Theme": "Dark",
+            "Material": "Solid"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ec881e0f3",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ec881e0f4"
+        },
+        {
+          "properties": {
+            "State": "Drag over",
+            "Theme": "Dark",
+            "Material": "Solid"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ec8f80870",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ec8f80871"
+        },
+        {
+          "properties": {
+            "State": "Selected",
+            "Theme": "Dark",
+            "Material": "Solid"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ec970a47f",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ec970a480"
+        },
+        {
+          "properties": {
+            "State": "Error",
+            "Theme": "Dark",
+            "Material": "Solid"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ec9db03be",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ec9db03bf"
+        },
+        {
+          "properties": {
+            "State": "Disabled",
+            "Theme": "Dark",
+            "Material": "Solid"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043eca9c4036",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043eca9c4037"
+        },
+        {
+          "properties": {
+            "State": "Focus",
+            "Theme": "Dark",
+            "Material": "Solid"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ecb091d35",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ecb091d36"
+        },
+        {
+          "properties": {
+            "State": "Default",
+            "Theme": "Dark",
+            "Material": "Glass"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ecb7726bb",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ecb7726bc"
+        },
+        {
+          "properties": {
+            "State": "Drag over",
+            "Theme": "Dark",
+            "Material": "Glass"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ecc00db52",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ecc00db53"
+        },
+        {
+          "properties": {
+            "State": "Selected",
+            "Theme": "Dark",
+            "Material": "Glass"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ecc70914d",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ecc70914e"
+        },
+        {
+          "properties": {
+            "State": "Error",
+            "Theme": "Dark",
+            "Material": "Glass"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ecce82857",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ecce82858"
+        },
+        {
+          "properties": {
+            "State": "Disabled",
+            "Theme": "Dark",
+            "Material": "Glass"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ecd9588f3",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ecd9588f4"
+        },
+        {
+          "properties": {
+            "State": "Focus",
+            "Theme": "Dark",
+            "Material": "Glass"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ece251d17",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ece251d18"
+        }
+      ]
     }
   ]
 }

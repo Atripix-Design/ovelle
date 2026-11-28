@@ -61,10 +61,18 @@
         "apps/desktop/src/main"
       ],
       "allowed": [
-        "desktop-contracts"
+        "desktop-contracts",
+        "desktop-local-workflow"
       ],
       "node": true,
       "electron": true
+    },
+    {
+      "id": "desktop-local-workflow",
+      "roots": ["apps/desktop/src/local-workflow"],
+      "allowed": ["backend", "backend-domain", "backend-transport", "http-foundation"],
+      "node": true,
+      "electron": false
     },
     {
       "id": "desktop-preload",

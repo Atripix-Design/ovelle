@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('ovelleDownloads', {
 });
 contextBridge.exposeInMainWorld('ovelleWorkflow', {
   signIn: () => ipcRenderer.invoke(workflowChannels.signIn),
+  enterGuest: () => ipcRenderer.invoke(workflowChannels.enterGuest),
   signOut: () => ipcRenderer.invoke(workflowChannels.signOut),
   status: () => ipcRenderer.invoke(workflowChannels.status),
   request: (input: unknown) => ipcRenderer.invoke(workflowChannels.request, input),

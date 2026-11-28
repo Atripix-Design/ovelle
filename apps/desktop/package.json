@@ -46,6 +46,7 @@
       "out/**/*",
       "package.json"
     ],
+    "extraResources": [{ "from": "../../migrations", "to": "migrations", "filter": ["*.sql"] }],
     "asar": true,
     "toolsets": {
       "wine": "1.0.1"
