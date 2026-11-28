@@ -45,5 +45,18 @@ try {
  const invalid=await context.newPage();await invalid.goto(`https://dev.ovelle.org/desktop/authorize#requestId=r&state=${state}&state=${state}`);await invalid.addScriptTag({content:source.outputFiles[0].text})
  assert.equal(await invalid.evaluate(()=>{try{window.approvalModule.prepareDesktopApproval({currentUrl:location.href,clearFragment:url=>history.replaceState(null,'',url),navigateToCallback:()=>{}});return false}catch{return true}}),true)
  assert.equal(new URL(invalid.url()).hash,'')
+ // A provider redirect leaves the tab; the validated, short-lived continuation
+ // must survive a reload without placing either handoff secret in the URL.
+ const resume=await context.newPage();await resume.goto(`https://dev.ovelle.org/desktop/authorize#requestId=request-2&state=${state}`);await resume.addScriptTag({content:source.outputFiles[0].text})
+ await resume.evaluate(()=>{window.approval=window.approvalModule.prepareDesktopApproval({currentUrl:location.href,clearFragment:url=>history.replaceState(null,'',url),navigateToCallback:()=>{},storage:sessionStorage});window.approval.persist()})
+ assert.equal(new URL(resume.url()).hash,'')
+ await resume.reload();await resume.addScriptTag({content:source.outputFiles[0].text})
+ assert.equal(await resume.evaluate(()=>{try{window.approval=window.approvalModule.prepareDesktopApproval({currentUrl:location.href,clearFragment:url=>history.replaceState(null,'',url),navigateToCallback:()=>{},storage:sessionStorage});return true}catch{return false}}),true)
+ assert.deepEqual(await resume.evaluate(()=>window.approval.load()),{kind:'ready',account:{displayName:'Owner',email:'owner@example.test'}})
+ await resume.evaluate(()=>window.approval.cancel())
+ assert.equal(await resume.evaluate(()=>sessionStorage.getItem('ovelle.desktop-handoff.v1')),null)
+ await resume.evaluate(()=>sessionStorage.setItem('ovelle.desktop-handoff.v1',JSON.stringify({requestId:'request-2',state:'s'.repeat(43),createdAt:Date.now()-300000})))
+ assert.equal(await resume.evaluate(()=>{try{window.approvalModule.prepareDesktopApproval({currentUrl:location.href,clearFragment:url=>history.replaceState(null,'',url),navigateToCallback:()=>{},storage:sessionStorage});return false}catch{return true}}),true)
+ assert.equal(await resume.evaluate(()=>sessionStorage.getItem('ovelle.desktop-handoff.v1')),null)
  console.log('Desktop browser approval controller: explicit consent, session/CSRF, URL redaction and callback restrictions passed with fixture HTTP.')
 } finally {await browser.close()}

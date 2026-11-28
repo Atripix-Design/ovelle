@@ -2,18 +2,22 @@ import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 import { chromium } from 'playwright'
 
-const bundle = await build({ stdin: { contents: `import React from 'react'; import {createRoot} from 'react-dom/client'; import Approval from './apps/web/src/DesktopApprovalPage'; createRoot(document.getElementById('root')).render(React.createElement(React.StrictMode,null,React.createElement(Approval)));`, resolveDir: process.cwd(), loader: 'tsx' }, bundle: true, format: 'esm', platform: 'browser', jsx: 'automatic', loader: { '.css': 'empty' }, write: false })
+const bundle = await build({ stdin: { contents: `import React from 'react'; import {createRoot} from 'react-dom/client'; import App from './apps/web/src/App'; createRoot(document.getElementById('root')).render(React.createElement(React.StrictMode,null,React.createElement(App)));`, resolveDir: process.cwd(), loader: 'tsx' }, bundle: true, format: 'esm', platform: 'browser', jsx: 'automatic', define: { 'import.meta.env.VITE_APP_ENV': JSON.stringify('development') }, loader: { '.css': 'empty', '.svg': 'dataurl', '.png': 'dataurl', '.webp': 'dataurl', '.jpg': 'dataurl' }, write: false })
 const state = 's'.repeat(43), code = 'c'.repeat(43), csrf = 't'.repeat(43)
 const browser = await chromium.launch({ headless: true })
 try {
   const context = await browser.newContext({ serviceWorkers: 'block' })
-  let signedIn = false, posts = 0
+  let signedIn = false, posts = 0, starts = 0
   await context.route('**/*', async route => {
     const req = route.request(), url = new URL(req.url())
+    if (url.origin === 'https://challenges.cloudflare.com') return route.fulfill({ status: 200, contentType: 'text/javascript', body: `window.turnstile={render:(element,options)=>{window.finishVerification=options.callback;return 'widget'},remove:()=>{},reset:()=>{}}` })
+    if (url.origin === 'https://accounts.google.com') { signedIn = true; return route.fulfill({status:200,contentType:'text/html',body:'<script>location.href="https://dev.ovelle.org/account"</script>'}) }
     if (url.hostname === '127.0.0.1' && url.pathname === '/ovelle-auth/callback') return route.fulfill({ status: 200, body: 'Connected fixture' })
     if (url.origin !== 'https://dev.ovelle.org') return route.abort()
-    if (url.pathname === '/desktop/authorize') return route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><div id="root"></div><script type="module" src="/fixture.js"></script>' })
+    if (url.pathname === '/desktop/authorize' || url.pathname === '/account') return route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><div id="root"></div><script type="module" src="/fixture.js"></script>' })
     if (url.pathname === '/fixture.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: bundle.outputFiles[0].text })
+    if (url.pathname === '/api/v1/auth/prelogin') return route.fulfill({ status: 200, json: { csrfToken: csrf, siteKey: 'public-test-key' } })
+    if (url.pathname === '/api/v1/auth/oidc/google/start') { starts++; assert.equal(req.headers()['x-csrf-token'], csrf); return route.fulfill({status:200,json:{authorizationUrl:'https://accounts.google.com/o/oauth2/v2/auth?state=fixture'}}) }
     if (url.pathname === '/api/v1/me') return route.fulfill(signedIn ? { status: 200, json: { account: { displayName: 'Owner', email: 'owner@example.test' }, csrfToken: csrf } } : { status: 401, json: { error: 'unauthenticated' } })
     if (url.pathname === '/api/v1/auth/desktop/approve') {
       posts++
@@ -24,17 +28,24 @@ try {
     return route.abort()
   })
   const page = await context.newPage()
+  page.setDefaultTimeout(10000)
+  page.on('pageerror', error => console.error('Page error:', error.message))
   await page.goto(`https://dev.ovelle.org/desktop/authorize#requestId=request-1&state=${state}`)
-  await page.getByRole('button', { name: 'Check sign-in' }).waitFor()
+  await page.waitForFunction(() => typeof window.finishVerification === 'function')
   assert.equal(new URL(page.url()).hash, '')
-  assert.equal(posts, 0)
-  signedIn = true
-  await page.getByRole('button', { name: 'Check sign-in' }).click()
+  assert.equal(await page.getByRole('link', { name: /open sign-in/i }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: 'Continue with Google' }).isDisabled(), true)
+  await page.evaluate(() => window.finishVerification('fixture-token'))
+  await page.getByRole('button', { name: 'Continue with Google' }).click()
   await page.getByText('owner@example.test').waitFor()
-  assert.equal(posts, 0)
+  assert.equal(new URL(page.url()).pathname, '/desktop/authorize')
+  assert.equal(context.pages().length, 1)
+  assert.equal(starts, 1); assert.equal(posts, 0)
   await page.getByRole('button', { name: 'Approve device' }).click()
   await page.getByText('Connected fixture').waitFor()
   assert.equal(posts, 1)
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('ovelle.desktop-handoff.v1')), null)
+  signedIn = false
   const cancelled = await context.newPage()
   await cancelled.goto(`https://dev.ovelle.org/desktop/authorize#requestId=request-1&state=${state}`)
   await cancelled.getByRole('button', { name: 'Cancel' }).click()
@@ -45,5 +56,5 @@ try {
   await invalid.getByRole('alert').waitFor()
   assert.equal(new URL(invalid.url()).hash, '')
   assert.equal(await invalid.getByRole('button', { name: 'Approve device' }).count(), 0)
-  console.log('Desktop approval page: sign-in check, explicit approval, cancel and malformed fragment passed with fixture HTTP.')
+  console.log('Desktop approval: same-tab provider return, fragment redaction, explicit approval and loopback callback passed with fixture HTTP.')
 } finally { await browser.close() }

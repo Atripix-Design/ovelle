@@ -1,3 +1,5 @@
+import { clearDesktopHandoff, readDesktopHandoff, saveDesktopHandoff } from './desktop-handoff-storage'
+
 const secretPattern=/^[A-Za-z0-9_-]{43}$/
 const unavailable=()=>new Error('Desktop approval unavailable. Start sign-in again.')
 export type ApprovalAccount={displayName:string;email:string}
@@ -10,6 +12,7 @@ export function prepareDesktopApproval(options:{
   clearFragment:(cleanUrl:string)=>void
   navigateToCallback:(url:string)=>void
   fetcher?:typeof fetch
+  storage?:Storage
 }) {
   const page=new URL(options.currentUrl)
   const fragment=page.hash.slice(1)
@@ -17,8 +20,10 @@ export function prepareDesktopApproval(options:{
   options.clearFragment(page.href)
   if(!['https://dev.ovelle.org','https://ovelle.org'].includes(page.origin) || page.pathname!=='/desktop/authorize' || page.search)throw unavailable()
   const fields=new URLSearchParams(fragment)
-  if([...fields.keys()].sort().join(',')!=='requestId,state')throw unavailable()
-  let requestId=fields.get('requestId') ?? '',state=fields.get('state') ?? ''
+  const resumed=!fragment && options.storage ? readDesktopHandoff(options.storage) : null
+  if(fragment && options.storage)clearDesktopHandoff(options.storage)
+  if(!resumed && [...fields.keys()].sort().join(',')!=='requestId,state')throw unavailable()
+  let requestId=resumed?.requestId ?? fields.get('requestId') ?? '',state=resumed?.state ?? fields.get('state') ?? ''
   if(!requestId || requestId.length>256 || /\p{Cc}/u.test(requestId) || !secretPattern.test(state))throw unavailable()
   const fetcher=options.fetcher ?? fetch
   let csrf:string|null=null,attempted=false
@@ -43,6 +48,7 @@ export function prepareDesktopApproval(options:{
     // An ambiguous response must start a fresh handoff: approval may already
     // have consumed the one-time server request even if the response was lost.
     attempted=true
+    if(options.storage)clearDesktopHandoff(options.storage)
     let response:Response
     try {response=await fetcher(`${page.origin}/api/v1/auth/desktop/approve`,{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({requestId,state,confirmation:true})})} catch {throw unavailable()}
     csrf=null
@@ -57,6 +63,9 @@ export function prepareDesktopApproval(options:{
     requestId='';state=''
     options.navigateToCallback(url)
   }
-  function cancel():void {attempted=true;csrf=null;requestId='';state=''}
-  return Object.freeze({load,approve,cancel})
+  function cancel():void {attempted=true;csrf=null;requestId='';state='';if(options.storage)clearDesktopHandoff(options.storage)}
+  // Persist only when leaving for the identity provider. Never put handoff
+  // secrets in a query string or provider URL; a failed write stops navigation.
+  function persist():void {if(attempted || !options.storage)throw unavailable();saveDesktopHandoff(options.storage,requestId,state)}
+  return Object.freeze({load,approve,cancel,persist})
 }
