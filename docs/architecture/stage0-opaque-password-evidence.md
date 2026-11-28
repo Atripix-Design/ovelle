@@ -1,9 +1,21 @@
 # OPAQUE password candidate: compatibility evidence
 
-This is research toward email-and-password sign-in, not an enabled login method.
+This is groundwork toward email-and-password sign-in, not an enabled login method.
 The package `@serenity-kit/opaque` is pinned to 1.1.0 as a development dependency;
-no application Worker or browser bundle imports it. Do not create password
+no application Worker or browser bundle imports it. Do not create live password
 credentials, expose password routes, or infer production readiness from this test.
+
+Migration `0020_password_credential_records.sql` and the internal
+`registerFirstPasswordCredential` service provide an append-only first-credential
+storage boundary for an existing verified account. They are not connected to the
+protocol or an HTTP route and migration 0020 is not applied by this code change.
+The service checks a live, recent browser session and requires passkey assurance
+for owners and admins, then atomically checks account status, rejects overwrites,
+and records a credential and audit event. A versioned active pointer leaves room
+for a future reviewed reset without deleting prior records. The adapter that calls
+this service must bind the setup ID to server-owned configuration and validate a
+browser-bound registration ceremony; shape validation alone is not protocol proof.
+No new credential can be used to sign in through this service.
 
 `npm run test:stage0-opaque-fixture` checks the exact published ESM JavaScript and
 embedded WebAssembly SHA-256 values. It replaces the package's dynamic compilation
