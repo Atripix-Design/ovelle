@@ -97,3 +97,10 @@ export async function consumeDesktopStartBudget(ctx: RequestContext, ip: string,
 export async function consumeSamlStartBudget(ctx: RequestContext, ip: string, keyMaterial: Uint8Array): Promise<void> {
   await consumeStart(ctx, 'saml-start', ip, keyMaterial)
 }
+
+/** Every password ceremony operation has a purpose/IP ceiling in addition to
+ * the shared global ceiling. Reserve before Turnstile or cryptographic work. */
+export async function consumePasswordOperationBudget(ctx: RequestContext, purpose: 'login' | 'signup' | 'reset', operation: 'start' | 'confirm' | 'registration' | 'proof' | 'finish', ip: string, keyMaterial: Uint8Array): Promise<void> {
+  if (!['login', 'signup', 'reset'].includes(purpose) || !['start', 'confirm', 'registration', 'proof', 'finish'].includes(operation)) throw new Stage0Error('invalid_input')
+  await consumeStart(ctx, `password:${purpose}:${operation}`, ip, keyMaterial)
+}

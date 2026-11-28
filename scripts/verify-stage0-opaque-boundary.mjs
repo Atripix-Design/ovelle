@@ -16,14 +16,25 @@ const fixture = await build({ stdin: { resolveDir: process.cwd(), loader: 'ts', 
   import { beginPasswordSignup, confirmPasswordSignupEmail } from './src/cloudflare/stage0/auth/password/signup';
   import { startSignupCredential, proveSignupCredential, finishPasswordSignup } from './src/cloudflare/stage0/auth/password/signup-credential';
   import { beginPasswordReset, confirmPasswordResetEmail, startResetCredential, proveResetCredential, finishPasswordReset } from './src/cloudflare/stage0/auth/password/reset';
+  import { beginPrelogin } from './src/cloudflare/stage0/auth/prelogin';
+  import { handlePasswordRequest } from './src/cloudflare/stage0/auth/password-routes';
   const key = new Uint8Array(32).fill(7);
-  let inbox = '';
+  let inbox = '', fixtureSetup = '';
   export default { async fetch(request, env) {
-    const input = await request.json(); await ready;
-    const ctx = { db:env.DB, clock:{now:Date.now}, ids:{next:()=>crypto.randomUUID()}, requestId:crypto.randomUUID(), config:{origin:'https://fixture.invalid'}, mailer:{send:async message=>{inbox=message.url;return {status:'accepted',providerId:'fixture'}}} };
+    await ready;
+    const ctx = { db:env.DB, clock:{now:Date.now}, ids:{next:()=>crypto.randomUUID()}, requestId:crypto.randomUUID(), config:{environment:'development',origin:'https://fixture.invalid'}, mailer:{send:async message=>{inbox=message.url;return {status:'accepted',providerId:'fixture'}}} };
     try {
+      const path = new URL(request.url).pathname, budget = new Uint8Array(32).fill(8);
+      if(path==='/prelogin') { const pre = await beginPrelogin(ctx,request,budget); return Response.json({csrfToken:pre.csrfToken},{headers:{'Set-Cookie':pre.cookie}}); }
+      if(path.startsWith('/api/v1/auth/password/')) {
+        const flow = path.split('/')[5];
+        return handlePasswordRequest(ctx,request,{budgetKey:budget,ticketKey:key,setup:{id:'fixture-setup',secret:fixtureSetup},server,trustedIp:'192.0.2.8',turnstileSecret:'fixture',
+          turnstileFetch:async()=>Response.json({success:true,hostname:'fixture.invalid',action:'password_'+flow,challenge_ts:new Date().toISOString()})});
+      }
+      const input = await request.json();
+      if(input.op==='configure') { fixtureSetup=input.setup; return new Response(null,{status:204}); }
       if(input.op==='bootstrap') return Response.json(await issueSession(ctx,{accountId:'fixture-account',method:'password'},'browser'));
-      const setup = {id:'fixture-setup',secret:input.setup}, budget = new Uint8Array(32).fill(8);
+      const setup = {id:'fixture-setup',secret:input.setup};
       if(input.op==='inbox') return Response.json({url:inbox});
       if(input.op==='signup-start') return Response.json(await beginPasswordSignup(ctx,{email:input.email,displayName:'Fixture Signup',ip:'192.0.2.3'},budget));
       if(input.op==='signup-confirm') { await confirmPasswordSignupEmail(ctx,{token:input.token,binding:input.binding,contact:input.contact,ip:'192.0.2.3'},budget); return new Response(null,{status:204}); }
@@ -67,6 +78,36 @@ try {
   const call = (op, data = {}) => runtime.dispatchFetch('http://fixture.invalid/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, ...data }) })
   const session = (await (await call('bootstrap')).json()).token
   const password = 'synthetic-password', setup = opaque.server.createSetup(), keyStretching = { 'argon2id-custom': { memory: 19456, iterations: 2, parallelism: 1 } }
+  assert.equal((await call('configure', { setup })).status, 204)
+  const jar = new Map()
+  const web = async (path, body, csrfToken) => {
+    const headers = { Cookie: [...jar].map(([name, value]) => name + '=' + value).join('; ') }
+    if (body) Object.assign(headers, { Origin: 'https://fixture.invalid', 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken })
+    const response = await runtime.dispatchFetch('https://fixture.invalid' + path, { method: body ? 'POST' : 'GET', headers, ...(body ? { body: JSON.stringify(body) } : {}) })
+    for (const line of response.headers.getSetCookie()) {
+      const pair = line.split(';')[0], split = pair.indexOf('=')
+      if (line.includes('Max-Age=0')) jar.delete(pair.slice(0, split)); else jar.set(pair.slice(0, split), pair.slice(split + 1))
+    }
+    return response
+  }
+  const webPrelogin = await (await web('/prelogin')).json()
+  const webSignupResponse = await web('/api/v1/auth/password/signup/start', { email: 'web@example.test', displayName: 'Web Fixture', turnstileToken: 'fixture' }, webPrelogin.csrfToken)
+  assert.equal(webSignupResponse.status, 202)
+  const webSignup = await webSignupResponse.json(), webEmail = (await (await call('inbox')).json()).url
+  const webContact = new URLSearchParams(new URL(webEmail).hash.slice(1)).get('token')
+  assert.equal((await web('/api/v1/auth/password/signup/confirm', { contact: webContact }, webSignup.csrfToken)).status, 204)
+  const webRegistration = opaque.client.startRegistration({ password })
+  const webRegistrationResponse = await (await web('/api/v1/auth/password/signup/registration', { request: webRegistration.registrationRequest }, webSignup.csrfToken)).json()
+  const webRecord = opaque.client.finishRegistration({ password, clientRegistrationState: webRegistration.clientRegistrationState, registrationResponse: webRegistrationResponse.response, keyStretching }).registrationRecord
+  const webProofClient = opaque.client.startLogin({ password })
+  const webProof = await (await web('/api/v1/auth/password/signup/proof', { record: webRecord, request: webProofClient.startLoginRequest }, webSignup.csrfToken)).json()
+  const webProofResult = opaque.client.finishLogin({ password, clientLoginState: webProofClient.clientLoginState, loginResponse: webProof.response, keyStretching })
+  assert.equal((await web('/api/v1/auth/password/signup/finish', { record: webRecord, ticket: webProof.ticket, request: webProofResult.finishLoginRequest }, webSignup.csrfToken)).status, 200)
+  assert.ok(jar.has('__Host-ovelle_session'))
+  const webLoginPrelogin = await (await web('/prelogin')).json(), webLoginClient = opaque.client.startLogin({ password })
+  const webLogin = await (await web('/api/v1/auth/password/login/start', { email: 'web@example.test', request: webLoginClient.startLoginRequest, turnstileToken: 'fixture' }, webLoginPrelogin.csrfToken)).json()
+  const webLoginResult = opaque.client.finishLogin({ password, clientLoginState: webLoginClient.clientLoginState, loginResponse: webLogin.response, keyStretching })
+  assert.equal((await web('/api/v1/auth/password/login/finish', { ticket: webLogin.ticket, request: webLoginResult.finishLoginRequest }, webLogin.csrfToken)).status, 200)
   const signup = await (await call('signup-start', { email: 'signup@example.test' })).json()
   const emailUrl = (await (await call('inbox')).json()).url
   const contact = new URLSearchParams(new URL(emailUrl).hash.slice(1)).get('token')

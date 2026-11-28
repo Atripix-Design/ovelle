@@ -37,8 +37,7 @@ credential, first session and audit in one guarded batch, without granting an
 organization membership. Existing addresses suppress delivery, and an account
 claimed during the ceremony prevents completion. These services are not exposed
 by an HTTP route; verification mail for this flow is not yet a working public
-journey. An adapter must provide admission, rate limits, CSRF, exact Origin,
-Turnstile, safe cookies, and generic responses. Public email recovery is not yet available.
+journey. Public email recovery is not yet available.
 
 Migration `0024_password_reset_transactions.sql` and internal reset services
 add browser-bound email verification and proof of a replacement credential. A
@@ -47,8 +46,15 @@ increments the account security epoch, revokes sessions and appends a reset even
 The reset does not issue a session. Organization owners and active admins are
 ineligible for email-only reset, including if their role changes before commit;
 the existing stronger recovery remains separate. This has no public adapter or
-deployed mail journey. A future adapter must enforce the same Origin, CSRF,
-Turnstile, admission, generic error and browser-cookie requirements as signup.
+deployed mail journey.
+
+The internal password HTTP adapter provides exact Origin checks, prelogin and
+flow-bound CSRF, flow-specific Turnstile actions, bounded input and per-IP
+admission before external or cryptographic work. Its selectors and bindings use
+host-only, HttpOnly, Strict cookies, and conflicts map to generic authentication
+errors. The adapter is not routed by the public Worker. Tests exercise its HTTP
+flow with synthetic OPAQUE in workerd; they do not establish real inbox delivery,
+enumeration resistance, hosted CPU headroom or key-management readiness.
 Ticket encryption uses a random 96-bit AES-GCM nonce and a separate 32-byte key.
 Before rollout, define key generation, protected storage, instance consistency,
 rotation, and an operation bound to keep nonce collisions acceptably unlikely;

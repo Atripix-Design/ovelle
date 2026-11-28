@@ -3,7 +3,7 @@ import { Stage0Error } from '../errors'
 import { boundedJsonBody } from '../http/body'
 
 type Fetch = (url: string, init: RequestInit) => Promise<Response>
-const actions = ['oidc_login', 'oidc_link', 'oidc_recovery', 'passkey_login', 'saml_login', 'saml_link'] as const
+const actions = ['oidc_login', 'oidc_link', 'oidc_recovery', 'passkey_login', 'saml_login', 'saml_link', 'password_login', 'password_signup', 'password_reset'] as const
 type Action = typeof actions[number]
 /** No fixture bypass. Tests replace only this network dependency. The caller
  * consumes durable admission capacity before making this external request.
