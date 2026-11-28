@@ -14,7 +14,10 @@ const skipData = await mkdtemp(join(tmpdir(), 'ovelle-guest-skip-'))
 let app
 try {
   async function launch(dataDir = userData) {
-    app = await _electron.launch({ executablePath: binary, args: [...(packagedBinary ? [] : [join(process.cwd(), 'apps/desktop/out/main/index.js')]), `--user-data-dir=${dataDir}`, '--no-sandbox'] })
+    // Isolated CI containers expose only 64 MiB of /dev/shm; keep the full
+    // image upload test while letting Chromium use its temporary directory.
+    app = await _electron.launch({ executablePath: binary, args: [...(packagedBinary ? [] : [join(process.cwd(), 'apps/desktop/out/main/index.js')]), `--user-data-dir=${dataDir}`, '--no-sandbox', '--disable-dev-shm-usage'] })
+    assert.equal(await app.evaluate(({ app }) => app.commandLine.hasSwitch('disable-dev-shm-usage')), true)
     const page = await app.firstWindow()
     page.on('pageerror', error => console.error('Renderer:', error))
     await app.evaluate(() => { globalThis.fetch = async () => { throw new Error('Network disabled for guest test') } })
