@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
-import { swapBundles } from './updater.mjs'
+import { releaseDownloadUrl, swapBundles } from './updater.mjs'
 
 test('bundle replacement preserves the previous app and rolls back if installation fails', async () => {
   const root = await mkdtemp(join(tmpdir(), 'ovelle-swap-'))
@@ -79,4 +79,11 @@ test('the updater entry point runs when invoked through a symlinked path', async
       assert.match(result.stderr, /limited to the development Apple silicon Mac/)
     }
   } finally { await rm(home, { recursive:true, force:true }) }
+})
+
+test('public downloads are restricted to the exact development release and asset names', () => {
+  const tag = `desktop-dev-${'a'.repeat(40)}`
+  assert.equal(releaseDownloadUrl(tag, 'ovelle-dev-mac-arm64.manifest.json'), `https://github.com/Atripix-Design/ovelle/releases/download/${tag}/ovelle-dev-mac-arm64.manifest.json`)
+  assert.throws(() => releaseDownloadUrl(tag, '../manifest'))
+  assert.throws(() => releaseDownloadUrl('desktop-prod-' + 'a'.repeat(40), 'Ovelle-0.1.0-mac-arm64.dmg'))
 })

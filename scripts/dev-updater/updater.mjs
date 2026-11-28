@@ -24,6 +24,14 @@ function command(file, args, timeout = 60000) {
 }
 function gh(...args) { return command(ghPath, args) }
 function head() { return JSON.parse(gh('api', `repos/${repository}/branches/development`)).commit.sha }
+export function releaseDownloadUrl(tag, name) {
+  if (!/^desktop-dev-[a-f0-9]{40}$/.test(tag) || !(name === manifestName || /^Ovelle-[\w.+-]+-mac-arm64\.dmg$/.test(name))) throw Error('Invalid development asset path')
+  return `https://github.com/${repository}/releases/download/${tag}/${name}`
+}
+function download(tag, name, path, timeoutSeconds) {
+  // GitHub's public browser URL works without a token; redirects remain HTTPS.
+  command('/usr/bin/curl', ['--fail', '--silent', '--show-error', '--location', '--proto', '=https', '--proto-redir', '=https', '--max-time', String(timeoutSeconds), '--output', path, releaseDownloadUrl(tag, name)], (timeoutSeconds + 10) * 1000)
+}
 function running() {
   const executable = join(appPath, 'Contents', 'MacOS', 'Ovelle')
   return command('/bin/ps', ['-axo', 'command=']).split('\n').some(line => { const value = line.trim(); return value === executable || value.startsWith(executable + ' ') })
@@ -67,8 +75,8 @@ async function verifiedDownload(tag, data, temp) {
   } catch (error) {
     if (error.code !== 'ENOENT') throw error
   }
-  command(ghPath, ['release', 'download', tag, '--repo', repository, '--pattern', data.asset, '--dir', temp], 20 * 60 * 1000)
   const downloaded = join(temp, data.asset)
+  download(tag, data.asset, downloaded, 20 * 60)
   const file = await lstat(downloaded)
   if (!file.isFile() || file.isSymbolicLink() || file.size !== data.size || await digestFile(downloaded) !== data.digest) throw Error('Downloaded package failed verification')
   await rename(downloaded, cached)
@@ -95,8 +103,8 @@ async function oneUpdate() {
   const temp = await mkdtemp(join(stateDir, 'download-'))
   let mount, staging, mounted = false, shouldRestart = false
   try {
-    command(ghPath, ['release', 'download', tag, '--repo', repository, '--pattern', manifestName, '--dir', temp])
     const manifestPath = join(temp, manifestName)
+    download(tag, manifestName, manifestPath, 60)
     const manifestFile = await lstat(manifestPath)
     if (!manifestFile.isFile() || manifestFile.isSymbolicLink() || manifestFile.size !== releaseAssets(sha, runs, release, installed, comparison).manifest.size || manifestFile.size > 4096) throw Error('Downloaded update manifest has an invalid size')
     const envelope = await readFile(manifestPath, 'utf8')
