@@ -7,3 +7,12 @@ export async function sendContactVerification(ctx: RequestContext, email: string
     return sent.status === 'accepted' ? 'accepted' : 'failed'
   } catch { return 'failed' }
 }
+
+/** Keep mail-provider latency out of unauthenticated password responses. A
+ * no-op follows the same scheduling path for addresses that must be suppressed.
+ * Local fixtures without a request lifetime await delivery deterministically. */
+export async function schedulePasswordVerification(ctx: RequestContext, email: string, secret: string, flow: 'password' | 'password-reset', deliver: boolean): Promise<void> {
+  const work = Promise.resolve().then(async () => { if (deliver) await sendContactVerification(ctx, email, secret, flow) })
+  if (ctx.defer) ctx.defer(work)
+  else await work
+}

@@ -21,6 +21,8 @@ export interface RequestContext {
   config: Stage0Config
   mailer: AuthMailer
   requestId: string
+  /** Server-owned request lifetime; never a browser-supplied callback. */
+  defer?: (work: Promise<unknown>) => void
 }
 // These principals are produced by authentication, never deserialized from callers.
 // Authentication provenance is independent of assurance; federation never implies passkey UV.

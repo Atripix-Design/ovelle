@@ -2,7 +2,7 @@ import type { RequestContext } from '../../contracts'
 import { guardedBatch } from '../../db'
 import { Stage0Error } from '../../errors'
 import { normalizedEmail } from '../contact'
-import { sendContactVerification } from '../contact-delivery'
+import { schedulePasswordVerification } from '../contact-delivery'
 import { consumeAuthEmailBudget, finishAuthAttempt, reserveAuthAttempt } from '../limits'
 import { randomSecret, secretDigest, secretPattern } from '../secrets'
 import { type OpaqueServer, type OpaqueSetup, validOpaqueValue, validateOpaqueSetup } from './proof'
@@ -33,7 +33,7 @@ export async function beginPasswordReset(ctx: RequestContext, input: { email: st
       VALUES(?,?,?,?,?,?,?,?,?)`).bind(await secretDigest(token), await secretDigest(binding), email, account?.id ?? null, account?.version ?? null,
       account?.security_version ?? null, account ? await secretDigest(contact) : null, now, now + 900_000),
   ])
-  if (account) await sendContactVerification(ctx, email, contact, 'password-reset')
+  await schedulePasswordVerification(ctx, email, contact, 'password-reset', Boolean(account))
   return { token, binding }
 }
 

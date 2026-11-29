@@ -3,6 +3,7 @@ import { databaseFixture } from './database'
 import { beginPrelogin } from '../../../src/cloudflare/stage0/auth/prelogin'
 import { handlePasswordRequest, type PasswordHttpDependencies } from '../../../src/cloudflare/stage0/auth/password-routes'
 import { resolveSession } from '../../../src/cloudflare/stage0/auth/sessions'
+import { getOrganization } from '../../../src/cloudflare/stage0/access/organizations'
 
 let f: Awaited<ReturnType<typeof databaseFixture>>, deps: PasswordHttpDependencies, jar: Map<string, string>, action: string
 const origin = 'http://localhost:4173', record = 'R'.repeat(256)
@@ -53,7 +54,15 @@ it('performs browser-bound signup, login and reset without putting selectors in 
   expect(finish.status).toBe(200)
   expect(jar.has('ovelle_local_password_signup')).toBe(false)
   const session = jar.get('ovelle_local_session')!
-  expect((await resolveSession(f.ctx, session, 'browser')).method).toBe('password')
+  const principal = await resolveSession(f.ctx, session, 'browser')
+  expect(principal.method).toBe('password')
+  await expect(getOrganization(f.ctx, principal, 'org-a')).rejects.toMatchObject({ code: 'not_found' })
+  await f.execute("INSERT INTO organization_memberships(id,organization_id,account_id,preset) VALUES('password-member','org-a',?,'coordinator')", principal.accountId).run()
+  expect((await getOrganization(f.ctx, principal, 'org-a')).id).toBe('org-a')
+  await expect(getOrganization(f.ctx, principal, 'org-b')).rejects.toMatchObject({ code: 'not_found' })
+  await f.execute("INSERT INTO identity_connections(id,organization_id,protocol,provider,issuer,created_at) VALUES('fixture-sso','org-a','saml','enterprise_saml','https://idp.example.test',?)", f.ctx.clock.now()).run()
+  await f.execute("UPDATE organizations SET required_connection_id='fixture-sso' WHERE id='org-a'").run()
+  await expect(getOrganization(f.ctx, principal, 'org-a')).rejects.toMatchObject({ code: 'not_found' })
   const login = await start('login', { email: 'new@example.test', request: 'Q'.repeat(128) })
   expect((await call('login', 'finish', { ticket: login.ticket, request: 'F'.repeat(86) }, login.csrfToken)).status).toBe(200)
   const reset = await start('reset', { email: 'new@example.test' })

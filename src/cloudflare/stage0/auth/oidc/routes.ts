@@ -23,6 +23,8 @@ export interface OidcHttpDependencies {
   turnstileSecret: string
   /** Public widget site key, never the server verification secret. */
   turnstileSiteKey?: string
+  /** Set only by trusted server composition after password readiness checks. */
+  passwordEnabled?: boolean
   /** Controlled server configuration lookup, with no caller-selected endpoints. */
   getSettings(provider: OidcProvider): Promise<OidcSettings>
   providerFetch?: CustomFetch
@@ -64,7 +66,7 @@ export async function handleOidcRequest(ctx: RequestContext, request: Request, d
       const initial = await beginPrelogin(ctx, request, deps.budgetKey)
       const siteKey = deps.turnstileSiteKey
       if (siteKey !== undefined && !/^[A-Za-z0-9_-]{1,256}$/.test(siteKey)) throw new Stage0Error('configuration')
-      return authResponse(ctx, { csrfToken: initial.csrfToken, ...(siteKey ? { siteKey } : {}) }, 200, { 'Set-Cookie': initial.cookie })
+      return authResponse(ctx, { csrfToken: initial.csrfToken, ...(siteKey ? { siteKey } : {}), ...(deps.passwordEnabled === true ? { passwordEnabled: true } : {}) }, 200, { 'Set-Cookie': initial.cookie })
     }
     if (match) {
       const provider = match[1] as OidcProvider

@@ -2,8 +2,8 @@
 
 This is groundwork toward email-and-password sign-in, not an enabled login method.
 The package `@serenity-kit/opaque` is pinned to 1.1.0; the web client imports it
-on demand, while no application Worker imports it. Do not create live password
-credentials, expose password routes, or infer production readiness from this test.
+on demand. The development Worker can load a static WebAssembly adaptation only
+when explicitly configured. Do not infer production readiness from these tests.
 
 Migrations `0020_password_credential_records.sql` and `0021_password_registration_transactions.sql`
 and the internal password service provide an append-only first-credential
@@ -28,15 +28,15 @@ per-identity and per-IP attempt budgets, and an atomic check of the account
 security epoch, enabled and verified status, active credential version, and
 transaction consumption when issuing a password session. Unknown accounts use
 the protocol's fake response path. There is no public adapter or deployed crypto
-implementation, and equal response lengths do not establish equal timing.
+implementation in the current deployment, and equal response lengths do not establish equal timing.
 
 Migration `0023_password_signup_transactions.sql` and internal signup services
 add explicit email confirmation tied to the initiating browser, followed by a
 proof of the proposed OPAQUE credential. They commit the new verified account,
 credential, first session and audit in one guarded batch, without granting an
 organization membership. Existing addresses suppress delivery, and an account
-claimed during the ceremony prevents completion. These services are not exposed
-by an HTTP route; verification mail for this flow is not yet a working public
+claimed during the ceremony prevents completion. The route remains disabled by
+default; verification mail for this flow is not yet a verified public
 journey. Public email recovery is not yet available.
 
 Migration `0024_password_reset_transactions.sql` and internal reset services
@@ -45,21 +45,27 @@ single guarded write appends the new credential version, moves its active pointe
 increments the account security epoch, revokes sessions and appends a reset event.
 The reset does not issue a session. Organization owners and active admins are
 ineligible for email-only reset, including if their role changes before commit;
-the existing stronger recovery remains separate. This has no public adapter or
-deployed mail journey.
+the existing stronger recovery remains separate. The reset route remains
+disabled by default; the deployed mail journey is not yet verified.
 
 The internal password HTTP adapter provides exact Origin checks, prelogin and
 flow-bound CSRF, flow-specific Turnstile actions, bounded input and per-IP
 admission before external or cryptographic work. Its selectors and bindings use
 host-only, HttpOnly, Strict cookies, and conflicts map to generic authentication
-errors. The adapter is not routed by the public Worker. Tests exercise its HTTP
-flow with synthetic OPAQUE in workerd; they do not establish real inbox delivery,
-enumeration resistance, hosted CPU headroom or key-management readiness.
+errors. The development Worker has a fail-closed route and advertises it only
+when configured with a distinct ticket key and the required database objects.
+No production Worker route is added. Password signup and reset schedule mail
+outside the response and use the same scheduling path for suppressed addresses;
+the Worker requires a request lifetime before it can advertise password auth.
+This removes an obvious provider-latency difference but does not prove timing
+indistinguishability. Tests do not establish real inbox delivery, hosted CPU
+headroom or key-management readiness.
 
 The web client uses the pinned OPAQUE library and the same Argon2id parameters as
 the fixture. It sends protocol messages rather than the plaintext password. The
 email/password controls appear only when trusted prelogin configuration advertises
-`passwordEnabled`; no deployed backend currently advertises that capability.
+`passwordEnabled`; the development Worker advertises it only when its runtime,
+request lifetime and schema checks succeed.
 An isolated Chromium run exercised a synthetic login and checked its request
 bodies, and the web-client test covers signup, reset and login with synthetic
 credentials. These do not establish live inbox delivery or hosted authentication.
@@ -80,9 +86,27 @@ predates this fixture and does not audit this adaptation or Ovelle's integration
 `npm run test:stage0-opaque-boundary` also exercises the real synthetic OPAQUE
 exchange through the email signup, reset, encrypted proof and login boundaries and ephemeral D1, with
 tampered tickets, altered records, wrong finish, credential changes, disabled
-accounts and replay checks. It uses a test-only
-adapter and synthetic setup; it is not the deployed application.
+accounts and replay checks. It uses an ephemeral database and synthetic setup;
+it is not the deployed application.
 Its initial browser session is trusted fixture setup, not a real password login.
+The bundled development Worker test additionally exercises signup, password
+login, a wrong-password retry, reset, old-session revocation, and fail-closed
+configuration and schema checks with synthetic mail and ephemeral D1. Chromium
+drives the same bundled Worker through a local transport bridge. The checked-in
+Worker adaptation and WASM are byte-checked against the pinned package; the
+included license is MIT. The real deployment and inbox have not yet been tested
+with a password account. Organization isolation and mandatory SSO remain enforced
+by application SQL policies, not native D1 row-level security.
+
+The bundled Worker test also applies migrations 0020–0024 over a populated
+synthetic 0019 database, checks that representative account, organization,
+membership and program rows are unchanged, and verifies foreign keys. This is a
+rehearsal, not a backup or proof about the current development database.
+
+The upstream WASM embeds generic GitHub runner build paths in panic strings.
+The repository privacy scan masks only that public path in this exact binary
+when its SHA-256 matches the pinned package; every other path and rule remains
+scanned. Remove this narrow exception when upstream no longer embeds the paths.
 
 An isolated, bearer-protected development-account Worker with no Ovelle data or
 bindings completed 15 synthetic requests with a 10 ms limit, and was deleted with

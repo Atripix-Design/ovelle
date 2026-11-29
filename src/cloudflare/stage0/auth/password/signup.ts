@@ -2,7 +2,7 @@ import type { RequestContext } from '../../contracts'
 import { guardedBatch } from '../../db'
 import { Stage0Error } from '../../errors'
 import { normalizedContactName, normalizedEmail } from '../contact'
-import { sendContactVerification } from '../contact-delivery'
+import { schedulePasswordVerification } from '../contact-delivery'
 import { consumeAuthEmailBudget, finishAuthAttempt, reserveAuthAttempt } from '../limits'
 import { randomSecret, secretDigest, secretPattern } from '../secrets'
 
@@ -19,7 +19,7 @@ export async function beginPasswordSignup(ctx: RequestContext, input: { email: s
     ctx.db.prepare(`INSERT INTO password_signup_transactions(token_digest,binding_digest,email,display_name,account_id,contact_digest,created_at,expires_at)
       VALUES(?,?,?,?,?,?,?,?)`).bind(await secretDigest(token), await secretDigest(binding), email, name, ctx.ids.next(), exists ? null : await secretDigest(contact), now, now + 900_000),
   ])
-  if (!exists) await sendContactVerification(ctx, email, contact, 'password')
+  await schedulePasswordVerification(ctx, email, contact, 'password', !exists)
   // Both existing and new addresses receive the same public result. Delivery
   // outcome is intentionally not part of the response.
   return { token, binding }

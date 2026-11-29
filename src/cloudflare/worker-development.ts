@@ -1,6 +1,7 @@
 import type { D1Database, ExportedHandler, SendEmail } from '@cloudflare/workers-types'
 import publicWorker from './worker'
 import { createStage0Backend } from './stage0/backend'
+import { developmentPasswordRuntime } from './stage0/auth/password/runtime'
 
 interface Env { APP_ENV: string; DB: D1Database; AUTH_EMAIL?: SendEmail; [key: string]: unknown }
 
@@ -11,13 +12,14 @@ function workflowPath(path: string): boolean {
   if (/^\/api\/v1\/auth\/oidc\/(google|microsoft)\/(start|callback)$/.test(path)) return true
   if (/^\/api\/v1\/auth\/saml\/(start|callback|enrollment(?:\/(contact|confirm))?)$/.test(path)) return true
   if (/^\/api\/v1\/auth\/passkeys\/(register|step-up)\/(start|finish)$/.test(path)) return true
+  if (/^\/api\/v1\/auth\/password\/(login|signup|reset)\/(start|status|confirm|registration|proof|finish)$/.test(path)) return true
   return /^\/api\/v1\/native\/organizations\/[^/]+\/(?:programs|locations|volunteers(?:\/search)?|volunteer-schedule|volunteer-readiness(?:\/(?:decision|evidence))?|volunteer-occurrences\/[^/]+(?:\/(?:roster|roles|publish|waitlist)|\/roles\/[^/]+\/criteria)?|volunteer-assignments(?:\/[^/]+\/(?:check-in|check-out|hours|cancel|presence|corrections))?|volunteer-hours(?:\/[^/]+\/(?:review|history|clarification))?|volunteer-waitlist\/[^/]+\/(?:offers|withdraw)|volunteer-offers\/[^/]+\/(?:confirm|withdraw)|volunteer-corrections(?:\/[^/]+\/resolve)?|volunteer-service-history)$/.test(path)
 }
 function unavailable(): Response {
   return Response.json({ error: 'unavailable' }, { status: 503, headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'" } })
 }
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, executionContext?: ExecutionContext) {
     const url = new URL(request.url)
     if (env.APP_ENV !== 'development' || url.origin !== 'https://dev.ovelle.org' || !workflowPath(url.pathname)) return publicWorker.fetch(request, env as never)
     // Cloudflare supplies CF-Connecting-IP for direct edge traffic. A Worker
@@ -25,7 +27,11 @@ export default {
     const ip = request.headers.get('CF-Connecting-IP')
     if (!request.cf || request.headers.has('CF-Worker') || !ip || ip.length > 64 || !/^[a-f0-9:.]+$/i.test(ip)) return unavailable()
     if (!env.AUTH_EMAIL) return unavailable()
-    try { return await createStage0Backend(env, { db: env.DB, email: env.AUTH_EMAIL }).fetch(request, ip) }
+    try {
+      const defer = executionContext?.waitUntil?.bind(executionContext)
+      const password = defer ? await developmentPasswordRuntime(env) : undefined
+      return await createStage0Backend(env, { db: env.DB, email: env.AUTH_EMAIL, password, defer }).fetch(request, ip)
+    }
     catch { return unavailable() }
   },
 } satisfies ExportedHandler<Env>

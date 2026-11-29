@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
+import { maskPinnedPublicBuildPaths } from './privacy-public-upstream.mjs'
 
 // Inspect tracked content, including metadata in binary assets. Report locations,
 // never matched values, so a future credential cannot be repeated in CI logs.
@@ -15,7 +16,7 @@ const files = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).spli
 const findings = []
 for (const file of files) {
   if (!existsSync(file)) continue
-  const text = readFileSync(file).toString('utf8')
+  const text = maskPinnedPublicBuildPaths(file, readFileSync(file))
   for (const [label, pattern] of rules) if (pattern.test(text)) findings.push(`${file}: ${label}`)
 }
 if (findings.length) throw new Error(`Repository privacy check failed:\n${findings.join('\n')}`)

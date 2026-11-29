@@ -3,10 +3,13 @@ import { createRequire } from 'node:module'
 import { build } from 'esbuild'
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 import { readD1Migrations } from '@cloudflare/vitest-plugin'
+import { readFile } from 'node:fs/promises'
 import { opaqueWorkerModules } from './stage0-opaque-module.mjs'
 
 // Synthetic local integration only: no network, user credentials or live DB.
 const { adapted, wasm } = await opaqueWorkerModules()
+assert.equal(await readFile('src/cloudflare/stage0/auth/password/vendor/opaque.mjs', 'utf8'), adapted, 'Vendored Worker adapter must match the pinned package')
+assert.deepEqual(await readFile('src/cloudflare/stage0/auth/password/vendor/opaque_bg.wasm'), wasm, 'Vendored Worker WASM must match the pinned package')
 const fixture = await build({ stdin: { resolveDir: process.cwd(), loader: 'ts', contents: `
   import { ready, server } from './adapted.mjs';
   import { issueSession, resolveSession } from './src/cloudflare/stage0/auth/sessions';
@@ -18,6 +21,7 @@ const fixture = await build({ stdin: { resolveDir: process.cwd(), loader: 'ts', 
   import { beginPasswordReset, confirmPasswordResetEmail, startResetCredential, proveResetCredential, finishPasswordReset } from './src/cloudflare/stage0/auth/password/reset';
   import { beginPrelogin } from './src/cloudflare/stage0/auth/prelogin';
   import { handlePasswordRequest } from './src/cloudflare/stage0/auth/password-routes';
+  import { developmentPasswordRuntime } from './src/cloudflare/stage0/auth/password/runtime';
   const key = new Uint8Array(32).fill(7);
   let inbox = '', fixtureSetup = '';
   export default { async fetch(request, env) {
@@ -32,6 +36,11 @@ const fixture = await build({ stdin: { resolveDir: process.cwd(), loader: 'ts', 
           turnstileFetch:async()=>Response.json({success:true,hostname:'fixture.invalid',action:'password_'+flow,challenge_ts:new Date().toISOString()})});
       }
       const input = await request.json();
+      if(input.op==='runtime-check') {
+        const env = {APP_ENV:'development',AUTH_PASSWORD_ENABLED:input.enabled,AUTH_OPAQUE_SETUP_ID:'fixture-setup',AUTH_OPAQUE_SETUP:input.setup,AUTH_OPAQUE_TICKET_KEY:'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc'};
+        const result = await developmentPasswordRuntime(env);
+        return Response.json({enabled:Boolean(result),response:result ? result.server.createRegistrationResponse({serverSetup:result.setup.secret,userIdentifier:'runtime-fixture',registrationRequest:input.request}).registrationResponse : null});
+      }
       if(input.op==='configure') { fixtureSetup=input.setup; return new Response(null,{status:204}); }
       if(input.op==='bootstrap') return Response.json(await issueSession(ctx,{accountId:'fixture-account',method:'password'},'browser'));
       const setup = {id:'fixture-setup',secret:input.setup};
@@ -62,11 +71,13 @@ const fixture = await build({ stdin: { resolveDir: process.cwd(), loader: 'ts', 
       }
       return new Response(null,{status:404});
     } catch { return new Response(null,{status:400}); }
-  } }` }, bundle: true, write: false, format: 'esm', platform: 'browser', external: ['./adapted.mjs'] })
+  } }` }, bundle: true, write: false, format: 'esm', platform: 'browser', external: ['./adapted.mjs', './vendor/opaque.mjs'] })
 const runtime = new Miniflare(convertV4MiniflareOptions({ modules: [
   { type: 'ESModule', path: 'worker.mjs', contents: fixture.outputFiles[0].text },
   { type: 'ESModule', path: 'adapted.mjs', contents: adapted },
   { type: 'CompiledWasm', path: 'opaque_bg.wasm', contents: wasm },
+  { type: 'ESModule', path: 'vendor/opaque.mjs', contents: adapted },
+  { type: 'CompiledWasm', path: 'vendor/opaque_bg.wasm', contents: wasm },
 ], compatibilityDate: '2026-10-06', d1Databases: ['DB'], outboundService: () => new Response(null, { status: 503 }) }))
 const opaque = createRequire(import.meta.url)('@serenity-kit/opaque')
 await opaque.ready
@@ -78,6 +89,12 @@ try {
   const call = (op, data = {}) => runtime.dispatchFetch('http://fixture.invalid/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, ...data }) })
   const session = (await (await call('bootstrap')).json()).token
   const password = 'synthetic-password', setup = opaque.server.createSetup(), keyStretching = { 'argon2id-custom': { memory: 19456, iterations: 2, parallelism: 1 } }
+  const runtimeProbe = opaque.client.startRegistration({ password })
+  assert.equal((await (await call('runtime-check', { enabled: 'false', setup, request: runtimeProbe.registrationRequest })).json()).enabled, false)
+  assert.equal((await (await call('runtime-check', { enabled: 'true', setup: 'S'.repeat(171), request: runtimeProbe.registrationRequest })).json()).enabled, false)
+  const runtimeCheck = await (await call('runtime-check', { enabled: 'true', setup, request: runtimeProbe.registrationRequest })).json()
+  assert.equal(runtimeCheck.enabled, true)
+  assert.equal(runtimeCheck.response.length, 86)
   assert.equal((await call('configure', { setup })).status, 204)
   const jar = new Map()
   const web = async (path, body, csrfToken) => {

@@ -12,5 +12,6 @@ export async function opaqueWorkerModules() {
   assert.equal(matches.length, 1, 'Expected one embedded module')
   const wasm = Buffer.from(matches[0][1], 'base64')
   assert.equal(sha256(wasm), '32255973125fe9ac1fdf54d7f152361b302299f4b6678a1cb1c9baa978f0d6db', 'Unexpected OPAQUE WebAssembly')
-  return { wasm, adapted: `import wasmModule from './opaque_bg.wasm';\n` + source.replace(matcher, 'function wasmData(){return wasmModule}') }
+  const adapted = (`import wasmModule from './opaque_bg.wasm';\n` + source.replace(matcher, 'function wasmData(){return wasmModule}')).replace(/[ \t]+$/gm, '')
+  return { wasm, adapted }
 }

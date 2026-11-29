@@ -56,6 +56,21 @@ it('suppresses recovery mail for unknown, disabled, owner and admin accounts', a
   expect(f.ctx.sent).toHaveLength(0)
 })
 
+it('schedules eligible and suppressed mail without waiting for the provider response', async () => {
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve }), background: Promise<unknown>[] = []
+  const send = f.ctx.mailer.send
+  f.ctx.mailer.send = async message => { await gate; return send(message) }
+  const ctx = { ...f.ctx, defer: (work: Promise<unknown>) => background.push(work) }
+  await beginPasswordReset(ctx, { email: 'd@example.test', ip }, budget)
+  await beginPasswordReset(ctx, { email: 'missing@example.test', ip }, budget)
+  expect(background).toHaveLength(2)
+  expect(f.ctx.sent).toHaveLength(0)
+  release(); await Promise.all(background)
+  expect(f.ctx.sent).toHaveLength(1)
+  expect(f.ctx.sent[0].to).toBe('d@example.test')
+})
+
 it('rejects a promotion to admin or a changed account epoch after proof', async () => {
   const tx = await verified(), body = await payload(tx)
   await f.execute("UPDATE organization_memberships SET preset='admin',version=version+1 WHERE id='md-a'").run()

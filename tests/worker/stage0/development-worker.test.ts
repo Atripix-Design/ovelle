@@ -56,3 +56,13 @@ it('routes an authenticated desktop organization and schedule through the real d
   expect((await shift.json() as { id: string }).id).toBeTruthy()
   expect((await worker.fetch(request('/api/v1/native/organizations', { ...common, method: 'POST', key: 'fixture-org-key-0002', body: { name: 'Second', contactEmail: 'org@example.test', timeZone: 'UTC', firstProgram: 'Program', firstLocation: 'Site' } }), env)).status).toBe(409)
 })
+
+it('keeps password disabled when configuration is absent or invalid', async () => {
+  const f = await databaseFixture(), base = environment(f.db)
+  const req = () => request('/api/v1/auth/prelogin', { edge: true, ip: '192.0.2.9' })
+  expect(await (await worker.fetch(req(), base)).json()).not.toHaveProperty('passwordEnabled')
+  const configured = { ...base, AUTH_PASSWORD_ENABLED: 'true', AUTH_OPAQUE_SETUP_ID: 'fixture', AUTH_OPAQUE_SETUP: 'S'.repeat(171),
+    AUTH_OPAQUE_TICKET_KEY: btoa(String.fromCharCode(...new Uint8Array(32).fill(7))).replaceAll('=', '') }
+  expect(await (await worker.fetch(req(), { ...configured, AUTH_OPAQUE_TICKET_KEY: 'invalid' })).json()).not.toHaveProperty('passwordEnabled')
+  expect((await worker.fetch(request('/api/v1/auth/password/login/start', { edge: true, ip: '192.0.2.9', method: 'POST' }), base)).status).toBe(404)
+})

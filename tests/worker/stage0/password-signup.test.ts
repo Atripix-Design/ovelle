@@ -36,6 +36,21 @@ it('suppresses mail to existing accounts without revealing it in the result', as
   await expect(confirmPasswordSignupEmail(f.ctx, { ...signup, contact: 'X'.repeat(43), ip: input.ip }, key)).rejects.toMatchObject({ code: 'unauthenticated' })
 })
 
+it('does not wait for mail delivery before returning when the server provides a request lifetime', async () => {
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve }), background: Promise<unknown>[] = []
+  const send = f.ctx.mailer.send
+  f.ctx.mailer.send = async message => { await gate; return send(message) }
+  const ctx = { ...f.ctx, defer: (work: Promise<unknown>) => background.push(work) }
+  await beginPasswordSignup(ctx, input, key)
+  await beginPasswordSignup(ctx, { ...input, email: 'a@example.test' }, key)
+  expect(background).toHaveLength(2)
+  expect(f.ctx.sent).toHaveLength(0)
+  release(); await Promise.all(background)
+  expect(f.ctx.sent).toHaveLength(1)
+  expect(f.ctx.sent[0].to).toBe(input.email)
+})
+
 it('consumes a confirmation at most once under concurrent requests', async () => {
   const signup = await beginPasswordSignup(f.ctx, input, key), secret = contact()
   const outcomes = await Promise.allSettled([
