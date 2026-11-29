@@ -8,12 +8,23 @@ const environment = import.meta.env.VITE_APP_ENV === 'production' ? 'production'
 /** Source prototype SCROLL_ANIMATE: 350ms, cubic-bezier(0,0,.58,1). */
 function scrollToSection(id: string) {
   const target = document.getElementById(id); if (!target) return;
-  const from = scrollY, to = target.getBoundingClientRect().top + from;
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { scrollTo(0, to); target.focus({ preventScroll: true }); return; }
+  const from = scrollY;
+  const targetOffset = () => target.getBoundingClientRect().top + scrollY;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { scrollTo(0, targetOffset()); target.focus({ preventScroll: true }); return; }
   const start = performance.now(); let frame = 0;
   const cancel = () => { cancelAnimationFrame(frame); removeEventListener('wheel', cancel); removeEventListener('touchstart', cancel); removeEventListener('keydown', cancel); };
   addEventListener('wheel', cancel, { passive: true, once: true }); addEventListener('touchstart', cancel, { passive: true, once: true }); addEventListener('keydown', cancel, { once: true });
-  const step = (now: number) => { const t = Math.min(1, (now - start) / 350); let a = 0, b = 1; for (let i = 0; i < 14; i++) { const u = (a + b) / 2; const x = 3 * (1 - u) * u * u * .58 + u * u * u; if (x < t) a = u; else b = u; } const u = (a + b) / 2, eased = 3 * (1 - u) * u * u + u * u * u; scrollTo(0, from + (to - from) * eased); if (t < 1) frame = requestAnimationFrame(step); else { cancel(); target.focus({ preventScroll: true }); } }; frame = requestAnimationFrame(step);
+  const step = (now: number) => {
+    const t = Math.min(1, (now - start) / 350); let a = 0, b = 1;
+    for (let i = 0; i < 14; i++) { const u = (a + b) / 2; const x = 3 * (1 - u) * u * u * .58 + u * u * u; if (x < t) a = u; else b = u; }
+    const u = (a + b) / 2, eased = 3 * (1 - u) * u * u + u * u * u;
+    // The workflow above can grow when its pinned layout mounts on a direct visit.
+    scrollTo(0, from + (targetOffset() - from) * eased);
+    if (t < 1) frame = requestAnimationFrame(step);
+    else { cancel(); target.focus({ preventScroll: true }); }
+  };
+  frame = requestAnimationFrame(step);
+  return cancel;
 }
 const footerProduct: SiteFooterLinkGroup = { label: 'Explore', links: [
   { label: 'How it works', href: '#workflow' },
@@ -27,7 +38,10 @@ const footerResources = (desktop: boolean, additionalLinks: readonly SiteFooterL
   ...additionalLinks,
 ] });
 
-export default function Home({ desktop = false, emailSender, loadReleases, additionalFooterLinks = [] }: { desktop?: boolean; emailSender?: (email: string) => Promise<void>; loadReleases?: () => Promise<DesktopRelease[]>; additionalFooterLinks?: readonly SiteFooterLink[] }) {
+export default function Home({ desktop = false, emailSender, loadReleases, additionalFooterLinks = [], initialSection }: { desktop?: boolean; emailSender?: (email: string) => Promise<void>; loadReleases?: () => Promise<DesktopRelease[]>; additionalFooterLinks?: readonly SiteFooterLink[]; initialSection?: string }) {
+  useEffect(() => {
+    if (initialSection) return scrollToSection(initialSection);
+  }, [initialSection]);
   const stars = useGitHubStars();
   const [compact, setCompact] = useState(() => matchMedia("(max-width:350px)").matches);
   useEffect(() => { const q=matchMedia("(max-width:350px)"); const change=()=>setCompact(q.matches); q.addEventListener("change",change); return ()=>q.removeEventListener("change",change); }, []);
