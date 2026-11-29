@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Button, DeviceAwareDownloadCTA, EmailDownloadLink, FAQRow, FeatureCard, HeroWorkflowScene, IconAction, LoadingBoundary, MobileWorkflow, OvelleProvider, PinnedWorkflow, SectionLabel, SiteFooter, SiteNavigationDesktop, SiteNavigationMobile, WorkflowPreview, ovelleRepositoryUrl, programFeatures, websiteImages } from '@ovelle/ui';
-import type { DesktopRelease, WorkflowStage, SiteFooterLinkGroup } from '@ovelle/ui';
+import type { DesktopRelease, WorkflowStage, SiteFooterLink, SiteFooterLinkGroup } from '@ovelle/ui';
 import './home.css';
 import { useGitHubStars } from './useGitHubStars';
 
@@ -20,13 +20,14 @@ const footerProduct: SiteFooterLinkGroup = { label: 'Explore', links: [
   { label: 'Volunteer features', href: '#connected' },
   { label: 'Desktop download', href: '#download' },
 ] };
-const footerResources = (desktop: boolean): SiteFooterLinkGroup => ({ label: 'Resources', links: [
+const footerResources = (desktop: boolean, additionalLinks: readonly SiteFooterLink[]): SiteFooterLinkGroup => ({ label: 'Resources', links: [
   { label: 'Questions', href: '#questions' },
   ...(!desktop ? [{ label: 'Account sign-in', href: '/account/sign-in' }] : []),
   { label: 'GitHub', href: ovelleRepositoryUrl },
+  ...additionalLinks,
 ] });
 
-export default function Home({ desktop = false, emailSender, loadReleases }: { desktop?: boolean; emailSender?: (email: string) => Promise<void>; loadReleases?: () => Promise<DesktopRelease[]> }) {
+export default function Home({ desktop = false, emailSender, loadReleases, additionalFooterLinks = [] }: { desktop?: boolean; emailSender?: (email: string) => Promise<void>; loadReleases?: () => Promise<DesktopRelease[]>; additionalFooterLinks?: readonly SiteFooterLink[] }) {
   const stars = useGitHubStars();
   const [compact, setCompact] = useState(() => matchMedia("(max-width:350px)").matches);
   useEffect(() => { const q=matchMedia("(max-width:350px)"); const change=()=>setCompact(q.matches); q.addEventListener("change",change); return ()=>q.removeEventListener("change",change); }, []);
@@ -53,6 +54,6 @@ export default function Home({ desktop = false, emailSender, loadReleases }: { d
     <section id="questions" tabIndex={-1} className="home-questions"><SectionLabel>Questions</SectionLabel><h2>A few things you might be wondering.</h2><FAQRow number="01" question="How do I install Ovelle?" answer="On Mac, open the download and move Ovelle.app to Applications. Older ZIP downloads need to be unzipped first. On Windows, open the downloaded EXE."/><FAQRow number="02" question="Can I explore Ovelle on the web?" answer="Ovelle shares its component system across the website and desktop experience."/><FAQRow number="03" question="Why should I choose you?" answer="Ovelle brings volunteer coordination and follow-up together in one desktop workspace for Mac and Windows."/></section>
     <section id="download" tabIndex={-1} className="home-download"><div className="home-download-options"><LoadingBoundary loading={loading} label="Loading available desktop downloads"><DeviceAwareDownloadCTA releases={releases.filter(release => release.available)}/></LoadingBoundary>{!loading && !releases.some(release => release.available) && <p role="status" className="home-release-note">{releaseError ? "Downloads are temporarily unavailable. Please try again later." : "No desktop builds are available yet."}</p>}</div><EmailDownloadLink className="home-download-mobile" onSend={emailSender ?? (async email => { const response = await fetch("/api/download-email", { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) }); if (!response.ok || !(await response.json()).sent) throw new Error('Email delivery unavailable'); })}/></section>
     </main>
-    <SiteFooter homeHref="#home" groups={[footerProduct, footerResources(desktop)]}/>
+    <SiteFooter homeHref="#home" groups={[footerProduct, footerResources(desktop, additionalFooterLinks)]}/>
   </div></OvelleProvider>;
 }

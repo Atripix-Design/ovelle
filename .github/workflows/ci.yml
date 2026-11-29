@@ -6,7 +6,9 @@ on:
   pull_request:
     branches: [development]
   push:
-    branches: [development, main]
+    # Scoped promotion branches also need checks attached to the exact head SHA.
+    # A matching ref still needs explicit access to the restricted builder group.
+    branches: [development, main, 'codex/*-production']
   workflow_dispatch:
 
 permissions:
@@ -44,7 +46,8 @@ jobs:
       - run: npm run build
       # Packaging is secret-free; keep it in the already allocated build slot.
       - name: Prepare DMG builder without root
-        if: github.event_name == 'push'
+        id: prepare_desktop_packaging
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/main')
         shell: bash
         run: |
           set -euo pipefail
@@ -55,7 +58,7 @@ jobs:
           tar --extract --gzip --file "$archive" --directory "$tools_dir" zapp
           echo "$tools_dir" >> "$GITHUB_PATH"
       - name: Package desktop applications
-        if: github.event_name == 'push'
+        if: steps.prepare_desktop_packaging.outcome == 'success'
         env:
           # The Windows portable target otherwise defaults to 7-Zip ultra.
           # Level 1 keeps the same EXE format with a smaller memory footprint.
@@ -64,10 +67,10 @@ jobs:
           OVELLE_STAGE0_ORIGIN: ${{ github.ref == 'refs/heads/development' && 'https://dev.ovelle.org' || '' }}
         run: npm run package:all -w @ovelle/desktop
       - name: Verify local packages
-        if: github.event_name == 'push'
+        if: steps.prepare_desktop_packaging.outcome == 'success'
         run: node scripts/verify-desktop-releases.mjs local
       - name: Transfer packages to isolated delivery
-        if: github.event_name == 'push'
+        if: steps.prepare_desktop_packaging.outcome == 'success'
         id: packages
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
