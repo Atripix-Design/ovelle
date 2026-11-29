@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { Button, Field, FileUpload, useOvelleSettings, WorkspaceFolio } from '@ovelle/ui'
 import { addressLimit, useAddressSuggestions } from './onboarding-address'
@@ -41,6 +41,8 @@ function fieldError(key: Detail, raw: string) {
 /** Compose shared controls without moving the service’s passkey or write authority into the renderer. */
 export default function OrganizationSetup(props: Props) {
   const tideId = useId()
+  const wave = useRef<HTMLDivElement>(null)
+  const eventWaveBounds = useRef<DOMRect | undefined>(undefined)
   const { reduceMotion } = useOvelleSettings()
   const [details, setDetails] = useState<Details>(() => ({
     name: '', contactEmail: '', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', firstProgram: '', officeAddress: '', eventAddress: '',
@@ -137,7 +139,27 @@ export default function OrganizationSetup(props: Props) {
   }
 
 
-  useEffect(() => { heading.current?.focus() }, [step])
+  function openAccount() {
+    eventWaveBounds.current = wave.current?.getBoundingClientRect()
+    setPhase({ step: 2, direction: 'forward' })
+  }
+  useLayoutEffect(() => {
+    heading.current?.focus()
+    const layer = wave.current
+    const from = eventWaveBounds.current
+    eventWaveBounds.current = undefined
+    if (step !== 2 || !layer || !from?.width || !from.height) return
+    // Both steps share these SVGs. Reconcile their viewport rectangles before the first account paint.
+    const to = layer.getBoundingClientRect()
+    if (!to.width || !to.height) return
+    const translate = `translate(${from.left - to.left}px, ${from.top - to.top}px)`
+    layer.style.setProperty('--event-wave-transform', `${translate} scale(${from.width / to.width}, ${from.height / to.height})`)
+    layer.dataset.crossing = ''
+    return () => {
+      delete layer.dataset.crossing
+      layer.style.removeProperty('--event-wave-transform')
+    }
+  }, [step])
   useEffect(() => { if (failed) alert.current?.focus() }, [failed])
 
   async function create(guest = false) {
@@ -202,8 +224,13 @@ export default function OrganizationSetup(props: Props) {
       requestAnimationFrame(() => document.getElementById('setup-description')?.focus())
       return
     }
-    if (step === 1) { setDescriptionError(''); setSkipped(false) }
-    setPhase({ step: step + 1, direction: 'forward' })
+    if (step === 1) {
+      setDescriptionError('')
+      setSkipped(false)
+      openAccount()
+    } else {
+      setPhase({ step: 1, direction: 'forward' })
+    }
   }
 
   const current = steps[step]
@@ -328,7 +355,7 @@ export default function OrganizationSetup(props: Props) {
             </>} /> : <div className="organization-setup__actions">
             {back}
             <div className="organization-setup__forward-actions">
-              {step === 1 && <Button variant="quiet" material="solid" className="organization-setup__skip" onClick={() => { setSkipped(true); setErrors({}); setPhase({ step: 2, direction: 'forward' }) }}>Skip</Button>}
+              {step === 1 && <Button variant="quiet" material="solid" className="organization-setup__skip" onClick={() => { setSkipped(true); setErrors({}); openAccount() }}>Skip</Button>}
               {submit}
             </div>
           </div>}
@@ -338,7 +365,7 @@ export default function OrganizationSetup(props: Props) {
       </div>
     </div>
     <div className="organization-setup__art" aria-hidden="true" data-reduce-motion={reduceMotion || undefined}>
-      <div className="organization-setup__wave">
+      <div className="organization-setup__wave" ref={wave}>
         {tideRibbons.map(({ plane, lines }) => {
           const inkId = `${tideId}-${plane}`
           return <svg key={plane} className="organization-setup__tide" data-plane={plane} viewBox="0 0 800 800" preserveAspectRatio="none" focusable="false">

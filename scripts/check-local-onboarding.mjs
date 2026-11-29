@@ -81,26 +81,41 @@ try {
     await page.setViewportSize({ width: 1100, height: 760 })
   }
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  // Hold the entrance at its first frame so slow CI runners can sample the actual painted poses.
-  const pauseEntrance = await page.addStyleTag({ content:
-    '[data-account-review] .organization-setup__art::before, [data-account-review] .ov-workspace-folio { animation-play-state: paused !important; }' })
-  await page.getByRole('button', { name: 'Review details' }).click()
-  assert.equal(await page.getByText('Device time zone').count(), 0)
   const art = page.locator('.organization-setup__art')
   const ribbons = art.locator('.organization-setup__tide')
-  const [firstPose, finalPose] = await art.evaluate(backdrop => {
+  const review = page.getByRole('button', { name: 'Review details' })
+  await review.scrollIntoViewIfNeeded()
+  const eventWave = await art.locator('.organization-setup__wave').boundingBox()
+  const viewportWidth = await page.evaluate(() => document.documentElement.clientWidth)
+  assert.ok(Math.abs((await art.boundingBox()).x - viewportWidth / 2) < 1, 'Event art clips at the center of the screen')
+  assert.ok(eventWave.width > viewportWidth * .8, 'The right half shows a crop of the full-size wave')
+  const drift = await ribbons.first().evaluateHandle(ribbon => ribbon.getAnimations()[0])
+  // Sample one shared clock, including each entrance delay, without relying on runner frame rate.
+  const pauseEntrance = await page.addStyleTag({ content:
+    '[data-account-review] :is(.organization-setup__wave, .ov-workspace-folio), [data-account-review] .organization-setup__art::before { animation-play-state: paused !important; }' })
+  await review.click()
+  assert.equal(await page.getByText('Device time zone').count(), 0)
+  assert.ok(await ribbons.first().evaluate((ribbon, original) => ribbon.getAnimations().includes(original), drift), 'The original ribbon drift continues onto the account step')
+  await drift.dispose()
+  const [firstPose, circleLead, finalPose] = await art.evaluate(backdrop => {
     const sheet = document.querySelector('.ov-workspace-folio')
+    const wave = backdrop.querySelector('.organization-setup__wave')
     const entrances = [backdrop, sheet].flatMap(element => element.getAnimations({ subtree: true }))
       .filter(animation => animation.playState === 'paused' && animation.effect.getTiming().iterations === 1)
-    return [0, .99].map(progress => {
-      for (const animation of entrances) {
-        const { delay, duration } = animation.effect.getTiming()
-        animation.currentTime = delay + progress * duration
-      }
+    return [0, 500, 2300].map(time => {
+      for (const animation of entrances) animation.currentTime = time
       const orb = getComputedStyle(backdrop, '::before')
-      return { alpha: Number(orb.opacity), orbX: new DOMMatrix(orb.transform).m41, sheetX: sheet.getBoundingClientRect().left }
+      return { alpha: Number(orb.opacity), orbX: new DOMMatrix(orb.transform).m41,
+        sheetAlpha: Number(getComputedStyle(sheet).opacity), sheetX: sheet.getBoundingClientRect().left,
+        wave: wave.getBoundingClientRect().toJSON(), waveAlpha: Number(getComputedStyle(wave).opacity) }
     })
   })
+  for (const edge of ['x', 'y', 'width', 'height']) {
+    assert.ok(Math.abs(firstPose.wave[edge] - eventWave[edge]) < 1, `Wave begins at its event-step ${edge}`)
+  }
+  assert.equal(firstPose.waveAlpha, 1, 'Wave carries through at full opacity')
+  assert.ok(firstPose.wave.x > circleLead.wave.x && circleLead.wave.x > finalPose.wave.x && finalPose.wave.x <= 0, 'Wave travels continuously into the left half')
+  assert.ok(circleLead.alpha > .3 && circleLead.sheetAlpha === 0, 'Blue circle becomes visible before the glass starts to enter')
   assert.ok(finalPose.alpha - firstPose.alpha > .8 && firstPose.orbX - finalPose.orbX > 50, 'Blue orb travels into view while gaining opacity')
   assert.ok(firstPose.sheetX - finalPose.sheetX > 50, 'Glass panel travels into its resting place')
   await pauseEntrance.evaluate(style => style.remove())
