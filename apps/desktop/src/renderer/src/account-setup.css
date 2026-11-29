@@ -50,32 +50,32 @@
 :is([data-event-preview], [data-account-review]) .organization-setup__tide { overflow: visible; color: #2789d3; stroke-width: 1.4px; }
 :is([data-event-preview], [data-account-review]) .organization-setup__tide path:nth-last-child(-n+3) { opacity: .76; }
 :is([data-event-preview], [data-account-review]) .organization-setup__tide stop:first-child { stop-opacity: .35; }
-[data-account-review] .organization-setup__content { display: flex; flex: 1; flex-direction: column; gap: 0; padding: clamp(16px,2.3vh,26px) 0 6vh; }
+[data-account-review] .organization-setup__content { display: flex; flex: 1; flex-direction: column; gap: 0; padding: 24px 0 48px; }
 [data-account-review] .organization-setup__tracker { flex-shrink: 0; }
-[data-account-review] .organization-setup__stack { width: 100%; margin-block: auto; padding-block: 1.8vh; }
+[data-account-review] .organization-setup__stack { width: min(84%, 1040px); margin: auto; padding-block: 24px; }
 [data-account-review] .organization-setup__stack > form {
-  display: grid; align-items: center; grid-template-columns: minmax(0, 35.5fr) minmax(0, 60.5fr);
-  column-gap: 2%; margin-left: 15%; margin-right: 6.2%;
+  display: grid; align-items: center; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  column-gap: 6%;
 }
-[data-account-review] .organization-setup__copy { padding-top: 3.5vh; grid-area: 1 / 1; min-width: 0; }
+[data-account-review] .organization-setup__copy { grid-area: 1 / 1; min-width: 0; }
 [data-account-review] .organization-setup__title {
-  max-width: none; margin: 0; font-size: clamp(52px,5.4vw,116px); font-weight: 700;
-  line-height: .94; letter-spacing: -.063em; text-wrap: initial; color: #0a293e;
+  margin: 0; font-size: clamp(38px, 3.8vw, 48px); font-weight: 700;
+  line-height: 1.02; letter-spacing: -.055em; text-wrap: initial; color: #0a293e;
 }
-[data-account-review] .organization-setup__title span { display: block; white-space: nowrap; }
-[data-account-review] .organization-setup__intro { margin: clamp(24px,5.6vh,60px) 0 0; font-size: clamp(16px,1.28vw,25px); }
-.account-handoff { display: flex; align-items: center; gap: clamp(14px,1.6vw,30px); margin: clamp(40px,10.8vh,126px) 0 clamp(26px,6.7vh,78px); color: var(--ov-text-secondary); }
-.account-handoff svg { width: clamp(34px,3.5vw,68px); flex: none; fill: none; stroke: currentColor; stroke-width: 1.2; }
-.account-handoff p { margin: 0; padding-left: clamp(15px,1.8vw,35px); border-left: 1px solid var(--ov-border-default); line-height: 1.45; font-size: clamp(14px,1.08vw,21px); }
-[data-account-review] .organization-setup__back { font-size: clamp(15px,1.16vw,22px); }
+[data-account-review] .organization-setup__title span { display: block; }
+[data-account-review] .organization-setup__intro { margin: 18px 0 0; font-size: 16px; }
+.account-handoff { display: flex; align-items: center; gap: 14px; margin: 42px 0 20px; color: var(--ov-text-secondary); }
+.account-handoff svg { width: 34px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.2; }
+.account-handoff p { margin: 0; padding-left: 14px; border-left: 1px solid var(--ov-border-default); line-height: 1.5; font-size: 14px; }
+[data-account-review] .organization-setup__back { font-size: 15px; }
 [data-account-review] .ov-workspace-folio { grid-area: 1 / 2; align-self: center; color: #102b40; }
 [data-account-review] .organization-setup__alert, [data-account-review] .organization-setup__note { grid-column: 1 / -1; margin: 10px 0; }
 [data-account-review] .ov-folio-actions .ov-button { width: 100%; height: auto; min-height: 44px; padding: 0; }
-.organization-setup .ov-folio-actions .ov-action-surface { height: auto; min-height: clamp(44px,3.2vw,66px); padding: 9px 12px; font-size: clamp(14px,1.17vw,22px); line-height: 1.2; font-weight: 600; }
+.organization-setup .ov-folio-actions .ov-action-surface { height: auto; min-height: 44px; padding: 8px 12px; font-size: 14px; line-height: 1.2; font-weight: 600; }
 [data-account-review] .ov-folio-actions .ov-button[data-variant="secondary"] .ov-action-surface { border-color: var(--ov-action-brand); background: rgb(255 255 255 / .65); }
 .ov-folio-actions .account-primary { text-align: center; }
 .ov-folio-actions .organization-setup__next { width: 100%; }
-.ov-folio-actions .account-primary small { display: block; margin-top: 3px; color: var(--ov-text-secondary); font-size: clamp(11px,.85vw,17px); }
+.ov-folio-actions .account-primary small { display: block; margin-top: 3px; color: var(--ov-text-secondary); font-size: 12px; }
 /* An explicit none also cancels in-flight transitions when the user enables reduced motion. */
 .organization-setup :is(.organization-setup__wave,.organization-setup__wave-field,.organization-setup__event-wash,.organization-setup__event-preview,.ov-workspace-folio,.ov-folio-dock,.ov-folio-actions),
 .organization-setup .organization-setup__art::before { transition-property: none; }
@@ -120,16 +120,12 @@
 @media (max-width: 720px) {
   .organization-setup[data-event-preview] .organization-setup__content { position: relative; z-index: 1; }
 }
-@media (max-width: 1000px) and (min-width: 761px) {
-  [data-account-review] .organization-setup__stack > form { margin-inline: 5% 3%; }
-}
 @media (max-width: 760px) {
-  [data-account-review] .organization-setup__stack > form { display: flex; flex-direction: column; align-items: stretch; gap: 18px; margin-inline: max(18px,4vw); }
+  [data-account-review] .organization-setup__stack > form { display: flex; flex-direction: column; align-items: stretch; gap: 18px; }
   [data-account-review] .organization-setup__content { padding-bottom: 24px; }
-  [data-account-review] .organization-setup__stack { padding-top: 28px; }
-  [data-account-review] .organization-setup__copy { padding-top: 0; }
-  [data-account-review] .organization-setup__title span { display: inline; white-space: normal; }
-  [data-account-review] .organization-setup__title { font-size: clamp(40px,8vw,58px); max-width: none; }
+  [data-account-review] .organization-setup__stack { width: min(calc(100% - 36px), 520px); padding-top: 28px; }
+  [data-account-review] .organization-setup__title span { display: inline; }
+  [data-account-review] .organization-setup__title { font-size: clamp(34px, 6vw, 42px); }
   [data-account-review] .organization-setup__intro { margin-top: 12px; }
   .account-handoff { margin: 24px 0 8px; }
   [data-account-review] > .organization-setup__art::before { width: 135%; height: 84%; left: 19%; top: 0; }

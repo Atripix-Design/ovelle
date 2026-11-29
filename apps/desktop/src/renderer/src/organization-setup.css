@@ -108,9 +108,28 @@
 .organization-setup__tide[data-plane="back"] { --tide-duration: 12s; --tide-lift: -9px; --tide-scale: 1.025; opacity: .52; }
 .organization-setup__tide[data-plane="middle"] { --tide-duration: 9s; --tide-lift: 6px; --tide-scale: .974; opacity: .78; }
 .organization-setup__tide[data-plane="front"] { --tide-duration: 10s; --tide-lift: -7px; --tide-scale: 1.022; opacity: .94; }
+/* Keep the idle motion on the ribbons while their parent handles the reversible page crossing.
+   The sway leads the lift by a quarter cycle so the mesh keeps flowing through each turnaround. */
+:is([data-event-preview], [data-account-review]) .organization-setup__tide {
+  transform-origin: center;
+  will-change: transform;
+  animation: setup-ribbon-roll var(--tide-cycle) ease-in-out var(--tide-phase) infinite alternate,
+    setup-ribbon-sway var(--tide-cycle) ease-in-out calc(var(--tide-phase) - var(--tide-cycle) / 2) infinite alternate;
+}
+.organization-setup__tide[data-plane="back"] { --tide-cycle: 4.8s; --tide-phase: -2s; }
+.organization-setup__tide[data-plane="middle"] { --tide-cycle: 4.1s; --tide-phase: -5.7s; }
+.organization-setup__tide[data-plane="front"] { --tide-cycle: 3.6s; --tide-phase: -.4s; }
+@keyframes setup-ribbon-roll {
+  from { transform: translateY(-2.8%) skewY(1.3deg); }
+  to { transform: translateY(2.8%) skewY(-1.3deg); }
+}
+@keyframes setup-ribbon-sway {
+  from { translate: -2.4% 0; }
+  to { translate: 2.4% 0; }
+}
 .organization-setup__art[data-reduce-motion] .organization-setup__tide { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) {
-  .organization-setup__tide { animation-play-state: paused; }
+  .organization-setup .organization-setup__tide { animation-play-state: paused; }
 }
 @keyframes organization-setup-tide-drift {
   to { transform: translateY(var(--tide-lift)) scaleY(var(--tide-scale)); }

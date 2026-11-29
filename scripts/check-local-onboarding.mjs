@@ -151,6 +151,31 @@ try {
   assert.equal(await ribbons.count(), 3)
   assert.equal(await art.getAttribute('aria-hidden'), 'true')
   assert.equal(await ribbons.first().evaluate(ribbon => getComputedStyle(ribbon).pointerEvents), 'none')
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await page.evaluate(() => Promise.allSettled(document.getAnimations()
+    .filter(animation => animation.effect.getTiming().iterations !== Infinity)
+    .map(animation => animation.finished)))
+  const sheet = await page.locator('.ov-workspace-folio').boundingBox()
+  const titleSize = await page.locator('.organization-setup__title').evaluate(el => parseFloat(getComputedStyle(el).fontSize))
+  assert.ok(sheet.width <= 600 && sheet.y + sheet.height <= 1080 && titleSize <= 48, 'Account review fits its desktop design size at 1080p')
+  // A running clock alone missed an almost motionless mesh. Sample a visible point
+  // on each ribbon after the panel lands, at two positions on the idle timeline.
+  async function idleCrests(time) {
+    return ribbons.evaluateAll((layers, time) => layers.map(layer => {
+      for (const animation of layer.getAnimations()) {
+        animation.pause()
+        animation.currentTime = time
+      }
+      const path = layer.querySelector('g path')
+      const point = path.getPointAtLength(path.getTotalLength() * .32).matrixTransform(path.getScreenCTM())
+      return [point.x, point.y]
+    }), time)
+  }
+  const startCrests = await idleCrests(0)
+  const endCrests = await idleCrests(1500)
+  assert.ok(endCrests.every(([x, y], i) => Math.hypot(x - startCrests[i][0], y - startCrests[i][1]) > 18),
+    'Each account ribbon visibly travels while the panel is stationary')
+  await ribbons.evaluateAll(layers => layers.forEach(layer => layer.getAnimations().forEach(animation => animation.play())))
   const firstTransform = await ribbons.first().evaluate(ribbon => getComputedStyle(ribbon).transform)
   await page.waitForFunction(previous => getComputedStyle(document.querySelector('.organization-setup__tide')).transform !== previous, firstTransform)
   await page.emulateMedia({ reducedMotion: 'reduce' })

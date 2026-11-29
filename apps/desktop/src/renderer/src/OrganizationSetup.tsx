@@ -159,7 +159,11 @@ export default function OrganizationSetup(props: Props) {
     })
     return () => { active = false }
   }, [destination])
-  useLayoutEffect(() => { heading.current?.focus() }, [step])
+  useLayoutEffect(() => {
+    heading.current?.focus({ preventScroll: step === 2 })
+    // The event actions can be far down a narrow window. Open review at its phase indicator.
+    if (step === 2) window.scrollTo({ top: 0, behavior: 'instant' })
+  }, [step])
   useEffect(() => { if (failed) alert.current?.focus() }, [failed])
 
   async function create(guest = false) {
