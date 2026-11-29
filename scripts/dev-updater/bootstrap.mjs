@@ -18,7 +18,7 @@ async function putOnce(path, content) {
   catch (error) { const existing = error.code === 'EEXIST' ? await lstat(path) : null; if (!existing?.isFile() || existing.isSymbolicLink() || !(await readFile(path)).equals(Buffer.from(content))) throw error }
 }
 export function launchAgentPlist(node, launcher, directory) {
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>Label</key><string>com.ovelle.development-updater</string><key>ProgramArguments</key><array><string>${xml(node)}</string><string>${xml(launcher)}</string></array><key>RunAtLoad</key><true/><key>StartInterval</key><integer>900</integer><key>StandardOutPath</key><string>${xml(join(directory, 'updater.log'))}</string><key>StandardErrorPath</key><string>${xml(join(directory, 'updater-error.log'))}</string></dict></plist>\n`
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>Label</key><string>com.ovelle.development-updater</string><key>ProgramArguments</key><array><string>${xml(node)}</string><string>${xml(launcher)}</string></array><key>RunAtLoad</key><true/><key>StartInterval</key><integer>60</integer><key>StandardOutPath</key><string>${xml(join(directory, 'updater.log'))}</string><key>StandardErrorPath</key><string>${xml(join(directory, 'updater-error.log'))}</string></dict></plist>\n`
 }
 async function install() {
   if (process.platform !== 'darwin' || process.arch !== 'arm64') throw Error('Only the Apple silicon development Mac is supported')
