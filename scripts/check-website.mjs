@@ -48,6 +48,9 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Overflow at ${width}`);
     await page.locator('.home img').evaluateAll(async nodes => { await Promise.all(nodes.map(n => { n.loading = 'eager'; return n.decode(); })); });
     assert.equal(await page.locator('.home img').evaluateAll(nodes => nodes.every(n => n.complete && n.naturalWidth > 0)), true, 'Source assets loaded');
+    assert.match(await page.locator('.home-coast').getAttribute('src'), /coast-pexels/);
+    assert.match(await page.locator('.home-program-photo > img').getAttribute('src'), /cleanup-pexels/);
+    assert.match(await page.locator('.home-companion-photo > img').getAttribute('src'), /team-pexels/);
     const workflow = page.locator(width < 768 ? '.ov-mobile-workflow' : '.ov-pinned-workflow').first();
     const controls = workflow.locator('[data-workflow-controls]').first();
     await controls.getByRole('button').nth(1).click();
@@ -106,6 +109,12 @@ try {
       assert.equal(await page.getByLabel('Email address').inputValue(), 'reader@example.com');
     }
     await page.screenshot({ path: `${output}/home-${width}.png`, fullPage: true });
+    if (width === 1440 || width === 390) {
+      await page.getByRole('link', { name: 'Image credits' }).click();
+      await page.waitForURL(new URL('/image-credits', base).href);
+      await page.getByRole('heading', { name: 'Image credits' }).waitFor();
+      assert.equal(await page.locator('a[href^="https://www.pexels.com/photo/"]').count(), 3);
+    }
     assert.deepEqual(errors, [], `Runtime errors at ${width}`); await page.close();
   }
   const page = await browser.newPage({viewport:{width:1440,height:900},reducedMotion:'no-preference'});

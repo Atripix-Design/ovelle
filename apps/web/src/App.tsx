@@ -8,6 +8,7 @@ import AccountEnrollmentPage from "./AccountEnrollmentPage"
 import AccountVerifyContactPage from "./AccountVerifyContactPage"
 import AccountPasswordPage from "./AccountPasswordPage"
 import { readDesktopHandoff } from '../../shared/desktop-handoff-storage'
+import ImageCreditsPage from './ImageCreditsPage'
 import PolicyPage from './legal/PolicyPage'
 import { policyLinks } from './legal/policies'
 
@@ -30,6 +31,7 @@ export default function App() {
     if (downloadEntry) window.history.replaceState(window.history.state, '', `/${search}#download`)
   }, [downloadEntry, search])
   const policy = policyLinks.find(({ href }) => href === pathname.replace(/\/$/, ''))
+  if (pathname === '/image-credits' || pathname === '/image-credits/') return <ImageCreditsPage/>
   if (policy) return <PolicyPage href={policy.href}/>
   if (pathname === "/account/enroll") return <AccountEnrollmentPage/>;
   if (pathname === "/account/verify-contact") return <AccountVerifyContactPage/>;
