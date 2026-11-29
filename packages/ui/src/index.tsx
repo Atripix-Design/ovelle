@@ -69,3 +69,5 @@ export { SiteFooter } from './site-footer.js';
 export type { SiteFooterProps, SiteFooterLinkGroup, SiteFooterLink } from './site-footer.js';
 
 export { mountFooterTide } from './footer-tide.js';
+export { WorkspaceFolio } from './workspace-folio.js';
+export type { WorkspaceFolioProps } from './workspace-folio.js';

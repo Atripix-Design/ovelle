@@ -15,6 +15,7 @@
     "src/base.css",
     "src/controls.css",
     "src/file-upload.css",
+    "src/workspace-folio.css",
     "src/composites.css",
     "src/content.css",
     "src/github-link.css",

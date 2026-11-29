@@ -6,6 +6,7 @@
 @import "./base.css";
 @import "./controls.css";
 @import "./file-upload.css";
+@import "./workspace-folio.css";
 @import "./composites.css";
 @import "./github-link.css";
 @import "./content.css";
@@ -14,7 +15,7 @@
 
 @layer components {
   @media (prefers-reduced-transparency: reduce) {
-    .ov[data-material]:not(.ov-button,.ov-download-action,.ov-site-navigation-mobile,[data-content]) { background: rgb(var(--ov-tint)) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; box-shadow: none !important; }
+    .ov[data-material]:not(.ov-button,.ov-download-action,.ov-site-navigation-mobile,.ov-workspace-folio,[data-content]) { background: rgb(var(--ov-tint)) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; box-shadow: none !important; }
     .ov-segmented-control > label:has(> input:checked) > span { background: var(--ov-surface-default) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
   }
 }

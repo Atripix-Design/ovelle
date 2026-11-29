@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
-import { Button, Field, FileUpload, useOvelleSettings } from '@ovelle/ui'
+import { Button, Field, FileUpload, useOvelleSettings, WorkspaceFolio } from '@ovelle/ui'
 import { addressLimit, useAddressSuggestions } from './onboarding-address'
 import { tideRibbons } from './onboarding-tide'
 import './organization-setup.css'
+import './account-setup.css'
 
 type SetupAccess = { kind: 'ready' }
   | { kind: 'signed-out'; busy: boolean; error: string; continueInBrowser: () => void }
@@ -18,7 +19,7 @@ type Detail = Exclude<keyof Details, 'timeZone'>
 const steps = [
   { label: 'Organization', title: 'Create your organization', intro: 'Give your volunteer team a place to plan shifts, coordinate people, and track hours.' },
   { label: 'Event', title: 'Create an event', intro: 'Start with the basics. You can add dates and other details later.' },
-  { label: 'Account', title: 'Create your account', intro: 'Create an account to finish setting up your organization.' },
+  { label: 'Account', title: <>Make it <span>your space.</span></>, intro: 'Create your account by finishing setup...' },
 ]
 const fields = {
   name: { label: 'Organization name', example: 'e.g. Harbor Community Center…', autoComplete: 'organization', hint: '' },
@@ -216,7 +217,26 @@ export default function OrganizationSetup(props: Props) {
     !Object.values(errors).some(Boolean) && groups.flat().every(key => details[key] === '') &&
     !description && !descriptionError && !banner && !bannerName && !bannerError && !bannerLoading && !skipped &&
     access.kind !== 'unavailable' && (access.kind !== 'signed-out' || !access.error)
-  return <main className="organization-setup" data-ovelle-theme="light" data-dev-update-pristine={pristine ? 'true' : 'false'} data-event-preview={step === 1 || undefined}>
+  const reviewing = step === 2
+  const approved = props.mode === 'setup' && access.kind === 'ready'
+  const opensBrowser = props.mode === 'setup' && access.kind === 'signed-out'
+  const back = step > 0 && !pending.current && !connecting && (
+    <Button variant="quiet" className="organization-setup__back" onClick={() => { setErrors({}); setPhase({ step: step - 1, direction: 'back' }) }}>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12H3m7-7-7 7 7 7"/></svg>Back
+    </Button>
+  )
+  const submit = <Button type="submit" disabled={(step === 1 && (bannerLoading || !!bannerError)) || !!pending.current?.guest}
+    className="organization-setup__next" surfaceClassName="organization-setup__next-surface" material="solid"
+    state={busy || (reviewing && connecting) ? 'loading' : 'default'}
+    loadingLabel={busy ? 'Creating organization…' : access.kind === 'checking' ? 'Checking your workspace…' : 'Waiting for browser approval…'}>
+    {failed ? 'Retry setup' : ['Continue', 'Review details', reviewLabel][step]}
+    {(!reviewing || opensBrowser || props.mode === 'preview') && <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none">
+      <path d={reviewing ? 'M4 16 16 4M5 4h11v11' : 'M4.25 10h10.5m-4.7-4.55L14.75 10l-4.7 4.55'} stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+    </svg>}
+  </Button>
+  return <main className="organization-setup" data-ovelle-theme="light" data-account-review={reviewing || undefined}
+    data-reduce-motion={reduceMotion || undefined}
+    data-dev-update-pristine={pristine ? 'true' : 'false'} data-event-preview={step === 1 || undefined}>
     <div className="organization-setup__content">
       <div className="organization-setup__tracker">
         <div className="organization-setup__progress" aria-hidden="true">
@@ -225,10 +245,22 @@ export default function OrganizationSetup(props: Props) {
         <p className="organization-setup__step">Step {step + 1} of {steps.length} / {current.label}</p>
       </div>
       <div className="organization-setup__stack" key={step} data-direction={direction}>
-        <h1 className="organization-setup__title" tabIndex={-1} ref={heading}>{step === 2 && props.mode === 'setup' && access.kind === 'ready' ? 'Finish setting up' : current.title}</h1>
-        <p className="organization-setup__intro">{step === 2 && props.mode === 'setup' && access.kind === 'ready' ? 'Create your organization to finish setting up your workspace.' : current.intro}</p>
         <form noValidate onSubmit={advance}>
-          {step < 2 ? <div className="organization-setup__fields">
+          <div className="organization-setup__copy">
+            <h1 className="organization-setup__title" tabIndex={-1} ref={heading}>{approved && reviewing ? 'Finish setting up' : current.title}</h1>
+            <p className="organization-setup__intro">{approved && reviewing ? 'Create your organization to finish setting up your workspace.' : current.intro}</p>
+            {reviewing && <>
+              <div className="account-handoff">
+                <svg viewBox="0 0 52 40" aria-hidden="true"><rect x="1" y="1" width="50" height="38" rx="3"/><path d="M1 11h50"/><g fill="currentColor"><circle cx="7" cy="6" r="1"/><circle cx="13" cy="6" r="1"/><circle cx="19" cy="6" r="1"/></g></svg>
+                <p>{props.mode === 'preview' ? 'Preview only. No organization will be created or changed.'
+                  : approved ? 'Your account is verified. Create your workspace when you’re ready.'
+                  : opensBrowser ? <>Verify in your browser, then return here.<br/>Your setup stays in this window.</>
+                  : 'Your setup stays in this window.'}</p>
+              </div>
+              {back}
+            </>}
+          </div>
+          {!reviewing && <div className="organization-setup__fields">
             {groups[step].map(key => {
               const address = key === 'officeAddress' || key === 'eventAddress'
               const control = <Field id={`setup-${key}`} name={key}
@@ -277,7 +309,7 @@ export default function OrganizationSetup(props: Props) {
               {!banner && bannerError && <Button variant="quiet" className="organization-setup__upload-remove" onClick={() => setBannerError('')}>Clear upload error</Button>}
               {bannerLoading && <p role="status">Loading image…</p>}
             </>}
-          </div> : <p className="organization-setup__note">Your organization details will be used to set up your workspace.</p>}
+          </div>}
           {(access.kind === 'signed-out' || access.kind === 'unavailable') && access.error && (
             <p className="organization-setup__alert" role="alert">{access.error}</p>
           )}
@@ -285,46 +317,43 @@ export default function OrganizationSetup(props: Props) {
             <strong>Creation could not be confirmed.</strong>
             <p>Retry the same request to avoid creating a duplicate. If your session isn’t passkey verified, sign out and approve this device again.</p>
           </div>}
-          <div className="organization-setup__actions">
-            {step > 0 && !pending.current && !connecting && <Button variant="secondary" className="organization-setup__back" onClick={() => { setErrors({}); setPhase({ step: step - 1, direction: 'back' }) }}>Back</Button>}
-            {step === 2 && (props.mode === 'preview' || access.kind !== 'ready' || pending.current?.guest) && !connecting && <Button variant="secondary" disabled={busy || (!!pending.current && !pending.current.guest)} onClick={() => { if (props.mode === 'preview') props.onFinish(); else void create(true) }}>{pending.current?.guest ? 'Retry guest setup' : 'Continue as a guest'}</Button>}
+          {reviewing ? <WorkspaceFolio material="liquid-glass" organizationName={details.name.trim()} eventTitle={skipped ? undefined : details.firstProgram.trim()}
+            actions={<>
+              {(props.mode === 'preview' || access.kind !== 'ready' || pending.current?.guest) && !connecting &&
+                <Button variant="secondary" disabled={busy || (!!pending.current && !pending.current.guest)}
+                  onClick={() => { if (props.mode === 'preview') props.onFinish(); else void create(true) }}>
+                  {pending.current?.guest ? 'Retry guest setup' : 'Continue as a guest'}
+                </Button>}
+              <div className="account-primary">{submit}{opensBrowser && !connecting && <small>Opens in your browser</small>}</div>
+            </>} /> : <div className="organization-setup__actions">
+            {back}
             <div className="organization-setup__forward-actions">
               {step === 1 && <Button variant="quiet" material="solid" className="organization-setup__skip" onClick={() => { setSkipped(true); setErrors({}); setPhase({ step: 2, direction: 'forward' }) }}>Skip</Button>}
-              <Button type="submit" disabled={(step === 1 && (bannerLoading || !!bannerError)) || !!pending.current?.guest} className="organization-setup__next" surfaceClassName="organization-setup__next-surface"
-                material="solid" state={busy || (step === 2 && connecting) ? 'loading' : 'default'}
-                loadingLabel={busy ? 'Creating organization…' : access.kind === 'checking' ? 'Checking your workspace…' : 'Waiting for browser approval…'}>
-                {failed ? 'Retry setup' : ['Continue', 'Review details', reviewLabel][step]}
-                {step < 2 && <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none">
-                  <path d="M4.25 10h10.5m-4.7-4.55L14.75 10l-4.7 4.55" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>}
-              </Button>
+              {submit}
             </div>
-          </div>
+          </div>}
           <span className="ov-sr-only" role="status">{busy ? 'Creating organization…' : ''}</span>
-          {step === 2 && !pending.current && <p className="organization-setup__note">
-            {props.mode === 'preview' ? 'Preview only. No organization will be created or changed.'
-              : access.kind === 'signed-out' ? 'Verify your account in your browser, then return here to create your organization. Your details stay in this window.'
-              : 'Creating an organization requires a passkey-verified session.'}
-          </p>}
           {step === 2 && props.mode === 'setup' && props.guestAvailable && access.kind !== 'ready' && <p className="organization-setup__note">Continuing as a guest opens the existing guest workspace on this device. The details entered here will not be saved.</p>}
         </form>
       </div>
     </div>
     <div className="organization-setup__art" aria-hidden="true" data-reduce-motion={reduceMotion || undefined}>
-      {tideRibbons.map(({ plane, lines }) => {
-        const inkId = `${tideId}-${plane}`
-        return <svg key={plane} className="organization-setup__tide" data-plane={plane} viewBox="0 0 800 800" preserveAspectRatio="none" focusable="false">
-          <defs><linearGradient id={inkId}>
-            <stop offset="0%" stopColor="currentColor" stopOpacity="0" />
-            <stop offset="23%" stopColor="currentColor" stopOpacity=".75" />
-            <stop offset="64%" stopColor="currentColor" />
-            <stop offset="100%" stopColor="currentColor" stopOpacity=".84" />
-          </linearGradient></defs>
-          <g fill="none" stroke={`url(#${inkId})`} strokeLinecap="round">
-            {lines.map(({ path, opacity, dash, offset }) => <path key={path} d={path} opacity={opacity} strokeDasharray={dash} strokeDashoffset={offset} vectorEffect="non-scaling-stroke" />)}
-          </g>
-        </svg>
-      })}
+      <div className="organization-setup__wave">
+        {tideRibbons.map(({ plane, lines }) => {
+          const inkId = `${tideId}-${plane}`
+          return <svg key={plane} className="organization-setup__tide" data-plane={plane} viewBox="0 0 800 800" preserveAspectRatio="none" focusable="false">
+            <defs><linearGradient id={inkId}>
+              <stop offset="0%" stopColor="currentColor" stopOpacity="0" />
+              <stop offset="23%" stopColor="currentColor" stopOpacity=".75" />
+              <stop offset="64%" stopColor="currentColor" />
+              <stop offset="100%" stopColor="currentColor" stopOpacity=".84" />
+            </linearGradient></defs>
+            <g fill="none" stroke={`url(#${inkId})`} strokeLinecap="round">
+              {lines.map(({ path, opacity, dash, offset }) => <path key={path} d={path} opacity={opacity} strokeDasharray={dash} strokeDashoffset={offset} vectorEffect="non-scaling-stroke" />)}
+            </g>
+          </svg>
+        })}
+      </div>
       {step === 1 && <div className="organization-setup__event-preview" aria-hidden="true">
         <div className="organization-setup__preview-image">{banner && <img src={banner} alt="" />}</div>
         <div className="organization-setup__preview-body"><small>EVENT PREVIEW</small><h2>{details.firstProgram || 'Your event title'}</h2><p>{details.eventAddress || 'Event address'}</p><p>{description || 'Your event description will appear here.'}</p></div>

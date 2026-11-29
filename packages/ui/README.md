@@ -210,3 +210,5 @@ The component inherits theme, material, frost and reduced-transparency settings,
 accepts wrapper `className` and `style` overrides, and shows default, dragging,
 focus, disabled, selected-file and error states. It does not upload on its own;
 network progress, success and cancellation belong to the caller's workflow.
+
+`WorkspaceFolio` presents an onboarding draft in a sloped glass sheet with a separate action area. Pass `organizationName`, optional `eventTitle` (omitting it displays “Add later”), and shared buttons via `actions`. The schedule illustration is decorative. The caller owns navigation, submission, and pending states. The frame accepts `className` and the shared material, frost and transparency settings.

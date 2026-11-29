@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, EmptyState, Field, LoadingBoundary } from "@ovelle/ui";
+import { Button, EmptyState, Field, LoadingBoundary, glassVariables, useOvelleSettings } from "@ovelle/ui";
 import ScheduleEditor from "./ScheduleEditor";
 import ReadinessEvidence from "./ReadinessEvidence";
 import ReadinessIntake from "./ReadinessIntake";
@@ -129,6 +129,7 @@ const emptyWorkspaceTitle: Partial<Record<WorkspaceView, string>> = {
 /** Live data is always fetched through the fixed, main-process native bridge. */
 export default function LiveWorkspace() {
   const api = window.ovelleWorkflow;
+  const { glassFrost, reduceTransparency } = useOvelleSettings();
   const [entryDraftOpen, setEntryDraftOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const previewButton = useRef<HTMLButtonElement>(null);
@@ -552,7 +553,9 @@ export default function LiveWorkspace() {
   return (
     <div className="workflow-app" data-workspace={hasWorkspace || undefined} data-organization-setup={settingUp || previewOpen || undefined}
       data-dev-update-safe={!busy && !error && !addingShift && !addingVolunteer && !locationPending && !pendingProgram.current && ((hasWorkspace && screen === "today") || settingUp || (previewOpen && screen === "today")) ? "true" : "false"}>
-      <header className="workflow-topbar">
+      <header className="workflow-topbar" data-ovelle-theme={settingUp || previewOpen ? "light" : undefined}
+        style={settingUp || previewOpen ? glassVariables(glassFrost) : undefined}
+        data-reduce-transparency={reduceTransparency || undefined}>
         {hasWorkspace && organization
           ? <strong className="workspace-organization" title={organization.name}>{organization.name}</strong>
           : <strong className="workflow-brand">ovelle</strong>}
