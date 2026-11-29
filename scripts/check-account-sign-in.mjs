@@ -21,7 +21,7 @@ try {
     }
     if (url.pathname === '/api/v1/auth/saml/start') {
       assert.equal(request.headers()['x-csrf-token'], csrf)
-      assert.deepEqual(request.postDataJSON(), { connectionId: 'org-code', turnstileToken: 'saml-token' })
+      assert.deepEqual(request.postDataJSON(), { email: 'person@example.test', turnstileToken: 'saml-token' })
       return route.fulfill({ status: 200, json: { authorizationUrl: 'https://idp.example.test/sso?SAMLRequest=fixture' } })
     }
     return route.abort()
@@ -58,7 +58,7 @@ try {
   await sso.waitForFunction(() => window.verificationAction === 'oidc_login')
   await sso.getByRole('button', { name: 'Continue with organization SSO' }).click()
   await sso.waitForFunction(() => window.verificationAction === 'saml_login')
-  await sso.getByLabel('Organization sign-in ID').fill('org-code')
+  await sso.getByLabel('Work email').fill('person@example.test')
   await sso.evaluate(() => window.finishVerification('saml-token'))
   await sso.getByRole('button', { name: 'Continue with SSO' }).click()
   await sso.getByText('SSO fixture').waitFor()

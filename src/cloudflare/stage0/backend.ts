@@ -12,7 +12,7 @@ import { createAuthMailer } from './auth/mail'
 import { createOidcSettingsResolver } from './auth/oidc/settings'
 import { handleOidcRequest } from './auth/oidc/routes'
 import { handleSamlRequest, type SamlHttpDependencies } from './auth/saml/routes'
-import { createSamlSettingsResolver } from './auth/saml/settings'
+import { createSamlEmailResolver, createSamlSettingsResolver } from './auth/saml/settings'
 import { handlePasskeyRequest } from './auth/passkeys/routes'
 import { handleRecoveryCodeRequest, handleRecoveryRequest } from './auth/recovery-routes'
 import { handleDesktopAuthRequest } from './auth/desktop-routes'
@@ -115,6 +115,7 @@ export function createStage0Backend(bindings: Record<string, unknown>, resources
   const ids = Object.freeze({ next: resources.ids ? resources.ids.next.bind(resources.ids) : () => crypto.randomUUID() })
   const { providerFetch, turnstileFetch } = resources
   const getSamlSettings = resources.getSamlSettings ?? createSamlSettingsResolver(db, bindings)
+  const getSamlSettingsByEmail = createSamlEmailResolver(bindings, getSamlSettings)
   const turnstileSecret = bindings.TURNSTILE_SECRET_KEY as string
 
   // Presence is a runtime fail-closed guard, not a substitute for the reviewed
@@ -151,7 +152,7 @@ export function createStage0Backend(bindings: Record<string, unknown>, resources
       const admission = { budgetKey, trustedIp }
       switch (kind) {
         case 'oidc': response = await handleOidcRequest(ctx, request, { ...admission, turnstileSecret, turnstileSiteKey: typeof bindings.TURNSTILE_SITE_KEY === 'string' ? bindings.TURNSTILE_SITE_KEY : undefined, passwordEnabled: url.pathname === '/api/v1/auth/prelogin' && await passwordReady(), getSettings, providerFetch, turnstileFetch }); break
-        case 'saml': response = await handleSamlRequest(ctx, request, { ...admission, turnstileSecret, getSettings: getSamlSettings, turnstileFetch }); break
+        case 'saml': response = await handleSamlRequest(ctx, request, { ...admission, turnstileSecret, getSettings: getSamlSettings, getSettingsByEmail: getSamlSettingsByEmail, turnstileFetch }); break
         case 'passkey': response = await handlePasskeyRequest(ctx, request, { ...admission, turnstileSecret, turnstileFetch }); break
         case 'password':
           if (!password || !await passwordReady()) throw new Stage0Error('not_found')

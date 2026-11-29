@@ -1,7 +1,7 @@
 import { beforeEach, expect, it } from 'vitest'
 import { databaseFixture } from './database'
 import { persistent, publicKey, samlIssuer } from './saml-fixture'
-import { createSamlSettingsResolver } from '../../../src/cloudflare/stage0/auth/saml/settings'
+import { createSamlEmailResolver, createSamlSettingsResolver } from '../../../src/cloudflare/stage0/auth/saml/settings'
 
 let fixture: Awaited<ReturnType<typeof databaseFixture>>
 const profile = () => ({ connectionId: 'saml-a', connectionVersion: 1, organizationId: 'org-a', issuer: samlIssuer,
@@ -46,4 +46,25 @@ it('does not read or validate SAML configuration until an SSO profile is request
   await get('saml-a')
   await get('saml-a')
   expect(reads).toBe(1)
+})
+
+
+it('routes a work email only through a configured exact domain and live provider', async () => {
+  const get = createSamlSettingsResolver(fixture.db, bindings([profile()]))
+  const lookup = createSamlEmailResolver({ AUTH_SAML_EMAIL_DOMAINS: JSON.stringify([{ domain: 'example.org', connectionId: 'saml-a' }]) }, get)
+  expect((await lookup(' Person@Example.ORG ')).connectionId).toBe('saml-a')
+  for (const address of ['person@sub.example.org', 'person@example.org.evil.test', 'person@other.org'])
+    await expect(lookup(address)).rejects.toMatchObject({ code: 'configuration' })
+  await fixture.execute("UPDATE identity_connections SET enabled=0,version=2 WHERE id='saml-a'").run()
+  await expect(lookup('person@example.org')).rejects.toMatchObject({ code: 'configuration' })
+})
+
+it('fails closed on ambiguous, malformed, or request-controlled mappings', async () => {
+  const get = createSamlSettingsResolver(fixture.db, bindings([profile()]))
+  for (const entries of [
+    [{ domain: 'example.org', connectionId: 'saml-a' }, { domain: 'example.org', connectionId: 'other' }],
+    [{ domain: 'Example.org', connectionId: 'saml-a' }], [{ domain: '*.example.org', connectionId: 'saml-a' }],
+    [{ domain: 'example.org', connectionId: 'saml-a', url: 'https://evil.test' }],
+  ]) await expect(createSamlEmailResolver({ AUTH_SAML_EMAIL_DOMAINS: JSON.stringify(entries) }, get)('user@example.org')).rejects.toMatchObject({ code: 'configuration' })
+  await expect(createSamlEmailResolver({}, get)('user@example.org')).rejects.toMatchObject({ code: 'configuration' })
 })

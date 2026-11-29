@@ -28,7 +28,7 @@ async function runBrowser(engine) {
     await ui.route('https://challenges.cloudflare.com/**', route => route.fulfill({ status: 200, contentType: 'text/javascript', body: '' }))
     await ui.goto(origin + '/account/sign-in')
     await ui.getByRole('button', { name: 'Continue with organization SSO' }).click()
-    await ui.getByLabel('Organization sign-in ID').fill('saml-a')
+    await ui.getByLabel('Work email').fill('person@example.test')
     await ui.getByRole('button', { name: 'Continue with SSO', exact: true }).click()
     await ui.waitForURL(idp + '/sso**')
     await ui.click('#submit'); await ui.waitForURL(origin + '/account')

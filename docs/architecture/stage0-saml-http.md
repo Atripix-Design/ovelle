@@ -11,8 +11,23 @@ the same services. It does not establish real-provider or supported-browser acce
 
 ## Starts and explicit links
 
+The sign-in page can send `email` and `turnstileToken` to the SAML start
+endpoint. A server-owned `AUTH_SAML_EMAIL_DOMAINS` JSON array maps an exact,
+lowercase email domain to an existing connection, for example
+`[{"domain":"example.org","connectionId":"saml-example"}]`. Configure a
+mapping only after verifying domain ownership and the organization's provider;
+do not use shared consumer domains. Duplicate or malformed mappings fail closed.
+The email is used only to select a configured profile, after the durable start
+budget and Turnstile check. It is not proof of identity or organization access.
+The selected connection is still rechecked against D1 and its signed SAML
+assertion, subject binding, and membership policy remain authoritative. Unknown
+or unconfigured domains cannot start SAML. Existing explicit connection-ID
+requests remain available for compatibility and authenticated account linking.
+Google and Microsoft OIDC buttons remain separate and do not require this SAML
+mapping; domain routing does not infer an email provider from DNS or its suffix.
+
 The fixed paths `/api/v1/auth/saml/start` and `/api/v1/auth/saml/link` accept POST
-with bounded JSON containing only `connectionId` and `turnstileToken`. Query
+with bounded JSON containing `turnstileToken` and exactly one of `connectionId` or `email` (email is accepted for starts only). Query
 parameters, caller-selected URLs/keys/IPs and extra fields are rejected. The
 connection ID is a bounded public selector into an injected, controlled server
 profile lookup. The returned profile must have exactly that connection ID;

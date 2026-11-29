@@ -5,6 +5,7 @@ import type { RequestContext } from '../../contracts'
 import { Stage0Error } from '../../errors'
 import { authenticateRequest, browserSessionCookie } from '../http'
 import { verifyPrelogin } from '../prelogin'
+import { normalizedEmail } from '../contact'
 import { equalSecret, secretPattern } from '../secrets'
 import { verifyTurnstile } from '../turnstile'
 import { authResponse } from '../../http/response'
@@ -21,6 +22,7 @@ export interface SamlHttpDependencies {
   turnstileSecret: string
   /** Only registered server profiles; the selector cannot specify endpoints or keys. */
   getSettings(connectionId: string): Promise<SamlConnectionSettings>
+  getSettingsByEmail?(email: string): Promise<SamlConnectionSettings>
   turnstileFetch?: (url: string, init: RequestInit) => Promise<Response>
 }
 const connectionPattern = /^[A-Za-z0-9_-]{1,128}$/
@@ -97,13 +99,23 @@ export async function handleSamlRequest(ctx: RequestContext, request: Request, d
     requireBrowserOrigin(ctx, request, true)
     const principal = match![1] === 'link' ? await authenticateRequest(ctx, request, 'browser') : undefined
     if (!principal) await verifyPrelogin(ctx, request, deps.budgetKey)
-    const data = exactObject(await boundedJsonBody(request, 4096), ['connectionId', 'turnstileToken'])
-    if (typeof data.connectionId !== 'string' || !connectionPattern.test(data.connectionId)
-      || typeof data.turnstileToken !== 'string' || !data.turnstileToken || data.turnstileToken.length > 2048) throw new Stage0Error('invalid_input')
-    const settings = await profile(deps, data.connectionId)
-    const started = await startSamlTransaction(ctx, settings, { purpose: principal ? 'link' : 'login', principal, ip: deps.trustedIp }, deps.budgetKey,
+    const data = exactObject(await boundedJsonBody(request, 4096), ['connectionId', 'email', 'turnstileToken'])
+    if (typeof data.turnstileToken !== 'string' || !data.turnstileToken || data.turnstileToken.length > 2048
+      || Object.hasOwn(data, 'email') === Object.hasOwn(data, 'connectionId')) throw new Stage0Error('invalid_input')
+    let resolveProfile: () => Promise<SamlConnectionSettings>
+    if (typeof data.email === 'string' && !principal && match![1] === 'start') {
+      const email = normalizedEmail(data.email)
+      resolveProfile = async () => {
+        if (!deps.getSettingsByEmail) throw new Stage0Error('configuration')
+        return deps.getSettingsByEmail(email)
+      }
+    } else if (typeof data.connectionId === 'string' && connectionPattern.test(data.connectionId)) {
+      const connectionId = data.connectionId
+      resolveProfile = () => profile(deps, connectionId)
+    } else throw new Stage0Error('invalid_input')
+    const started = await startSamlTransaction(ctx, resolveProfile, { purpose: principal ? 'link' : 'login', principal, ip: deps.trustedIp }, deps.budgetKey,
       () => verifyTurnstile(ctx, deps.turnstileSecret, data.turnstileToken as string, deps.trustedIp, principal ? 'saml_link' : 'saml_login', deps.turnstileFetch))
-    const headers = new Headers({ 'Set-Cookie': bindingCookie(ctx, `${settings.connectionId}.${started.browserBinding}`, 300) })
+    const headers = new Headers({ 'Set-Cookie': bindingCookie(ctx, `${started.connectionId}.${started.browserBinding}`, 300) })
     headers.append('Set-Cookie', strictFlowCookie(ctx.config, 'prelogin', '', 0))
     return authResponse(ctx, { authorizationUrl: started.authorizationUrl }, 200, headers)
   } catch (error) {

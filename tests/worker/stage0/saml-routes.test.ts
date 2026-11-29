@@ -199,3 +199,21 @@ it.each(['encoded-duplicate', 'invalid-utf8', 'missing-field', 'empty-response',
   expect(await f.execute('SELECT count(*) AS n FROM sessions').first('n')).toBe(0)
   expect(await f.execute('SELECT count(*) AS n FROM saml_replays').first('n')).toBe(0)
 })
+
+
+it('discovers work email only after browser admission, without accepting caller endpoints', async () => {
+  const initial = await beginPrelogin(f.ctx, new Request(origin + '/api/v1/auth/prelogin'), deps.budgetKey)
+  jar.set('ovelle_local_prelogin', initial.cookie.split(';')[0].split('=')[1])
+  let lookups = 0
+  deps.getSettingsByEmail = async email => { lookups++; expect(email).toBe('person@example.org'); return settings }
+  const send = (data: object) => handleSamlRequest(f.ctx, req('/start', JSON.stringify(data), { 'X-CSRF-Token': initial.csrfToken }), deps)
+  expect((await send({ email: 'person@example.org', turnstileToken: 'fixture-token', entryPoint: 'https://evil.test' })).status).toBe(400)
+  expect(lookups).toBe(0)
+  deps.turnstileFetch = async () => Response.json({ success: false })
+  expect((await send({ email: 'person@example.org', turnstileToken: 'fixture-token' })).status).toBe(403)
+  expect(lookups).toBe(0)
+  deps.turnstileFetch = async () => Response.json({ success: true, hostname: 'localhost', action: 'saml_login', challenge_ts: new Date(now).toISOString() })
+  const response = await send({ email: ' Person@Example.ORG ', turnstileToken: 'fixture-token' })
+  expect(response.status).toBe(200); expect(lookups).toBe(1)
+  expect(response.headers.getSetCookie().some(x => x.startsWith('ovelle_local_saml=saml-a.'))).toBe(true)
+})

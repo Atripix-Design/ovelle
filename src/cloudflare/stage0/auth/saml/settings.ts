@@ -1,6 +1,33 @@
 import type { D1Database } from '@cloudflare/workers-types'
 import { Stage0Error } from '../../errors'
 import { validateSamlConnection, type SamlConnectionSettings } from './authorization'
+import { normalizedEmail } from '../contact'
+
+/** Operator-reviewed exact domain mappings route discovery only; they never
+ * verify an address, create a membership, or replace SAML assertion checks. */
+export function createSamlEmailResolver(bindings: Record<string, unknown>, getSettings: (id: string) => Promise<SamlConnectionSettings>) {
+  return async (input: string): Promise<SamlConnectionSettings> => {
+    const email = normalizedEmail(input), domain = email.slice(email.lastIndexOf('@') + 1)
+    try {
+      const source = bindings.AUTH_SAML_EMAIL_DOMAINS
+      if (typeof source !== 'string' || source.length > 16384) throw new Error()
+      const entries: unknown = JSON.parse(source)
+      if (!Array.isArray(entries) || entries.length > 100) throw new Error()
+      const domains = new Map<string, string>()
+      for (const item of entries) {
+        if (!item || typeof item !== 'object' || Array.isArray(item) || Object.keys(item).sort().join(',') !== 'connectionId,domain') throw new Error()
+        const { domain: key, connectionId } = item as Record<string, unknown>
+        if (typeof key !== 'string' || key.length > 253 || key !== key.toLowerCase()
+          || !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(key)
+          || typeof connectionId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(connectionId) || domains.has(key)) throw new Error()
+        domains.set(key, connectionId)
+      }
+      const selected = domains.get(domain)
+      if (!selected) throw new Error()
+      return await getSettings(selected)
+    } catch { throw new Stage0Error('configuration') }
+  }
+}
 
 /** Load only operator-configured profiles on first SSO use. A browser selects an existing ID;
  * it cannot choose endpoints, issuer, keys, secret names, or an organization.
