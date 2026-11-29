@@ -41,8 +41,8 @@ function fieldError(key: Detail, raw: string) {
 /** Compose shared controls without moving the service’s passkey or write authority into the renderer. */
 export default function OrganizationSetup(props: Props) {
   const tideId = useId()
-  const wave = useRef<HTMLDivElement>(null)
-  const eventWaveBounds = useRef<DOMRect | undefined>(undefined)
+  const setup = useRef<HTMLElement>(null)
+  const [destination, setDestination] = useState<1 | 2 | null>(null)
   const { reduceMotion } = useOvelleSettings()
   const [details, setDetails] = useState<Details>(() => ({
     name: '', contactEmail: '', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', firstProgram: '', officeAddress: '', eventAddress: '',
@@ -139,27 +139,27 @@ export default function OrganizationSetup(props: Props) {
   }
 
 
-  function openAccount() {
-    eventWaveBounds.current = wave.current?.getBoundingClientRect()
-    setPhase({ step: 2, direction: 'forward' })
+  function changeStep(next: number) {
+    if (destination !== null) return
+    if (step === 1 && next === 2) setDestination(2)
+    else if (step === 2 && next === 1) setDestination(1)
+    else setPhase({ step: next, direction: next > step ? 'forward' : 'back' })
   }
   useLayoutEffect(() => {
-    heading.current?.focus()
-    const layer = wave.current
-    const from = eventWaveBounds.current
-    eventWaveBounds.current = undefined
-    if (step !== 2 || !layer || !from?.width || !from.height) return
-    // Both steps share these SVGs. Reconcile their viewport rectangles before the first account paint.
-    const to = layer.getBoundingClientRect()
-    if (!to.width || !to.height) return
-    const translate = `translate(${from.left - to.left}px, ${from.top - to.top}px)`
-    layer.style.setProperty('--event-wave-transform', `${translate} scale(${from.width / to.width}, ${from.height / to.height})`)
-    layer.dataset.crossing = ''
-    return () => {
-      delete layer.dataset.crossing
-      layer.style.removeProperty('--event-wave-transform')
-    }
-  }, [step])
+    if (destination === null) return
+    // Keep outgoing glass mounted until its fade finishes. The wave keeps travelling
+    // on its own layer across the form swap, including when Back interrupts an entrance.
+    const fades = setup.current?.getAnimations({ subtree: true }).filter(animation =>
+      animation instanceof CSSTransition && animation.transitionProperty === 'opacity') ?? []
+    let active = true
+    void Promise.allSettled(fades.map(fade => fade.finished)).then(() => {
+      if (!active) return
+      setPhase({ step: destination, direction: destination === 2 ? 'forward' : 'back' })
+      setDestination(null)
+    })
+    return () => { active = false }
+  }, [destination])
+  useLayoutEffect(() => { heading.current?.focus() }, [step])
   useEffect(() => { if (failed) alert.current?.focus() }, [failed])
 
   async function create(guest = false) {
@@ -199,6 +199,7 @@ export default function OrganizationSetup(props: Props) {
 
   function advance(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (destination !== null) return
     if (step === 2) {
       // The preview has no organization bridge or write callback.
       if (props.mode === 'preview') props.onFinish()
@@ -227,9 +228,9 @@ export default function OrganizationSetup(props: Props) {
     if (step === 1) {
       setDescriptionError('')
       setSkipped(false)
-      openAccount()
+      changeStep(2)
     } else {
-      setPhase({ step: 1, direction: 'forward' })
+      changeStep(1)
     }
   }
 
@@ -248,7 +249,7 @@ export default function OrganizationSetup(props: Props) {
   const approved = props.mode === 'setup' && access.kind === 'ready'
   const opensBrowser = props.mode === 'setup' && access.kind === 'signed-out'
   const back = step > 0 && !pending.current && !connecting && (
-    <Button variant="quiet" className="organization-setup__back" onClick={() => { setErrors({}); setPhase({ step: step - 1, direction: 'back' }) }}>
+    <Button variant="quiet" className="organization-setup__back" onClick={() => { setErrors({}); changeStep(step - 1) }}>
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12H3m7-7-7 7 7 7"/></svg>Back
     </Button>
   )
@@ -261,7 +262,10 @@ export default function OrganizationSetup(props: Props) {
       <path d={reviewing ? 'M4 16 16 4M5 4h11v11' : 'M4.25 10h10.5m-4.7-4.55L14.75 10l-4.7 4.55'} stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
     </svg>}
   </Button>
-  return <main className="organization-setup" data-ovelle-theme="light" data-account-review={reviewing || undefined}
+  return <main ref={setup} className="organization-setup" data-ovelle-theme="light" data-account-review={reviewing || undefined}
+    data-wave-expanded={(destination ?? step) === 2 || undefined}
+    data-wave-moving={reviewing || destination !== null || (step === 1 && direction === 'back') || undefined}
+    data-leaving-step={destination !== null || undefined}
     data-reduce-motion={reduceMotion || undefined}
     data-dev-update-pristine={pristine ? 'true' : 'false'} data-event-preview={step === 1 || undefined}>
     <div className="organization-setup__content">
@@ -272,7 +276,7 @@ export default function OrganizationSetup(props: Props) {
         <p className="organization-setup__step">Step {step + 1} of {steps.length} / {current.label}</p>
       </div>
       <div className="organization-setup__stack" key={step} data-direction={direction}>
-        <form noValidate onSubmit={advance}>
+        <form noValidate onSubmit={advance} inert={destination !== null}>
           <div className="organization-setup__copy">
             <h1 className="organization-setup__title" tabIndex={-1} ref={heading}>{approved && reviewing ? 'Finish setting up' : current.title}</h1>
             <p className="organization-setup__intro">{approved && reviewing ? 'Create your organization to finish setting up your workspace.' : current.intro}</p>
@@ -355,7 +359,7 @@ export default function OrganizationSetup(props: Props) {
             </>} /> : <div className="organization-setup__actions">
             {back}
             <div className="organization-setup__forward-actions">
-              {step === 1 && <Button variant="quiet" material="solid" className="organization-setup__skip" onClick={() => { setSkipped(true); setErrors({}); openAccount() }}>Skip</Button>}
+              {step === 1 && <Button variant="quiet" material="solid" className="organization-setup__skip" onClick={() => { setSkipped(true); setErrors({}); changeStep(2) }}>Skip</Button>}
               {submit}
             </div>
           </div>}
@@ -365,21 +369,24 @@ export default function OrganizationSetup(props: Props) {
       </div>
     </div>
     <div className="organization-setup__art" aria-hidden="true" data-reduce-motion={reduceMotion || undefined}>
-      <div className="organization-setup__wave" ref={wave}>
-        {tideRibbons.map(({ plane, lines }) => {
-          const inkId = `${tideId}-${plane}`
-          return <svg key={plane} className="organization-setup__tide" data-plane={plane} viewBox="0 0 800 800" preserveAspectRatio="none" focusable="false">
-            <defs><linearGradient id={inkId}>
-              <stop offset="0%" stopColor="currentColor" stopOpacity="0" />
-              <stop offset="23%" stopColor="currentColor" stopOpacity=".75" />
-              <stop offset="64%" stopColor="currentColor" />
-              <stop offset="100%" stopColor="currentColor" stopOpacity=".84" />
-            </linearGradient></defs>
-            <g fill="none" stroke={`url(#${inkId})`} strokeLinecap="round">
-              {lines.map(({ path, opacity, dash, offset }) => <path key={path} d={path} opacity={opacity} strokeDasharray={dash} strokeDashoffset={offset} vectorEffect="non-scaling-stroke" />)}
-            </g>
-          </svg>
-        })}
+      {step === 1 && <div className="organization-setup__event-wash" />}
+      <div className="organization-setup__wave">
+        <div className="organization-setup__wave-field">
+          {tideRibbons.map(({ plane, lines }) => {
+            const inkId = `${tideId}-${plane}`
+            return <svg key={plane} className="organization-setup__tide" data-plane={plane} viewBox="0 0 800 800" preserveAspectRatio="none" focusable="false">
+              <defs><linearGradient id={inkId}>
+                <stop offset="0%" stopColor="currentColor" stopOpacity="0" />
+                <stop offset="23%" stopColor="currentColor" stopOpacity=".75" />
+                <stop offset="64%" stopColor="currentColor" />
+                <stop offset="100%" stopColor="currentColor" stopOpacity=".84" />
+              </linearGradient></defs>
+              <g fill="none" stroke={`url(#${inkId})`} strokeLinecap="round">
+                {lines.map(({ path, opacity, dash, offset }) => <path key={path} d={path} opacity={opacity} strokeDasharray={dash} strokeDashoffset={offset} vectorEffect="non-scaling-stroke" />)}
+              </g>
+            </svg>
+          })}
+        </div>
       </div>
       {step === 1 && <div className="organization-setup__event-preview" aria-hidden="true">
         <div className="organization-setup__preview-image">{banner && <img src={banner} alt="" />}</div>

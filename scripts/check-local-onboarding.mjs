@@ -85,40 +85,69 @@ try {
   const ribbons = art.locator('.organization-setup__tide')
   const review = page.getByRole('button', { name: 'Review details' })
   await review.scrollIntoViewIfNeeded()
-  const eventWave = await art.locator('.organization-setup__wave').boundingBox()
+  const field = art.locator('.organization-setup__wave-field')
+  const eventWave = await field.boundingBox()
   const viewportWidth = await page.evaluate(() => document.documentElement.clientWidth)
   assert.ok(Math.abs((await art.boundingBox()).x - viewportWidth / 2) < 1, 'Event art clips at the center of the screen')
   assert.ok(eventWave.width > viewportWidth * .8, 'The right half shows a crop of the full-size wave')
   const drift = await ribbons.first().evaluateHandle(ribbon => ribbon.getAnimations()[0])
-  // Sample one shared clock, including each entrance delay, without relying on runner frame rate.
-  const pauseEntrance = await page.addStyleTag({ content:
-    '[data-account-review] :is(.organization-setup__wave, .ov-workspace-folio), [data-account-review] .organization-setup__art::before { animation-play-state: paused !important; }' })
+  // Freeze Chromium's animation clock to inspect intermediate paints and the exact frame of each form swap.
+  const clock = await page.context().newCDPSession(page)
+  await clock.send('Animation.setPlaybackRate', { playbackRate: 0 })
+  const sample = (time, finishFades = false) => page.locator('.organization-setup').evaluate((main, { time, finishFades }) => {
+    for (const effect of main.getAnimations({ subtree: true })) {
+      if (!(effect instanceof CSSTransition)) continue
+      if (finishFades && effect.transitionProperty === 'opacity') effect.finish()
+      else effect.currentTime = time
+    }
+    const wave = main.querySelector('.organization-setup__wave-field').getBoundingClientRect()
+    const sheet = main.querySelector('.ov-workspace-folio')
+    return { wave: wave.toJSON(), orb: Number(getComputedStyle(main.querySelector('.organization-setup__art'), '::before').opacity),
+      sheet: sheet && Number(getComputedStyle(sheet).opacity), sheetX: sheet?.getBoundingClientRect().left }
+  }, { time, finishFades })
   await review.click()
-  assert.equal(await page.getByText('Device time zone').count(), 0)
-  assert.ok(await ribbons.first().evaluate((ribbon, original) => ribbon.getAnimations().includes(original), drift), 'The original ribbon drift continues onto the account step')
-  await drift.dispose()
-  const [firstPose, circleLead, finalPose] = await art.evaluate(backdrop => {
-    const sheet = document.querySelector('.ov-workspace-folio')
-    const wave = backdrop.querySelector('.organization-setup__wave')
-    const entrances = [backdrop, sheet].flatMap(element => element.getAnimations({ subtree: true }))
-      .filter(animation => animation.playState === 'paused' && animation.effect.getTiming().iterations === 1)
-    return [0, 500, 2300].map(time => {
-      for (const animation of entrances) animation.currentTime = time
-      const orb = getComputedStyle(backdrop, '::before')
-      return { alpha: Number(orb.opacity), orbX: new DOMMatrix(orb.transform).m41,
-        sheetAlpha: Number(getComputedStyle(sheet).opacity), sheetX: sheet.getBoundingClientRect().left,
-        wave: wave.getBoundingClientRect().toJSON(), waveAlpha: Number(getComputedStyle(wave).opacity) }
-    })
-  })
+  const first = await sample(0)
+  assert.ok(Math.abs(first.wave.x - eventWave.x) < 1)
+  assert.ok(Math.abs((await sample(80)).wave.x - first.wave.x) < viewportWidth * .015, 'Wave eases out of the right-hand crop')
+  const crossing = await sample(250, true)
+  await page.locator('[data-account-review]').waitFor()
+  const afterSwap = await field.boundingBox()
   for (const edge of ['x', 'y', 'width', 'height']) {
-    assert.ok(Math.abs(firstPose.wave[edge] - eventWave[edge]) < 1, `Wave begins at its event-step ${edge}`)
+    assert.ok(Math.abs(afterSwap[edge] - crossing.wave[edge]) < 1, `Forward layout preserves the wave's ${edge}`)
   }
-  assert.equal(firstPose.waveAlpha, 1, 'Wave carries through at full opacity')
-  assert.ok(firstPose.wave.x > circleLead.wave.x && circleLead.wave.x > finalPose.wave.x && finalPose.wave.x <= 0, 'Wave travels continuously into the left half')
-  assert.ok(circleLead.alpha > .3 && circleLead.sheetAlpha === 0, 'Blue circle becomes visible before the glass starts to enter')
-  assert.ok(finalPose.alpha - firstPose.alpha > .8 && firstPose.orbX - finalPose.orbX > 50, 'Blue orb travels into view while gaining opacity')
-  assert.ok(firstPose.sheetX - finalPose.sheetX > 50, 'Glass panel travels into its resting place')
-  await pauseEntrance.evaluate(style => style.remove())
+  const lead = await sample(550)
+  assert.ok(lead.orb > .1 && lead.sheet === 0, 'Circle becomes visible before the glass panel')
+  const account = await sample(2500)
+  assert.ok(account.wave.x < 0 && account.orb === 1 && account.sheet === 1)
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  const turning = await sample(0)
+  assert.ok(Math.abs(turning.wave.x - account.wave.x) < 1 && turning.sheet === 1)
+  const departing = await sample(400)
+  assert.ok(departing.wave.x > account.wave.x && departing.sheetX > account.sheetX && departing.sheet < 1 && departing.orb < 1)
+  const returning = await sample(900, true)
+  await page.locator('[data-event-preview]').waitFor()
+  const eventReturn = await field.boundingBox()
+  assert.ok(Math.abs(eventReturn.x - returning.wave.x) < 1, 'Wave keeps travelling through the event form swap')
+  assert.ok(Math.abs((await sample(2500)).wave.x - eventWave.x) < 1)
+  assert.equal(await page.getByLabel('Program title').inputValue(), 'Community Pantry')
+  await review.click()
+  await sample(180, true)
+  await page.locator('[data-account-review]').waitFor()
+  const interrupted = await sample(960)
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  const reversal = await sample(0)
+  assert.ok(interrupted.sheet > 0 && interrupted.sheet < 1)
+  assert.ok(Math.abs(interrupted.wave.x - reversal.wave.x) < 1 && Math.abs(interrupted.sheetX - reversal.sheetX) < 1,
+    'Back reverses a partially visible panel and wave from their current positions')
+  assert.ok(Math.abs(interrupted.orb - reversal.orb) < .01)
+  await sample(900, true)
+  await page.locator('[data-event-preview]').waitFor()
+  await clock.send('Animation.setPlaybackRate', { playbackRate: 1 })
+  await clock.detach()
+  await review.click()
+  await page.locator('[data-account-review]').waitFor()
+  assert.ok(await ribbons.first().evaluate((ribbon, original) => ribbon.getAnimations().includes(original), drift), 'Ribbon drift survives the round trip')
+  await drift.dispose()
   assert.equal(await ribbons.count(), 3)
   assert.equal(await art.getAttribute('aria-hidden'), 'true')
   assert.equal(await ribbons.first().evaluate(ribbon => getComputedStyle(ribbon).pointerEvents), 'none')

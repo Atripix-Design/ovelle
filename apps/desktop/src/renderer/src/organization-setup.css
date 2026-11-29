@@ -89,10 +89,11 @@
   position: relative;
   overflow: hidden;
   min-width: 0;
-  background:
+  --setup-art-wash:
     radial-gradient(ellipse at 89% 47%, #c9eafa, transparent 72%),
     radial-gradient(ellipse at 72% 88%, #d7effb, transparent 65%),
     var(--ov-surface-canvas);
+  background: var(--setup-art-wash);
 }
 .organization-setup__tide {
   position: absolute;
