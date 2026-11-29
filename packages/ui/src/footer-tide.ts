@@ -7,11 +7,11 @@ const shades = [
   ['#406680', '#628da8', '#85bed9'],
 ] as const;
 
-function points(width: number, height: number, seed: number, artwork = false): Point[] {
-  const rows = artwork ? 48 : width < 640 ? 25 : 33;
+function points(width: number, height: number, seed: number): Point[] {
+  const rows = width < 640 ? 25 : 33;
   const cols = Math.min(190, Math.max(48, Math.round(width / 9)));
   const result: Point[] = [];
-  const depthHeight = height * (artwork ? .66 : width < 640 ? .31 : .44);
+  const depthHeight = height * (width < 640 ? .31 : .44);
   for (let row = 0; row < rows; row++) {
     const depth = row / (rows - 1);
     const spread = .79 + depth * .39;
@@ -19,7 +19,7 @@ function points(width: number, height: number, seed: number, artwork = false): P
       const grain = (Math.sin((col + seed) * 12.9898 + row * 78.233) * 43758.5453) % 1;
       result.push({
         x: width * (.5 + (col / cols - .5) * spread) + grain * 1.2,
-        y: height - (artwork ? height * .08 : 62) - (1 - depth ** 1.53) * depthHeight,
+        y: height - 62 - (1 - depth ** 1.53) * depthHeight,
         depth,
         phase: col / cols,
         grain: Math.abs(grain),
@@ -59,7 +59,7 @@ function glyphAtlas(dark: boolean) {
   return atlas;
 }
 
-export function mountFooterTide(canvas: HTMLCanvasElement, { motion, dark, artwork = false }: { motion: boolean; dark: boolean; artwork?: boolean }) {
+export function mountFooterTide(canvas: HTMLCanvasElement, { motion, dark }: { motion: boolean; dark: boolean }) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return { ripple() {}, setMotion() {}, dispose() {} };
   const ink = ctx;
@@ -101,7 +101,7 @@ export function mountFooterTide(canvas: HTMLCanvasElement, { motion, dark, artwo
     canvas.width = Math.round(width * density);
     canvas.height = Math.round(height * density);
     ink.setTransform(density, 0, 0, density, 0, 0);
-    surface = points(width, height, seed, artwork);
+    surface = points(width, height, seed);
     draw(clock);
   }
 

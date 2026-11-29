@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
-import { Button, Field, FileUpload, mountFooterTide, useOvelleSettings } from '@ovelle/ui'
-import tide from './onboarding-tide.svg'
+import { Button, Field, FileUpload, useOvelleSettings } from '@ovelle/ui'
 import { addressLimit, useAddressSuggestions } from './onboarding-address'
+import { tideRibbons } from './onboarding-tide'
 import './organization-setup.css'
 
 type SetupAccess = { kind: 'ready' }
@@ -39,17 +39,8 @@ function fieldError(key: Detail, raw: string) {
 
 /** Compose shared controls without moving the service’s passkey or write authority into the renderer. */
 export default function OrganizationSetup(props: Props) {
-  const tideCanvas = useRef<HTMLCanvasElement>(null)
+  const tideId = useId()
   const { reduceMotion } = useOvelleSettings()
-  useEffect(() => {
-    if (!tideCanvas.current) return
-    const preference = matchMedia('(prefers-reduced-motion: reduce)')
-    const renderer = mountFooterTide(tideCanvas.current, { motion: false, dark: false, artwork: true })
-    const updateMotion = () => renderer.setMotion(!reduceMotion && !preference.matches)
-    preference.addEventListener('change', updateMotion)
-    updateMotion()
-    return () => { preference.removeEventListener('change', updateMotion); renderer.dispose() }
-  }, [reduceMotion])
   const [details, setDetails] = useState<Details>(() => ({
     name: '', contactEmail: '', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', firstProgram: '', officeAddress: '', eventAddress: '',
   }))
@@ -319,9 +310,21 @@ export default function OrganizationSetup(props: Props) {
         </form>
       </div>
     </div>
-    <div className="organization-setup__art" aria-hidden="true">
-      <img src={tide} alt="" width="960" height="1022" />
-      <canvas ref={tideCanvas} className="organization-setup__tide" />
+    <div className="organization-setup__art" aria-hidden="true" data-reduce-motion={reduceMotion || undefined}>
+      {tideRibbons.map(({ plane, lines }) => {
+        const inkId = `${tideId}-${plane}`
+        return <svg key={plane} className="organization-setup__tide" data-plane={plane} viewBox="0 0 800 800" preserveAspectRatio="none" focusable="false">
+          <defs><linearGradient id={inkId}>
+            <stop offset="0%" stopColor="currentColor" stopOpacity="0" />
+            <stop offset="23%" stopColor="currentColor" stopOpacity=".75" />
+            <stop offset="64%" stopColor="currentColor" />
+            <stop offset="100%" stopColor="currentColor" stopOpacity=".84" />
+          </linearGradient></defs>
+          <g fill="none" stroke={`url(#${inkId})`} strokeLinecap="round">
+            {lines.map(({ path, opacity, dash, offset }) => <path key={path} d={path} opacity={opacity} strokeDasharray={dash} strokeDashoffset={offset} vectorEffect="non-scaling-stroke" />)}
+          </g>
+        </svg>
+      })}
       {step === 1 && <div className="organization-setup__event-preview" aria-hidden="true">
         <div className="organization-setup__preview-image">{banner && <img src={banner} alt="" />}</div>
         <div className="organization-setup__preview-body"><small>EVENT PREVIEW</small><h2>{details.firstProgram || 'Your event title'}</h2><p>{details.eventAddress || 'Event address'}</p><p>{description || 'Your event description will appear here.'}</p></div>

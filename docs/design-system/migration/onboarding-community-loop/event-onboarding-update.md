@@ -31,3 +31,14 @@ file picker; drag and drop is an additional interaction. The Electron fixture
 covers both drop and picker, rejected multi-file drops, local image preparation,
 separate office/event addresses, guest persistence, skip and scheduling. The
 shared component gallery covers loaded/skeleton behavior in both consumers.
+
+## Compact onboarding tide
+
+The desktop renderer uses three fine dashed ribbons that climb from the bottom
+toward the right edge over a pale blue wash. This adapts the supplied account-step
+reference's artwork, not its proposed workspace card or layout. The existing art
+slot and narrow-screen behavior are unchanged. The decorative vectors drift on
+independent transform-only loops and freeze for system or app reduced motion.
+They have no loading, material, or interaction states. The website footer keeps
+its existing interactive character tide. The Penpot account board predates this
+artwork adaptation and was not updated because no editor was connected.
