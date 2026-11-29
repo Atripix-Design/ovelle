@@ -58,7 +58,7 @@ try {
   await sso.waitForFunction(() => window.verificationAction === 'oidc_login')
   await sso.getByRole('button', { name: 'Continue with organization SSO' }).click()
   await sso.waitForFunction(() => window.verificationAction === 'saml_login')
-  await sso.getByLabel('Organization SSO code').fill('org-code')
+  await sso.getByLabel('Organization sign-in ID').fill('org-code')
   await sso.evaluate(() => window.finishVerification('saml-token'))
   await sso.getByRole('button', { name: 'Continue with SSO' }).click()
   await sso.getByText('SSO fixture').waitFor()
