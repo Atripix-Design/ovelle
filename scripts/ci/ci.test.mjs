@@ -29,9 +29,13 @@ test('packaging stays secret-free while delivery and cleanup require a separate 
   const { load } = await import('js-yaml')
   const { jobs } = load(readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8'))
   assert.equal(jobs.build['runs-on'].group, 'atripix-private-builders')
+  const prepare = jobs.build.steps.find(step => step.id === 'prepare_desktop_packaging')
+  assert.equal(prepare.if, "github.event_name == 'push' && (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/main')")
+  for (const name of ['Package desktop applications', 'Verify local packages', 'Transfer packages to isolated delivery']) {
+    assert.equal(jobs.build.steps.find(step => step.name === name).if, "steps.prepare_desktop_packaging.outcome == 'success'")
+  }
   const packaging = jobs.build.steps.find(step => step.name === 'Package desktop applications')
   assert.equal(packaging.run, 'npm run package:all -w @ovelle/desktop')
-  assert.equal(packaging.if, "github.event_name == 'push'")
   assert.equal(packaging.env.ELECTRON_BUILDER_COMPRESSION_LEVEL, '1')
   assert.equal(packaging.env.OVELLE_STAGE0_ORIGIN, "${{ github.ref == 'refs/heads/development' && 'https://dev.ovelle.org' || '' }}")
   assert.ok(!JSON.stringify(jobs.build).includes('secrets.'))
@@ -65,7 +69,7 @@ test('production promotions retain real exact-SHA checks from trusted branch pus
   const { load } = await import('js-yaml')
   const workflow = load(readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8'))
   assert.deepEqual(workflow.on.pull_request.branches, ['development'])
-  assert.deepEqual(workflow.on.push.branches, ['development', 'main'])
+  assert.deepEqual(workflow.on.push.branches, ['development', 'main', 'codex/*-production'])
   const predecessors = { lint: undefined, typecheck: 'lint', build: 'typecheck', 'saml-browser': 'build' }
   for (const [name, predecessor] of Object.entries(predecessors)) {
     const job = workflow.jobs[name]
@@ -76,6 +80,7 @@ test('production promotions retain real exact-SHA checks from trusted branch pus
     assert.match(job.steps.find(step => step.uses?.startsWith('actions/checkout@')).with.ref, /github\.sha/)
   }
   assert.deepEqual(new Set(workflow.jobs.deploy.needs), new Set(Object.keys(predecessors)))
+  assert.equal(workflow.jobs.deploy.if.replace(/\s+/g, ' '), "${{ github.actor != 'dependabot[bot]' && github.event_name == 'push' && (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/main') }}")
 })
 
 test('identity deployment gate requires protocol matrices and the existing passkey ceremony', async () => {

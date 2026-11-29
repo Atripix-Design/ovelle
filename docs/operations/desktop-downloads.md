@@ -33,6 +33,14 @@ pass the required build, typecheck, and lint checks plus browser acceptance.
 Main branch protection is unchanged. A push to main after the protected merge
 builds and publishes its separate stable release.
 
+For a scoped promotion that excludes unrelated development changes, base a
+`codex/*-production` branch on current main. The branch's unchanged or reviewed
+CI workflow may be individually admitted to the non-secret builder group for
+validation. An actual push on that ref submits the required checks for the PR's
+head SHA. Those jobs neither package desktop releases nor deploy. Remove the
+temporary builder admission after validation. Only the protected merge to main
+can trigger production delivery.
+
 ## Database changes
 
 Desktop release and website deployment do not write database schemas. If a new
