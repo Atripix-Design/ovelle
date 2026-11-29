@@ -48,9 +48,9 @@ export function createSamlSettingsResolver(db: D1Database, bindings: Record<stri
         if (!Array.isArray(parsed) || parsed.length > 16) throw new Error()
         for (const value of parsed) {
           if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error()
-          const keys = Object.keys(value).sort().join(',')
-          if (keys !== 'audience,connectionId,connectionVersion,entryPoint,issuer,nameIdFormat,organizationId,signingKeys'
-            && keys !== 'audience,connectionId,connectionVersion,entryPoint,issuer,nameIdFormat,organizationId,signingKeys,spSigningKey') throw new Error()
+          const required = ['audience', 'connectionId', 'connectionVersion', 'entryPoint', 'issuer', 'nameIdFormat', 'organizationId', 'signingKeys']
+          const allowed = new Set([...required, 'spSigningKey', 'signatureRequirement'])
+          if (required.some(key => !Object.hasOwn(value, key)) || Object.keys(value).some(key => !allowed.has(key))) throw new Error()
           const profile = validateSamlConnection(value as SamlConnectionSettings)
           if (!/^[A-Za-z0-9_-]{1,128}$/.test(profile.connectionId) || profiles.has(profile.connectionId)) throw new Error()
           profiles.set(profile.connectionId, profile)

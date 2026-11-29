@@ -25,6 +25,10 @@ or unconfigured domains cannot start SAML. Existing explicit connection-ID
 requests remain available for compatibility and authenticated account linking.
 Google and Microsoft OIDC buttons remain separate and do not require this SAML
 mapping; domain routing does not infer an email provider from DNS or its suffix.
+An Entra SAML profile that signs the assertion but not the response must also
+set `signatureRequirement` to `assertion` in its trusted `AUTH_SAML_PROFILES`
+entry. The default remains both signatures. Configure a persistent NameID; a
+transient NameID cannot safely identify a returning user.
 
 The fixed paths `/api/v1/auth/saml/start` and `/api/v1/auth/saml/link` accept POST
 with bounded JSON containing `turnstileToken` and exactly one of `connectionId` or `email` (email is accepted for starts only). Query

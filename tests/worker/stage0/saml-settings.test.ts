@@ -39,6 +39,12 @@ it('refuses a changed issuer, organization or connection version', async () => {
   }
 })
 
+it('allows assertion-only signing only through an explicit valid provider profile', async () => {
+  const get = createSamlSettingsResolver(fixture.db, bindings([{ ...profile(), signatureRequirement: 'assertion' }]))
+  expect((await get('saml-a')).signatureRequirement).toBe('assertion')
+  await expect(createSamlSettingsResolver(fixture.db, bindings([{ ...profile(), signatureRequirement: 'none' }]))('saml-a')).rejects.toMatchObject({ code: 'configuration' })
+})
+
 it('does not read or validate SAML configuration until an SSO profile is requested', async () => {
   let reads = 0
   const get = createSamlSettingsResolver(fixture.db, { get AUTH_SAML_PROFILES() { reads++; return JSON.stringify([profile()]) } })

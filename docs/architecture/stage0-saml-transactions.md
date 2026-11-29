@@ -38,7 +38,9 @@ object from trusted composition. It reserves the existing durable authentication
 budget before parsing/verifying a response. Wrong or expired browser state cannot
 select a transaction. The selected row supplies the request ID, creation time,
 purpose and initiating account/session; callback attributes cannot choose them.
-The maintained verifier validates both signatures and all configured claims.
+The maintained verifier always validates the assertion signature and all
+configured claims. It also validates the response signature by default, or
+whenever one is supplied in the explicitly configured assertion-only mode.
 
 A final guarded D1 batch rechecks the unconsumed request, its selected configuration,
 current connection, current account/identity or initiating session, exclusive

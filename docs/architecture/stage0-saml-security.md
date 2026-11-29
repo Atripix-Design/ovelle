@@ -44,7 +44,15 @@ fetched, and no incoming KeyInfo selects trust. Reviewed certificate rotation ma
 supply more than one key. Connection and request inputs are copied before awaiting
 verification so concurrent configuration changes cannot relabel accepted evidence.
 
-The initial profile requires both response and assertion signatures, RSA-SHA256,
+By default the profile requires both response and assertion signatures. A reviewed
+provider can explicitly set `signatureRequirement` to `assertion` to accept a
+signed assertion without a signed response, as used by some Entra configurations.
+The assertion is always signed; if a response signature is present, it must also
+verify. The signed assertion must independently carry the exact issuer, recipient,
+request ID, audience, subject and time bounds. The unsigned response ID is not
+identity authority: the signed assertion ID and the transaction are independently
+consumed as replay guards. The signature policy is bound to the transaction digest.
+Both modes require RSA-SHA256,
 SHA-256 digests, exclusive canonicalization and the enveloped/exclusive transform
 pair. Each signature must reference its exact parent ID. Require one Response,
 one direct Assertion, unique XML IDs, the correct namespaces, version 2.0 and a

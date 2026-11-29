@@ -70,6 +70,15 @@ it('completes a real signed cross-site POST with a separate secure binding and c
   expect(response.headers.get('Cache-Control')).toBe('no-store')
   expect(response.headers.get('Access-Control-Allow-Origin')).toBeNull()
 })
+it('completes an explicitly configured assertion-signed provider callback', async () => {
+  deps.getSettings = async () => ({ ...settings, signatureRequirement: 'assertion' })
+  const flow = await start()
+  const response = await handleSamlRequest(f.ctx, req('/callback', flow.form({ responseSigned: false }), { 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' }), deps)
+  expect(response.status).toBe(303)
+  expect(response.headers.get('Location')).toBe('/account')
+  remember(response)
+  expect((await resolveSession(f.ctx, jar.get('ovelle_local_session')!, 'browser')).accountId).toBe('d')
+})
 it('links only the durable initiating account without requiring its Strict session on the cross-site POST', async () => {
   const flow = await start(true); jar.delete('ovelle_local_session')
   const response = await handleSamlRequest(f.ctx, req('/callback', flow.form({ subject: 'new-linked-person' })), deps)

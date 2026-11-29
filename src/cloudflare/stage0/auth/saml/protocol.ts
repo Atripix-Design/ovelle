@@ -8,6 +8,8 @@ type Context = Pick<RequestContext, 'config' | 'clock'>
 export interface SamlSettings {
   connectionId: string; connectionVersion: number; organizationId: string
   issuer: string; audience: string; signingKeys: readonly string[]; nameIdFormat: string
+  /** Both signatures by default; assertion-only must be explicitly reviewed per provider. */
+  signatureRequirement?: 'both' | 'assertion'
 }
 export interface SamlRequestEvidence { requestId: string; createdAt: number }
 declare const proofBrand: unique symbol
@@ -35,7 +37,8 @@ export function validateSamlSettings(settings: SamlSettings): Readonly<SamlSetti
   try {
     if (![settings.connectionId, settings.organizationId].every(value => validText(value, 256)) || !validText(settings.issuer) || !validText(settings.audience)
       || !Number.isSafeInteger(settings.connectionVersion) || settings.connectionVersion < 1 || !formats.includes(settings.nameIdFormat)
-      || !Array.isArray(settings.signingKeys) || settings.signingKeys.length < 1 || settings.signingKeys.length > 3) throw new Error()
+      || !Array.isArray(settings.signingKeys) || settings.signingKeys.length < 1 || settings.signingKeys.length > 3
+      || (settings.signatureRequirement !== undefined && !['both', 'assertion'].includes(settings.signatureRequirement))) throw new Error()
     for (const pem of settings.signingKeys) {
       if (typeof pem !== 'string' || pem.length > 16_384) throw new Error()
       const key = createPublicKey(pem)
@@ -104,7 +107,7 @@ function parse(encoded: string): { xml: string; root: Element } {
     }
     for (const child of Array.from(node.childNodes ?? [])) queue.push([child, depth + 1])
   }
-  if (assertions !== 1 || signatures !== 2) fail()
+  if (assertions !== 1 || signatures < 1 || signatures > 2) fail()
   return { xml, root }
 }
 
@@ -126,7 +129,10 @@ export async function verifySamlResponse(ctx: Context, inputSettings: SamlSettin
       || text(one(root, assertionNs, 'Issuer')) !== settings.issuer || text(one(assertion, assertionNs, 'Issuer')) !== settings.issuer) fail()
     const status = one(one(root, protocolNs, 'Status'), protocolNs, 'StatusCode')
     if (status.getAttribute('Value') !== 'urn:oasis:names:tc:SAML:2.0:status:Success') fail()
-    signaturePolicy(root); signaturePolicy(assertion)
+    const responseSignatures = children(root).filter(item => item.namespaceURI === signatureNs && item.localName === 'Signature')
+    if (responseSignatures.length > 1 || (settings.signatureRequirement !== 'assertion' && responseSignatures.length !== 1)) fail()
+    if (responseSignatures.length) signaturePolicy(root)
+    signaturePolicy(assertion)
     const subject = one(assertion, assertionNs, 'Subject'), name = one(subject, assertionNs, 'NameID')
     if (name.getAttribute('Format') !== settings.nameIdFormat || (name.hasAttribute('NameQualifier') && name.getAttribute('NameQualifier') !== settings.issuer)
       || (name.hasAttribute('SPNameQualifier') && name.getAttribute('SPNameQualifier') !== settings.audience)) fail()
@@ -153,7 +159,8 @@ export async function verifySamlResponse(ctx: Context, inputSettings: SamlSettin
       || (data.hasAttribute('NotBefore') && timestamp(data.getAttribute('NotBefore')) > now)
       || expiresAt <= now || assertionExpiresAt > Math.min(...issueTimes) + 300_000 || authenticatedAt > now || authenticatedAt < now - maximumAuthenticationAgeMs) fail()
     const saml = new SAML({ issuer: settings.audience, audience: settings.audience, callbackUrl: callback, idpCert: [...settings.signingKeys],
-      wantAssertionsSigned: true, wantAuthnResponseSigned: true, acceptedClockSkewMs: 0, maxAssertionAgeMs: 300_000,
+      // An optional response signature is still mandatory to verify when present.
+      wantAssertionsSigned: true, wantAuthnResponseSigned: responseSignatures.length === 1, acceptedClockSkewMs: 0, maxAssertionAgeMs: 300_000,
       validateInResponseTo: ValidateInResponseTo.always, requestIdExpirationPeriodMs: 300_000,
       // This is a read-only view of already selected request evidence, not a
       // replay cache. Persistent one-use consumption belongs in the D1 command.
