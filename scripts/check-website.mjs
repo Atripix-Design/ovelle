@@ -6,11 +6,45 @@ const output = process.env.OVELLE_WEBSITE_OUTPUT || '/tmp/ovelle-website';
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch();
 try {
+  for (const [width, reducedMotion, entry, destination] of [
+    [1440, 'no-preference', '/download?source=website', '/?source=website#download'],
+    [390, 'no-preference', '/download', '/#download'],
+    [390, 'reduce', '/download/', '/#download'],
+    [1440, 'reduce', '/#download', '/#download'],
+  ]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion });
+    await page.addInitScript(() => {
+      window.scrollPositions = [];
+      window.addEventListener('scroll', () => window.scrollPositions.push(window.scrollY));
+    });
+    await page.route('**/api/releases', route => route.fulfill({ json: { releases: [
+      { platform: 'macOS', title: 'Mac', label: 'Download for Mac', href: 'https://example.com/ovelle.dmg', available: true },
+      { platform: 'Windows', title: 'Windows', label: 'Download for Windows', href: 'https://example.com/ovelle.exe', available: true },
+    ] } }));
+    await page.goto(new URL(entry, base).href);
+    await page.waitForURL(new URL(destination, base).href, { timeout: 5000 });
+    await page.waitForFunction(() => document.activeElement?.id === 'download');
+    const options = page.getByRole('group', { name: 'Download platform' });
+    await page.getByRole('link', { name: 'Download for Mac' }).waitFor();
+    assert.ok(await options.evaluate(node => {
+      const { top, bottom } = node.getBoundingClientRect();
+      return top >= 0 && bottom <= innerHeight;
+    }), `Download options are in view at ${width}px from ${entry}`);
+    if (width < 768) assert.ok(await page.getByRole('button', { name: 'Email me the link' }).isVisible());
+    const intermediatePositions = await page.evaluate(() => new Set(
+      window.scrollPositions.filter(y => y > scrollY * .05 && y < scrollY * .95)
+    ).size);
+    if (reducedMotion === 'reduce') assert.equal(intermediatePositions, 0, 'Reduced motion skips the scroll animation');
+    else assert.ok(intermediatePositions > 1, 'Normal motion scrolls through intermediate positions');
+    await page.close();
+  }
+  console.log('Download aliases land at the homepage options with focus and the requested motion');
   for (const width of [1440, 1024, 768, 390, 320]) {
     const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });
     const errors = []; page.on('pageerror', e => errors.push(e.message));
     await page.goto(base); await page.evaluate(() => document.fonts.ready);
     await page.getByRole('heading', { name: 'Better relationships. Less busywork.' }).waitFor();
+    assert.equal(await page.evaluate(() => scrollY), 0, 'An ordinary homepage visit starts at the top');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Overflow at ${width}`);
     await page.locator('.home img').evaluateAll(async nodes => { await Promise.all(nodes.map(n => { n.loading = 'eager'; return n.decode(); })); });
     assert.equal(await page.locator('.home img').evaluateAll(nodes => nodes.every(n => n.complete && n.naturalWidth > 0)), true, 'Source assets loaded');
