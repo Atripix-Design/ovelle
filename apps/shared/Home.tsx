@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, DeviceAwareDownloadCTA, EmailDownloadLink, FAQRow, FeatureCard, HeroWorkflowScene, IconAction, LoadingBoundary, MobileWorkflow, OvelleProvider, PinnedWorkflow, SectionLabel, SiteFooter, SiteNavigationDesktop, SiteNavigationMobile, WorkflowPreview, ovelleRepositoryUrl, programFeatures, websiteImages } from '@ovelle/ui';
+import { Button, DeviceAwareDownloadCTA, EmailDownloadLink, FAQRow, FeatureCard, IconAction, LoadingBoundary, MobileWorkflow, OvelleProvider, PinnedWorkflow, SectionLabel, SiteFooter, SiteNavigationDesktop, SiteNavigationMobile, ovelleRepositoryUrl, programFeatures, websiteImages } from '@ovelle/ui';
 import type { DesktopRelease, WorkflowStage, SiteFooterLink, SiteFooterLinkGroup } from '@ovelle/ui';
 import './home.css';
 import { useGitHubStars } from './useGitHubStars';
@@ -41,17 +41,26 @@ const footerResources = (desktop: boolean, additionalLinks: readonly SiteFooterL
   ...additionalLinks,
 ] });
 
+type Attendance = 'expected' | 'on site' | 'departed';
+const shiftVolunteers = [
+  { name: 'Avery Chen', role: 'Trail lead', presence: 'on site' },
+  { name: 'Jordan Lee', role: 'Cleanup crew', presence: 'expected' },
+  { name: 'Morgan Reed', role: 'Supplies', presence: 'expected' },
+] as const satisfies readonly { name: string; role: string; presence: Attendance }[];
+const initialAttendance = shiftVolunteers.map(volunteer => volunteer.presence);
+const attendanceLabel: Record<Attendance, string> = { expected: 'Expected', 'on site': 'On site', departed: 'Departed' };
+
 export default function Home({ desktop = false, emailSender, loadReleases, additionalFooterLinks = [], initialSection }: { desktop?: boolean; emailSender?: (email: string) => Promise<void>; loadReleases?: () => Promise<DesktopRelease[]>; additionalFooterLinks?: readonly SiteFooterLink[]; initialSection?: string }) {
   useEffect(() => {
     if (initialSection) return scrollToSection(initialSection);
   }, [initialSection]);
   const stars = useGitHubStars();
-  const [compact, setCompact] = useState(() => matchMedia("(max-width:350px)").matches);
-  useEffect(() => { const q=matchMedia("(max-width:350px)"); const change=()=>setCompact(q.matches); q.addEventListener("change",change); return ()=>q.removeEventListener("change",change); }, []);
-  const [heroStage, setHeroStage] = useState<WorkflowStage>('find'), [workflowStage, setWorkflowStage] = useState<WorkflowStage>('find');
+  const [attendance, setAttendance] = useState<readonly Attendance[]>(initialAttendance);
+  const onSite = attendance.filter(status => status === 'on site').length;
+  const nextArrival = attendance.indexOf('expected');
+  const [workflowStage, setWorkflowStage] = useState<WorkflowStage>('find');
   const [releases, setReleases] = useState<DesktopRelease[]>([]), [loading, setLoading] = useState(!desktop || !!loadReleases), [releaseError, setReleaseError] = useState(false);
   useEffect(() => { if (desktop && !loadReleases) return; const controller = new AbortController(); const catalog = loadReleases ? loadReleases() : fetch('/api/releases', { signal: controller.signal }).then(async response => { if (!response.ok) throw new Error('catalog'); const result = await response.json(); if (!Array.isArray(result.releases)) throw new Error('catalog'); return result.releases as DesktopRelease[]; }); catalog.then(result => { if (!controller.signal.aborted) setReleases(result); }).catch(error => { if (error.name !== 'AbortError' && !controller.signal.aborted) setReleaseError(true); }).finally(() => { if (!controller.signal.aborted) setLoading(false); }); return () => controller.abort(); }, [desktop, loadReleases]);
-  const explore = (stage: WorkflowStage) => { setWorkflowStage(stage); scrollToSection('workflow'); };
   const links = [{ label: 'Home', href: '#home', current: true }, { label: 'Features', href: '#connected' }, { label: 'Download', href: '#download' }];
   return <OvelleProvider theme="light" glassFrost={35}><div className="home" data-environment={environment} onClick={event => { const anchor = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[href^="#"]'); if (anchor?.hash && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); scrollToSection(anchor.hash.slice(1)); } }}>
     <main id="home" tabIndex={-1}>
@@ -60,8 +69,43 @@ export default function Home({ desktop = false, emailSender, loadReleases, addit
       <SiteNavigationDesktop className="home-desktop-navigation" material="liquid-glass" brand="ovelle" links={links} githubStarCount={stars.count} githubStarsLoading={stars.loading} action={<Button material="liquid-glass" onClick={() => scrollToSection("download")}>Get Ovelle</Button>}/>
       <SiteNavigationMobile className="home-mobile-navigation" material="liquid-glass" brand="ovelle" links={links} githubStarCount={stars.count} githubStarsLoading={stars.loading}/>
       <div className="home-hero-copy"><h1>Better relationships.<br/>Less busywork.</h1><p>Bring your contacts, conversations, and next steps together with Ovelle.</p><div className="home-hero-actions"><Button onClick={() => scrollToSection("download")}>Get Ovelle</Button><Button material="liquid-glass" variant="secondary" onClick={() => scrollToSection("workflow")}>Learn more</Button></div></div>
-      <div className="home-hero-desktop-scene"><WorkflowPreview material="liquid-glass" stage={heroStage} onStageChange={setHeroStage}/><small>Hover to reveal volunteer partner context</small></div>
-      <HeroWorkflowScene size={compact ? "compact" : "regular"} className="home-hero-mobile-scene" stage={heroStage} onStageChange={setHeroStage} onExplore={explore}/>
+      <section className="home-event-preview" aria-labelledby="home-example-event" aria-describedby="home-example-purpose">
+        <p id="home-example-purpose" className="home-event-sr">An interactive example. Changes only affect this preview.</p>
+        <header className="home-event-header">
+          <time className="home-event-date" dateTime="2026-12-05" aria-label="December 5"><span>Dec</span><strong>5</strong></time>
+          <div className="home-event-heading"><h2 id="home-example-event">Riverside cleanup</h2><p>9–11 AM · Riverside Park</p></div>
+          <div className="home-event-attendance" role="status" aria-live="polite" aria-atomic="true">
+            <svg viewBox="0 0 64 64" aria-hidden="true">
+              <circle cx="32" cy="32" r="28" className="home-event-ring-track"/>
+              <circle cx="32" cy="32" r="28" pathLength="100" className="home-event-ring-fill"
+                strokeDasharray="100" strokeDashoffset={100 * (1 - onSite / shiftVolunteers.length)}/>
+            </svg>
+            <strong aria-hidden="true">{onSite}/{shiftVolunteers.length}</strong><span aria-hidden="true">on site</span>
+            <span className="home-event-sr">{onSite} of {shiftVolunteers.length} volunteers on site</span>
+          </div>
+        </header>
+        <ul className="home-event-people" aria-label="Day-of roster">
+          {shiftVolunteers.map(({ name, role }, index) => {
+            const status = attendance[index];
+            const action = status === 'on site' ? 'Check out' : 'Check in';
+            return <li key={name} className="home-event-person" data-presence={status}>
+              <div className="home-event-name"><strong>{name}</strong><span>{role}</span></div>
+              <span className="home-event-state">{attendanceLabel[status]}</span>
+              <Button className="home-event-control" material="solid" size="compact"
+                variant={index === nextArrival ? 'primary' : 'secondary'}
+                aria-label={status === 'departed' ? `${name} has checked out` : `${action} ${name}`}
+                aria-disabled={status === 'departed' || undefined}
+                onClick={() => setAttendance(current => current.map((value, person) => person !== index || value === 'departed'
+                  ? value : value === 'expected' ? 'on site' : 'departed'))}>
+                {status === 'departed' ? 'Done' : action}
+              </Button>
+            </li>;
+          })}
+        </ul>
+        <footer className="home-event-footer">
+          <Button className="home-event-reset" material="solid" size="compact" variant="quiet" onClick={() => setAttendance(initialAttendance)}>Reset preview</Button>
+        </footer>
+      </section>
       <div className="home-demo-action"><IconAction material="liquid-glass" label="See Ovelle in action" onClick={() => scrollToSection('workflow')}/><Button material="liquid-glass" variant="secondary" onClick={() => scrollToSection("workflow")}>See Ovelle in action</Button></div>
     </section>
     <div id="workflow" tabIndex={-1} className="home-workflow-anchor"><PinnedWorkflow className="home-desktop-workflow" onExplore={() => scrollToSection('connected')} stage={workflowStage} onStageChange={setWorkflowStage} material="liquid-glass"/><MobileWorkflow className="home-mobile-workflow" stage={workflowStage} onStageChange={setWorkflowStage} onExplore={() => scrollToSection('connected')}/></div>

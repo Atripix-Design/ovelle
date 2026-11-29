@@ -48,7 +48,36 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Overflow at ${width}`);
     await page.locator('.home img').evaluateAll(async nodes => { await Promise.all(nodes.map(n => { n.loading = 'eager'; return n.decode(); })); });
     assert.equal(await page.locator('.home img').evaluateAll(nodes => nodes.every(n => n.complete && n.naturalWidth > 0)), true, 'Source assets loaded');
-    assert.match(await page.locator('.home-coast').getAttribute('src'), /coast-pexels/);
+    const hero = page.getByRole('region', { name: 'Meet Ovelle' });
+    const preview = hero.getByRole('region', { name: 'Riverside cleanup' });
+    assert.equal(await preview.evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(255, 255, 255)');
+    const copy = await hero.locator('.home-hero-copy').boundingBox();
+    const panel = await preview.boundingBox();
+    const heroBox = await hero.boundingBox();
+    if (width >= 768) assert.ok(panel.x >= copy.x + copy.width, 'Only the right-hand demo is replaced');
+    else {
+      assert.ok(panel.y >= copy.y + copy.height, 'Demo remains below the mobile copy');
+      assert.ok(panel.y + panel.height <= heroBox.y + heroBox.height, 'Mobile demo is fully visible');
+    }
+
+    const tally = preview.getByRole('status');
+    const ring = preview.locator('.home-event-ring-fill');
+    assert.equal(await ring.evaluate(node => getComputedStyle(node).transitionDuration), '0s', 'Reduced motion disables the ring animation');
+    await tally.getByText('1 of 3 volunteers on site', { exact: true }).waitFor({ state: 'attached' });
+    await preview.getByRole('button', { name: 'Check in Jordan Lee' }).focus();
+    await page.keyboard.press('Enter');
+    await tally.getByText('2 of 3 volunteers on site', { exact: true }).waitFor({ state: 'attached' });
+    const checkedIn = preview.getByRole('button', { name: 'Check out Jordan Lee' });
+    assert.equal(await checkedIn.evaluate(node => node === document.activeElement), true, 'Row keeps keyboard focus on check-in');
+    await page.keyboard.press('Space');
+    await tally.getByText('1 of 3 volunteers on site', { exact: true }).waitFor({ state: 'attached' });
+    await preview.getByRole('listitem').filter({ hasText: 'Jordan Lee' }).getByText('Departed').waitFor();
+    await preview.getByRole('button', { name: 'Check in Morgan Reed' }).click();
+    await tally.getByText('2 of 3 volunteers on site', { exact: true }).waitFor({ state: 'attached' });
+    await preview.getByRole('button', { name: 'Reset preview' }).click();
+    await tally.getByText('1 of 3 volunteers on site', { exact: true }).waitFor({ state: 'attached' });
+    assert.equal(await preview.getByRole('button', { name: /^Check in/ }).count(), 2);
+    assert.match(await hero.locator('.home-coast').getAttribute('src'), /coast-pexels/);
     assert.match(await page.locator('.home-program-photo > img').getAttribute('src'), /cleanup-pexels/);
     assert.match(await page.locator('.home-companion-photo > img').getAttribute('src'), /team-pexels/);
     const workflow = page.locator(width < 768 ? '.ov-mobile-workflow' : '.ov-pinned-workflow').first();
@@ -78,34 +107,6 @@ try {
       await page.getByRole('button', {name:'Try again'}).evaluate(n => { n.click(); n.click(); });
       await page.getByRole('heading', { name: 'Check your inbox.' }).waitFor();
       assert.equal(attempts, 2, 'Repeated clicks while sending must not send another message');
-      const sheetTrigger = page.locator('.ov-hero-select');
-      await sheetTrigger.click();
-      const sheet = page.getByRole('dialog');
-      await sheet.waitFor();
-      assert.equal(await sheet.evaluate(n => n.contains(document.activeElement)), true, 'Opening the sheet must move focus inside');
-      const sheetButtons = sheet.getByRole('button');
-      // Native modal traversal may visit browser chrome (document loses focus).
-      // Permit that single step, but never a focused background document control.
-      async function tabWithinSheet(key, expected) {
-        await page.keyboard.press(key);
-        if (!(await page.evaluate(() => document.hasFocus()))) await page.keyboard.press(key);
-        assert.equal(await expected.evaluate(n => n === document.activeElement), true, `${key} returns inside the native modal`);
-      }
-      await sheetButtons.last().focus();
-      await tabWithinSheet('Tab', sheetButtons.first());
-      await tabWithinSheet('Shift+Tab', sheetButtons.last());
-      await sheetTrigger.evaluate(n => n.focus());
-      assert.equal(await sheet.evaluate(n => n.contains(document.activeElement)), true, 'Background trigger cannot take focus while the modal is open');
-      const choice=sheet.getByRole('button', {name:'Relationships',exact:true});
-      await choice.click();
-      assert.equal(await page.locator('.ov-hero-workflow-scene').getAttribute('data-stage'), 'enrich');
-      assert.equal(await page.getByRole('dialog').isVisible(), false);
-      assert.equal(await sheetTrigger.evaluate(n => n === document.activeElement), true, 'Selection restores trigger focus');
-      await sheetTrigger.click();
-      await sheet.waitFor();
-      await page.keyboard.press('Escape');
-      assert.equal(await sheet.isVisible(), false);
-      assert.equal(await sheetTrigger.evaluate(n => n === document.activeElement), true, 'Escape restores trigger focus');
       assert.equal(await page.getByLabel('Email address').inputValue(), 'reader@example.com');
     }
     await page.screenshot({ path: `${output}/home-${width}.png`, fullPage: true });
@@ -119,6 +120,10 @@ try {
   }
   const page = await browser.newPage({viewport:{width:1440,height:900},reducedMotion:'no-preference'});
   await page.goto(base);
+  const ring = page.locator('.home-event-ring-fill');
+  assert.equal(await ring.evaluate(node => getComputedStyle(node).transitionProperty.includes('stroke-dashoffset')), true);
+  await page.getByRole('button', { name: 'Check in Jordan Lee' }).click();
+  await page.waitForFunction(() => parseFloat(getComputedStyle(document.querySelector('.home-event-ring-fill')).strokeDashoffset) < 34);
   const pinned=page.locator('.ov-pinned-workflow[data-pinned]'); await pinned.waitFor();
   const top=(await pinned.boundingBox()).y;
   for(const [progress,stage] of [[.1,'find'],[.5,'enrich'],[.9,'follow-up'],[.1,'find']]) {
@@ -131,5 +136,5 @@ try {
   await page.emulateMedia({reducedMotion:'reduce'}); await page.waitForTimeout(80);
   assert.equal(await page.locator('.ov-pinned-workflow .ov-workflow-section').count(),3);
   await page.close();
-  console.log('ovelle website responsive layout, retry/validation/duplicate-send states, sheet focus and reversible natural scroll verified');
+  console.log('ovelle website responsive layout, event check-in/out, photo credits, retry/validation/duplicate-send states and reversible natural scroll verified');
 } finally { await browser.close(); }
