@@ -36,6 +36,12 @@ export default function DesktopApprovalPage() {
     setBusy(true)
     try { setView(await controller.load()) } catch { setView({ kind: 'error' }) } finally { setBusy(false) }
   }
+  useEffect(() => {
+    if (view.kind !== 'signInRequired' || typeof BroadcastChannel === 'undefined') return
+    const channel = new BroadcastChannel('ovelle-password-complete')
+    channel.onmessage = () => { void retrySession() }
+    return () => channel.close()
+  }, [view.kind])
   const approve = async () => {
     if (!controller || busy) return
     setBusy(true); setView({ kind: 'sending' })
@@ -47,7 +53,7 @@ export default function DesktopApprovalPage() {
     <section className="desktop-approval-card" aria-labelledby="approval-title">
       <h1 id="approval-title">{view.kind === 'signInRequired' ? intent === 'sign-up' ? 'Create your Ovelle account' : 'Sign in to Ovelle' : 'Connect Ovelle on this device'}</h1>
       {view.kind === 'loading' && <p role="status">Checking your account…</p>}
-      {view.kind === 'signInRequired' && <><p>{intent === 'sign-in' ? 'Sign in' : 'Create an account'} to connect to the Ovelle app on this device. You’ll review this request before connecting.</p><AccountSignInForm beforeRedirect={() => controller?.persist()} onIntentChange={setIntent}/><div className="desktop-approval-actions"><Button variant="secondary" disabled={busy} onClick={cancel}>Cancel</Button></div></>}
+      {view.kind === 'signInRequired' && <><p>{intent === 'sign-in' ? 'Sign in' : 'Create an account'} to connect to the Ovelle app on this device. You’ll review this request before connecting.</p><AccountSignInForm beforeRedirect={() => controller?.persist()} onIntentChange={setIntent} onAuthenticated={() => void retrySession()}/><div className="desktop-approval-actions"><Button variant="secondary" disabled={busy} onClick={cancel}>Cancel</Button></div></>}
       {view.kind === 'ready' && <><p>Only approve this request if you started sign-in from the Ovelle app on this device.</p><div className="desktop-approval-account"><span>Signed in as</span><strong>{view.account.displayName}</strong><span>{view.account.email}</span></div><p>The app will receive access as this account. Creating an organization requires passkey verification first. <a href="/account" target="_blank" rel="noopener noreferrer">Open account security in a new tab</a>, then check sign-in again.</p><div className="desktop-approval-actions"><Button disabled={busy} onClick={approve}>Approve device</Button><Button variant="secondary" disabled={busy} onClick={retrySession}>Check sign-in again</Button><Button variant="secondary" disabled={busy} onClick={cancel}>Cancel</Button></div></>}
       {view.kind === 'sending' && <p role="status">Connecting to the app…</p>}
       {view.kind === 'error' && <><p role="alert">This request is unavailable or could not be confirmed. Start sign-in again from the Ovelle app.</p><p>Do not approve an unexpected request.</p></>}

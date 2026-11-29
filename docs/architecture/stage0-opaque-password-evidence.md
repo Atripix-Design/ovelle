@@ -1,8 +1,8 @@
 # OPAQUE password candidate: compatibility evidence
 
 This is groundwork toward email-and-password sign-in, not an enabled login method.
-The package `@serenity-kit/opaque` is pinned to 1.1.0 as a development dependency;
-no application Worker or browser bundle imports it. Do not create live password
+The package `@serenity-kit/opaque` is pinned to 1.1.0; the web client imports it
+on demand, while no application Worker imports it. Do not create live password
 credentials, expose password routes, or infer production readiness from this test.
 
 Migrations `0020_password_credential_records.sql` and `0021_password_registration_transactions.sql`
@@ -55,6 +55,14 @@ host-only, HttpOnly, Strict cookies, and conflicts map to generic authentication
 errors. The adapter is not routed by the public Worker. Tests exercise its HTTP
 flow with synthetic OPAQUE in workerd; they do not establish real inbox delivery,
 enumeration resistance, hosted CPU headroom or key-management readiness.
+
+The web client uses the pinned OPAQUE library and the same Argon2id parameters as
+the fixture. It sends protocol messages rather than the plaintext password. The
+email/password controls appear only when trusted prelogin configuration advertises
+`passwordEnabled`; no deployed backend currently advertises that capability.
+An isolated Chromium run exercised a synthetic login and checked its request
+bodies, and the web-client test covers signup, reset and login with synthetic
+credentials. These do not establish live inbox delivery or hosted authentication.
 Ticket encryption uses a random 96-bit AES-GCM nonce and a separate 32-byte key.
 Before rollout, define key generation, protected storage, instance consistency,
 rotation, and an operation bound to keep nonce collisions acceptably unlikely;

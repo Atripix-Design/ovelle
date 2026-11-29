@@ -45,6 +45,13 @@
       "electron": false
     },
     {
+      "id": "web-tests",
+      "roots": ["apps/web/test"],
+      "allowed": ["web"],
+      "node": true,
+      "electron": false
+    },
+    {
       "id": "desktop-renderer",
       "roots": [
         "apps/desktop/src/renderer"

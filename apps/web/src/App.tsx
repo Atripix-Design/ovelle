@@ -6,6 +6,7 @@ import AccountSignInPage from "./AccountSignInPage"
 import AccountLanding from "./AccountLanding"
 import AccountEnrollmentPage from "./AccountEnrollmentPage"
 import AccountVerifyContactPage from "./AccountVerifyContactPage"
+import AccountPasswordPage from "./AccountPasswordPage"
 import { readDesktopHandoff } from '../../shared/desktop-handoff-storage'
 
 function ResumeDesktop() {
@@ -22,6 +23,7 @@ function ResumeDesktop() {
 export default function App() {
   if (window.location.pathname === "/account/enroll") return <AccountEnrollmentPage/>;
   if (window.location.pathname === "/account/verify-contact") return <AccountVerifyContactPage/>;
+  if (window.location.pathname === "/account/password") return <AccountPasswordPage/>;
   if (window.location.pathname === "/account") {
     let hasHandoff = false
     try { hasHandoff = Boolean(readDesktopHandoff(window.sessionStorage)) }

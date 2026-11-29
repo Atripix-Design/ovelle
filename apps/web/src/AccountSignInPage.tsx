@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Field } from '@ovelle/ui'
+import { PasswordSignIn } from './PasswordSignIn'
 import './desktop-approval.css'
 
 type WidgetOptions = { sitekey: string; action: string; appearance: 'interaction-only'; size: 'compact'; callback: (token: string) => void; 'expired-callback': () => void; 'error-callback': () => void }
 type WidgetApi = { render: (element: HTMLElement, options: WidgetOptions) => string; remove: (id: string) => void; reset: (id: string) => void }
 declare global { interface Window { turnstile?: WidgetApi } }
-type Prelogin = { csrfToken: string; siteKey: string }
+type Prelogin = { csrfToken: string; siteKey: string; passwordEnabled: boolean }
 const secretPattern = /^[A-Za-z0-9_-]{43}$/
 const widgetScript = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
 
@@ -16,7 +17,7 @@ async function prelogin(): Promise<Prelogin> {
   if (!data || typeof data !== 'object') throw new Error('unavailable')
   const { csrfToken, siteKey } = data as Record<string, unknown>
   if (typeof csrfToken !== 'string' || !secretPattern.test(csrfToken) || typeof siteKey !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/.test(siteKey)) throw new Error('unavailable')
-  return { csrfToken, siteKey }
+  return { csrfToken, siteKey, passwordEnabled: (data as Record<string, unknown>).passwordEnabled === true }
 }
 // Strict Mode mounts twice. A single request keeps the CSRF value paired with
 // the cookie even when the browser has no prelogin cookie yet.
@@ -38,7 +39,7 @@ function ProviderMark({ provider }: { provider: 'google' | 'microsoft' }) {
   return <svg aria-hidden="true" viewBox="0 0 48 48"><path fill="#ea4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.91 2.38 30.53 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.73 9.5 24 9.5z"/><path fill="#4285f4" d="M46.98 24.55c0-1.57-.15-3.09-.4-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#fbbc05" d="M10.53 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.14.78-4.59l-7.98-6.19A23.9 23.9 0 0 0 0 24c0 3.87.93 7.53 2.55 10.78l7.98-6.19z"/><path fill="#34a853" d="M24 48c6.48 0 11.92-2.13 15.89-5.8l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.27 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
 }
 
-export function AccountSignInForm({ beforeRedirect, onIntentChange }: { beforeRedirect?: () => void; onIntentChange?: (intent: 'sign-in' | 'sign-up') => void }) {
+export function AccountSignInForm({ beforeRedirect, onIntentChange, onAuthenticated }: { beforeRedirect?: () => void; onIntentChange?: (intent: 'sign-in' | 'sign-up') => void; onAuthenticated?: () => void }) {
   const [config, setConfig] = useState<Prelogin | null>(null), [token, setToken] = useState('')
   const [error, setError] = useState(''), [busy, setBusy] = useState(false)
   const [mode, setMode] = useState<'social' | 'saml'>('social'), [connectionId, setConnectionId] = useState('')
@@ -100,8 +101,9 @@ export function AccountSignInForm({ beforeRedirect, onIntentChange }: { beforeRe
     }
   }
   const switchMode = (next: 'social' | 'saml') => { setToken(''); setError(''); setMode(next) }
+  const refreshPrelogin = async () => { const next = await prelogin(); initial = Promise.resolve(next); setConfig(next) }
   const changeIntent = () => { const next = intent === 'sign-in' ? 'sign-up' : 'sign-in'; setIntent(next); onIntentChange?.(next) }
-  return <>{error && <p role="alert">{error}</p>}{mode === 'saml' && <Field wrapperClassName="signin-sso-field" label="Organization SSO code" hint="Enter the SSO code supplied by your organization." autoComplete="organization" maxLength={128} value={connectionId} onChange={event => setConnectionId(event.target.value.trim())} disabled={busy}/>}{!config && !error && <p role="status">Preparing sign-in…</p>}{mode === 'social' ? <div className="signin-providers">{(['google', 'microsoft'] as const).map(provider => <Button key={provider} className="signin-provider" variant="secondary" tone="neutral" disabled={!config || !token || busy} onClick={() => void start(provider)}><span className="signin-provider-content"><ProviderMark provider={provider}/><span>Continue with {provider === 'google' ? 'Google' : 'Microsoft'}</span></span></Button>)}</div> : <div className="signin-providers"><Button className="signin-provider" disabled={!config || !token || busy || !/^[A-Za-z0-9_-]{1,128}$/.test(connectionId)} onClick={() => void start('saml')}>Continue with SSO</Button></div>}<div className="signin-verification" ref={target} aria-label="Security verification" /><button className="signin-mode" type="button" disabled={busy} onClick={() => switchMode(mode === 'social' ? 'saml' : 'social')}>{mode === 'social' ? 'Continue with organization SSO' : 'Back to sign-in options'}</button><p className="signin-intent">{intent === 'sign-in' ? 'New to Ovelle? ' : 'Already have an account? '}<button type="button" disabled={busy} onClick={changeIntent}>{intent === 'sign-in' ? 'Sign up' : 'Sign in'}</button></p></>
+  return <>{error && <p role="alert">{error}</p>}{mode === 'saml' && <Field wrapperClassName="signin-sso-field" label="Organization SSO code" hint="Enter the SSO code supplied by your organization." autoComplete="organization" maxLength={128} value={connectionId} onChange={event => setConnectionId(event.target.value.trim())} disabled={busy}/>}{!config && !error && <p role="status">Preparing sign-in…</p>}{mode === 'social' ? <div className="signin-providers">{(['google', 'microsoft'] as const).map(provider => <Button key={provider} className="signin-provider" variant="secondary" tone="neutral" disabled={!config || !token || busy} onClick={() => void start(provider)}><span className="signin-provider-content"><ProviderMark provider={provider}/><span>Continue with {provider === 'google' ? 'Google' : 'Microsoft'}</span></span></Button>)}</div> : <div className="signin-providers"><Button className="signin-provider" disabled={!config || !token || busy || !/^[A-Za-z0-9_-]{1,128}$/.test(connectionId)} onClick={() => void start('saml')}>Continue with SSO</Button></div>}<div className="signin-verification" ref={target} aria-label="Security verification" />{mode === 'social' && config?.passwordEnabled && <PasswordSignIn key={intent} config={config} intent={intent} beforeRedirect={beforeRedirect} refreshPrelogin={refreshPrelogin} onBusyChange={setBusy} parentBusy={busy} onAuthenticated={onAuthenticated ?? (() => window.location.assign('/account'))}/>}<button className="signin-mode" type="button" disabled={busy} onClick={() => switchMode(mode === 'social' ? 'saml' : 'social')}>{mode === 'social' ? 'Continue with organization SSO' : 'Back to sign-in options'}</button><p className="signin-intent">{intent === 'sign-in' ? 'New to Ovelle? ' : 'Already have an account? '}<button type="button" disabled={busy} onClick={changeIntent}>{intent === 'sign-in' ? 'Sign up' : 'Sign in'}</button></p></>
 }
 
 export default function AccountSignInPage() {
