@@ -296,16 +296,18 @@ export default function OrganizationSetup(props: Props) {
           </div>}
           <div className="organization-setup__actions">
             {step > 0 && !pending.current && !connecting && <Button variant="secondary" className="organization-setup__back" onClick={() => { setErrors({}); setPhase({ step: step - 1, direction: 'back' }) }}>Back</Button>}
-            {step === 1 && <Button variant="secondary" onClick={() => { setSkipped(true); setErrors({}); setPhase({ step: 2, direction: 'forward' }) }}>Skip</Button>}
             {step === 2 && (props.mode === 'preview' || access.kind !== 'ready' || pending.current?.guest) && !connecting && <Button variant="secondary" disabled={busy || (!!pending.current && !pending.current.guest)} onClick={() => { if (props.mode === 'preview') props.onFinish(); else void create(true) }}>{pending.current?.guest ? 'Retry guest setup' : 'Continue as a guest'}</Button>}
-            <Button type="submit" disabled={(step === 1 && (bannerLoading || !!bannerError)) || !!pending.current?.guest} className="organization-setup__next" surfaceClassName="organization-setup__next-surface"
-              material="solid" state={busy || (step === 2 && connecting) ? 'loading' : 'default'}
-              loadingLabel={busy ? 'Creating organization…' : access.kind === 'checking' ? 'Checking your workspace…' : 'Waiting for browser approval…'}>
-              {failed ? 'Retry setup' : ['Continue', 'Review details', reviewLabel][step]}
-              {step < 2 && <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none">
-                <path d="M4.25 10h10.5m-4.7-4.55L14.75 10l-4.7 4.55" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>}
-            </Button>
+            <div className="organization-setup__forward-actions">
+              {step === 1 && <Button variant="quiet" material="solid" className="organization-setup__skip" onClick={() => { setSkipped(true); setErrors({}); setPhase({ step: 2, direction: 'forward' }) }}>Skip</Button>}
+              <Button type="submit" disabled={(step === 1 && (bannerLoading || !!bannerError)) || !!pending.current?.guest} className="organization-setup__next" surfaceClassName="organization-setup__next-surface"
+                material="solid" state={busy || (step === 2 && connecting) ? 'loading' : 'default'}
+                loadingLabel={busy ? 'Creating organization…' : access.kind === 'checking' ? 'Checking your workspace…' : 'Waiting for browser approval…'}>
+                {failed ? 'Retry setup' : ['Continue', 'Review details', reviewLabel][step]}
+                {step < 2 && <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none">
+                  <path d="M4.25 10h10.5m-4.7-4.55L14.75 10l-4.7 4.55" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>}
+              </Button>
+            </div>
           </div>
           <span className="ov-sr-only" role="status">{busy ? 'Creating organization…' : ''}</span>
           {step === 2 && !pending.current && <p className="organization-setup__note">
