@@ -80,11 +80,30 @@ try {
     await page.screenshot({ path: process.env.OVELLE_ONBOARDING_SCREENSHOT })
     await page.setViewportSize({ width: 1100, height: 760 })
   }
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  // Hold the entrance at its first frame so slow CI runners can sample the actual painted poses.
+  const pauseEntrance = await page.addStyleTag({ content:
+    '[data-account-review] .organization-setup__art::before, [data-account-review] .ov-workspace-folio { animation-play-state: paused !important; }' })
   await page.getByRole('button', { name: 'Review details' }).click()
   assert.equal(await page.getByText('Device time zone').count(), 0)
   const art = page.locator('.organization-setup__art')
   const ribbons = art.locator('.organization-setup__tide')
-  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const [firstPose, finalPose] = await art.evaluate(backdrop => {
+    const sheet = document.querySelector('.ov-workspace-folio')
+    const entrances = [backdrop, sheet].flatMap(element => element.getAnimations({ subtree: true }))
+      .filter(animation => animation.playState === 'paused' && animation.effect.getTiming().iterations === 1)
+    return [0, .99].map(progress => {
+      for (const animation of entrances) {
+        const { delay, duration } = animation.effect.getTiming()
+        animation.currentTime = delay + progress * duration
+      }
+      const orb = getComputedStyle(backdrop, '::before')
+      return { alpha: Number(orb.opacity), orbX: new DOMMatrix(orb.transform).m41, sheetX: sheet.getBoundingClientRect().left }
+    })
+  })
+  assert.ok(finalPose.alpha - firstPose.alpha > .8 && firstPose.orbX - finalPose.orbX > 50, 'Blue orb travels into view while gaining opacity')
+  assert.ok(firstPose.sheetX - finalPose.sheetX > 50, 'Glass panel travels into its resting place')
+  await pauseEntrance.evaluate(style => style.remove())
   assert.equal(await ribbons.count(), 3)
   assert.equal(await art.getAttribute('aria-hidden'), 'true')
   assert.equal(await ribbons.first().evaluate(ribbon => getComputedStyle(ribbon).pointerEvents), 'none')
@@ -96,8 +115,22 @@ try {
     await page.setViewportSize({ width: 1920, height: 1080 })
     await page.screenshot({ path: process.env.OVELLE_ACCOUNT_SCREENSHOT })
   }
-  await page.setViewportSize({ width: 390, height: 780 })
-  assert.equal(await art.isVisible(), false)
+  // The account wave must paint outside the glass panel at both sizes, even with motion paused.
+  for (const [width, height, clip] of [
+    [1100, 760, { x: 0, y: 500, width: 465, height: 260 }],
+    [390, 780, { x: 0, y: 220, width: 360, height: 200 }],
+  ]) {
+    await page.setViewportSize({ width, height })
+    const region = { clip }
+    const wave = art.locator('.organization-setup__wave')
+    const visible = await page.screenshot(region)
+    await wave.evaluate(layer => { layer.style.visibility = 'hidden' })
+    const hidden = await page.screenshot(region)
+    await wave.evaluate(layer => { layer.style.removeProperty('visibility') })
+    const difference = await sharp(visible).composite([{ input: hidden, blend: 'difference' }]).png().toBuffer()
+    const { channels } = await sharp(difference).stats()
+    assert.ok(channels[0].mean > 1, `Account wave barely visible at ${width}px: ${channels[0].mean}`)
+  }
   await page.setViewportSize({ width: 1100, height: 760 })
   await page.emulateMedia({ reducedMotion: null })
   await page.getByRole('button', { name: 'Continue as a guest' }).click()

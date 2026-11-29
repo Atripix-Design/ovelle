@@ -25,14 +25,17 @@
 [data-account-review] > .organization-setup__art::before {
   content: ''; position: absolute; width: 84%; height: 110%; top: -16%; left: 35%;
   border-radius: 55%; transform: rotate(-32deg);
-  background: radial-gradient(ellipse at 57% 48%, #cce9f9, #def2fc 65%, #f1f9fd 87%);
+  background: radial-gradient(ellipse at 57% 48%, #b7def5, #d7edfb 65%, #eaf6fc 87%);
 }
 [data-account-review] > .organization-setup__art::after {
   content: ""; position: absolute; right: 4%; top: -28%; width: 30%; height: 40%; border-radius: 50%;
   background: radial-gradient(ellipse, #c4e7f988, #d4ecf733 69%, transparent 72%);
 }
 .organization-setup__wave { position: absolute; inset: 0; pointer-events: none; }
-[data-account-review] .organization-setup__wave { inset: 0 -1% -6% 8%; }
+[data-account-review] .organization-setup__wave { inset: 0 -3% 3% -7%; }
+[data-account-review] .organization-setup__tide { overflow: visible; color: #2789d3; stroke-width: 1.4px; }
+[data-account-review] .organization-setup__tide path:nth-last-child(-n+3) { opacity: .76; }
+[data-account-review] .organization-setup__tide stop:first-child { stop-opacity: .35; }
 [data-account-review] .organization-setup__content { display: flex; flex: 1; flex-direction: column; gap: 0; padding: clamp(16px,2.3vh,26px) 0 6vh; }
 [data-account-review] .organization-setup__tracker { flex-shrink: 0; }
 [data-account-review] .organization-setup__stack { width: 100%; margin-block: auto; padding-block: 1.8vh; }
@@ -60,14 +63,39 @@
 .ov-folio-actions .organization-setup__next { width: 100%; }
 .ov-folio-actions .account-primary small { display: block; margin-top: 3px; color: var(--ov-text-secondary); font-size: clamp(11px,.85vw,17px); }
 @media (prefers-reduced-motion: no-preference) {
-  [data-account-review]:not([data-reduce-motion]) .organization-setup__wave { animation: setup-tide-cross 880ms cubic-bezier(.22,1,.36,1) backwards; }
-  [data-account-review]:not([data-reduce-motion]) .ov-workspace-folio { animation: setup-sheet-enter 560ms cubic-bezier(.22,1,.36,1) backwards; }
-  [data-account-review]:not([data-reduce-motion]) :is(.ov-folio-dock,.ov-folio-actions) { animation: setup-dock-enter 440ms 100ms cubic-bezier(.22,1,.36,1) backwards; }
+  [data-account-review]:not([data-reduce-motion]) .organization-setup__art::before {
+    animation: setup-orb-enter 1550ms cubic-bezier(.24,.65,.25,1) backwards;
+  }
+  [data-account-review]:not([data-reduce-motion]) .organization-setup__wave {
+    animation: setup-tide-cross 1250ms 70ms cubic-bezier(.25,.7,.22,1) backwards;
+  }
+  [data-account-review]:not([data-reduce-motion]) .ov-workspace-folio {
+    transform-origin: 70% 75%;
+    animation: setup-sheet-enter 1100ms 190ms cubic-bezier(.22,.72,.2,1) backwards;
+  }
+  [data-account-review]:not([data-reduce-motion]) :is(.ov-folio-dock,.ov-folio-actions) {
+    animation: setup-dock-enter 650ms 640ms cubic-bezier(.2,.78,.26,1) backwards;
+  }
   [data-account-review] .organization-setup__stack[data-direction] { animation: none; }
 }
-@keyframes setup-tide-cross { from { transform: translateX(36%); opacity: .45; } }
-@keyframes setup-sheet-enter { from { transform: translate(38px,14px) rotate(2deg); opacity: 0; } }
-@keyframes setup-dock-enter { from { transform: translate(12px,18px); opacity: 0; } }
+/* The wash crosses behind the header first. The glass sheet catches up and the dock settles last. */
+@keyframes setup-orb-enter {
+  from { transform: translate(50%, -18%) rotate(-32deg) scale(.72); opacity: 0; }
+  to { transform: translate(0, 0) rotate(-32deg) scale(1); opacity: 1; }
+}
+@keyframes setup-tide-cross {
+  from { transform: translate(40%, 8%) scaleX(.85); opacity: .12; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes setup-sheet-enter {
+  from { transform: perspective(1100px) translate(38%, 16%) rotateY(-22deg) rotateZ(8deg) scale(.84); opacity: 0; }
+  76% { transform: perspective(1100px) translate(-1%, -.8%) rotateY(1.2deg) rotateZ(-.6deg) scale(1.006); opacity: 1; }
+  to { transform: perspective(1100px) translate(0, 0) rotateY(0) rotateZ(0) scale(1); }
+}
+@keyframes setup-dock-enter {
+  from { transform: translate(4%, 52px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
 
 @media (max-width: 1000px) and (min-width: 761px) {
   [data-account-review] .organization-setup__stack > form { margin-inline: 5% 3%; }
@@ -81,8 +109,8 @@
   [data-account-review] .organization-setup__title { font-size: clamp(40px,8vw,58px); max-width: none; }
   [data-account-review] .organization-setup__intro { margin-top: 12px; }
   .account-handoff { margin: 24px 0 8px; }
-  [data-account-review] > .organization-setup__art { display: none; }
-  .organization-setup[data-account-review] { background: radial-gradient(ellipse at 100% 64%, #d5ecf9, transparent 74%), #faf8f7; }
+  [data-account-review] > .organization-setup__art::before { width: 135%; height: 84%; left: 19%; top: 0; }
+  [data-account-review] .organization-setup__wave { inset: clamp(192px, 24vh, 224px) -15% auto -24%; height: clamp(160px, 21vh, 208px); }
 }
 .workflow-app[data-organization-setup] > .workflow-topbar[data-reduce-transparency] { background: var(--ov-surface-default); backdrop-filter: none; }
 @media (prefers-reduced-transparency: reduce) {
