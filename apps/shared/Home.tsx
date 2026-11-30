@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Button, DeviceAwareDownloadCTA, EmailDownloadLink, FAQRow, FeatureCard, IconAction, LoadingBoundary, MobileWorkflow, OvelleProvider, PinnedWorkflow, SectionLabel, SiteFooter, SiteNavigationDesktop, SiteNavigationMobile, ovelleRepositoryUrl, programFeatures, websiteImages, workspaceIcons } from '@ovelle/ui';
+import { Button, DeviceAwareDownloadCTA, EmailDownloadLink, FAQRow, FeatureCard, IconAction, LoadingBoundary, MobileWorkflow, OvelleProvider, PinnedWorkflow, SectionLabel, SiteFooter, SiteNavigationDesktop, SiteNavigationMobile, ovelleRepositoryUrl, programFeatures, websiteImages } from '@ovelle/ui';
 import type { DesktopRelease, WorkflowStage, SiteFooterLink, SiteFooterLinkGroup } from '@ovelle/ui';
 import './home.css';
 import { useGitHubStars } from './useGitHubStars';
-import { CompanionExample } from './CompanionExample';
+import { CompanionExcerpt } from './CompanionExcerpt';
+import { WorkspaceExcerpt } from './WorkspaceExcerpt';
 
 const environment = import.meta.env.VITE_APP_ENV === 'production' ? 'production' : 'development';
 /** Source prototype SCROLL_ANIMATE: 350ms, cubic-bezier(0,0,.58,1). */
@@ -42,10 +43,6 @@ const footerResources = (desktop: boolean, additionalLinks: readonly SiteFooterL
   ...additionalLinks,
 ] });
 
-const excerptRail = [
-  ['Today', workspaceIcons.today], ['Volunteers', workspaceIcons.volunteers], ['Schedule', workspaceIcons.schedule],
-  ['Service hours', workspaceIcons.hours], ['Giving', workspaceIcons.giving], ['Administration', workspaceIcons.administration],
-] as const;
 const excerptTabs = ['Calendar', 'Opportunities', 'Group bookings', 'Day-of roster', 'Coverage'] as const;
 const exampleRoster = [
   { name: 'Avery Chen', role: 'Trail lead', present: true },
@@ -69,35 +66,22 @@ export default function Home({ desktop = false, emailSender, loadReleases, addit
       <SiteNavigationDesktop className="home-desktop-navigation" material="liquid-glass" brand="ovelle" links={links} githubStarCount={stars.count} githubStarsLoading={stars.loading} action={<Button material="liquid-glass" onClick={() => scrollToSection("download")}>Get Ovelle</Button>}/>
       <SiteNavigationMobile className="home-mobile-navigation" material="liquid-glass" brand="ovelle" links={links} githubStarCount={stars.count} githubStarsLoading={stars.loading}/>
       <div className="home-hero-copy"><h1>Better relationships.<br/>Less busywork.</h1><p>Bring your contacts, conversations, and next steps together with Ovelle.</p><div className="home-hero-actions"><Button onClick={() => scrollToSection("download")}>Get Ovelle</Button><Button material="liquid-glass" variant="secondary" onClick={() => scrollToSection("workflow")}>Learn more</Button></div></div>
-      <figure className="home-app-excerpt" role="img"
-        aria-label="Ovelle’s day-of roster for Riverside cleanup, with two volunteers on site and one expected.">
-        <div className="home-app-depiction" inert aria-hidden="true">
-          <div className="home-app-chrome"><strong>Riverkeepers</strong><span>Sign out</span></div>
-          <div className="home-app-layout">
-            <div className="home-app-rail">
-              {excerptRail.map(([label, icon]) => <IconAction key={label} className="home-app-rail-action"
-                label={label} material="solid" tone="neutral" size="compact" aria-current={label === 'Schedule' ? 'page' : undefined}
-                icon={<span className="home-app-icon" style={{ maskImage: `url("${icon}")` }}/>}/>)}
-            </div>
-            <div className="home-app-main">
-              <h2>Schedule</h2>
-              <div className="home-app-tabs">
-                {excerptTabs.map(label => <span key={label} data-current={label === 'Day-of roster' || undefined}>{label}</span>)}
-              </div>
-              <details className="home-app-scope"><summary>Workspace scope</summary></details>
-              <ul className="home-app-roster">
-                {exampleRoster.map(({ name, role, present }) => <li className="home-app-row" key={name}>
-                  <div className="home-app-person"><strong>{name}</strong><span>{role} · ready</span></div>
-                  <span className="home-app-presence">{present ? 'on site' : 'expected'}</span>
-                  <Button className="home-app-row-action" material="solid" size="compact" variant="secondary">
-                    {present ? 'Check out' : 'Check in'}
-                  </Button>
-                </li>)}
-              </ul>
-            </div>
-          </div>
+      <WorkspaceExcerpt className="home-app-excerpt" label="Ovelle’s day-of roster for Riverside cleanup, with two volunteers on site and one expected.">
+        <h2>Schedule</h2>
+        <div className="home-app-tabs">
+          {excerptTabs.map(label => <span key={label} data-current={label === 'Day-of roster' || undefined}>{label}</span>)}
         </div>
-      </figure>
+        <details className="home-app-scope"><summary>Workspace scope</summary></details>
+        <ul className="home-app-roster">
+          {exampleRoster.map(({ name, role, present }) => <li className="home-app-row" key={name}>
+            <div className="home-app-person"><strong>{name}</strong><span>{role} · ready</span></div>
+            <span className="home-app-presence">{present ? 'on site' : 'expected'}</span>
+            <Button className="home-app-row-action" material="solid" size="compact" variant="secondary">
+              {present ? 'Check out' : 'Check in'}
+            </Button>
+          </li>)}
+        </ul>
+      </WorkspaceExcerpt>
       <div className="home-demo-action"><IconAction material="liquid-glass" label="See Ovelle in action" onClick={() => scrollToSection('workflow')}/><Button material="liquid-glass" variant="secondary" onClick={() => scrollToSection("workflow")}>See Ovelle in action</Button></div>
     </section>
     <div id="workflow" tabIndex={-1} className="home-workflow-anchor"><PinnedWorkflow className="home-desktop-workflow" onExplore={() => scrollToSection('connected')} stage={workflowStage} onStageChange={setWorkflowStage} material="liquid-glass"/><MobileWorkflow className="home-mobile-workflow" stage={workflowStage} onStageChange={setWorkflowStage} onExplore={() => scrollToSection('connected')}/></div>
@@ -119,7 +103,7 @@ export default function Home({ desktop = false, emailSender, loadReleases, addit
       </header>
       <div className="home-companion-story">
         <div className="home-companion-photo"><img src={websiteImages.companion} alt="A group of volunteers with cleanup supplies" loading="lazy"/></div>
-        <CompanionExample/>
+        <div className="home-companion-stage"><CompanionExcerpt/></div>
       </div>
     </section>
     <section id="questions" tabIndex={-1} className="home-questions"><SectionLabel>Questions</SectionLabel><h2>A few things you might be wondering.</h2><FAQRow number="01" question="How do I install Ovelle?" answer="On Mac, open the download and move Ovelle.app to Applications. Older ZIP downloads need to be unzipped first. On Windows, open the downloaded EXE."/><FAQRow number="02" question="Can I explore Ovelle on the web?" answer="Ovelle shares its component system across the website and desktop experience."/><FAQRow number="03" question="Why should I choose you?" answer="Ovelle brings volunteer coordination and follow-up together in one desktop workspace for Mac and Windows."/></section>

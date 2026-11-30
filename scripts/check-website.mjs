@@ -112,31 +112,25 @@ try {
     assert.equal(await companion.locator('.ov-section-label').count(), 0);
     const programPhoto = program.locator('.home-program-photo > img');
     assert.notEqual(await programPhoto.evaluate(node => getComputedStyle(node.parentElement).maskImage), 'none');
+    assert.notEqual(await programPhoto.evaluate(node => getComputedStyle(node.parentElement, '::before').maskImage), 'none', 'The upper-right edge is feathered separately');
     assert.ok((await programPhoto.boundingBox()).height >= (width >= 1024 ? 420 : 250), 'The beach photo has room for its subjects');
-    const match = companion.getByRole('complementary', { name: 'Volunteer matching example' });
-    const [photoBox, matchBox] = await Promise.all([companion.locator('.home-companion-photo').boundingBox(), match.boundingBox()]);
+    const match = companion.getByRole('img', { name: /example Ovelle workspace showing a volunteer match/i });
+    assert.equal(await match.locator('.home-app-depiction').evaluate(node => node.inert), true);
+    assert.equal(await match.getByRole('button').count(), 0, 'Screenshot-like preview has no exposed controls');
+    assert.equal(await match.locator('button').first().evaluate(node => { node.focus(); return node === document.activeElement; }), false);
+    assert.equal(await match.locator('.home-app-chrome strong').innerText(), 'Riverkeepers');
+    assert.equal(await match.locator('.home-match-record h3').innerText(), 'Why Avery is suggested');
+    assert.match(await match.locator('.home-match-candidates').innerText(), /Availability unconfirmed/);
+    assert.notEqual(await match.evaluate(node => getComputedStyle(node).transform), 'none', 'The companion window is angled');
+    if (width >= 1440) assert.ok(await match.evaluate(node => node.offsetWidth > 650), 'The companion window is larger than the former card');
+    const [photoBox, stageBox, matchBox] = await Promise.all([companion.locator('.home-companion-photo').boundingBox(), companion.locator('.home-companion-stage').boundingBox(), match.boundingBox()]);
+    assert.ok(matchBox.x > 0 && matchBox.x + matchBox.width < width, 'The angled window stays inside the viewport');
     if (width >= 768) {
-      assert.ok(matchBox.x >= photoBox.x + photoBox.width, 'The example sits to the right of the photo');
-      assert.ok(Math.abs(matchBox.y - photoBox.y) < 1, 'The photo and example align at their top edge');
+      assert.ok(stageBox.x >= photoBox.x + photoBox.width, 'The example sits to the right of the photo');
     } else {
-      assert.ok(matchBox.y >= photoBox.y + photoBox.height, 'The example follows the photo on mobile');
+      assert.ok(stageBox.y >= photoBox.y + photoBox.height, 'The example follows the photo on mobile');
     }
     assert.equal(await companion.getByRole('heading', { name: 'Review before assigning' }).count(), 0);
-    if (width === 1440 || width === 390) {
-      const avery = match.getByRole('radio', { name: 'Avery Chen' });
-      const morgan = match.getByRole('radio', { name: 'Morgan Reed' });
-      assert.equal(await avery.isChecked(), true);
-      await match.getByText('Suggested for review', { exact: true }).waitFor();
-      if (width === 1440) {
-        await avery.focus();
-        await page.keyboard.press('ArrowRight');
-      } else await morgan.check();
-      assert.equal(await morgan.isChecked(), true);
-      await match.getByText('Needs availability confirmation', { exact: true }).waitFor();
-      await match.getByText('Not confirmed', { exact: true }).waitFor();
-      await avery.check();
-      await match.getByText('Confirmed for this shift', { exact: true }).waitFor();
-    }
     const workflow = page.locator(width < 768 ? '.ov-mobile-workflow' : '.ov-pinned-workflow').first();
     const controls = workflow.locator('[data-workflow-controls]').first();
     await controls.getByRole('button').nth(1).click();
@@ -189,5 +183,5 @@ try {
   await page.emulateMedia({reducedMotion:'reduce'}); await page.waitForTimeout(80);
   assert.equal(await page.locator('.ov-pinned-workflow .ov-workflow-section').count(),3);
   await page.close();
-  console.log('Ovelle website layout, photo transitions, keyboard and pointer comparison, photo credits and existing download and workflow interactions verified');
+  console.log('Ovelle website layout, photo transitions, read-only angled workspace excerpts, photo credits and existing download and workflow interactions verified');
 } finally { await browser.close(); }
