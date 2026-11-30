@@ -94,7 +94,6 @@
 @container (max-width: 410px) {
   .home-app-tabs > span:nth-child(2),.home-app-tabs > span:nth-child(3) { display:none; }
 }
-.home-mobile-workflow { display:none; }
 .home-demo-action { position:absolute; top:820px; left:max(32px,calc((100% - 1240px) / 2)); display:flex; gap:8px; z-index:1; }
 .home-demo-action > .ov-button:not(.ov-icon-action) { width:236px; }
 .home-connected { padding-block-start:clamp(36px, 5vw, 84px); }
@@ -168,7 +167,7 @@
   .home { --home-story-gutter:24px; }
   .home-story-heading h2,.home-questions > h2 { font-size:28px; line-height:34px; letter-spacing:-.7px; }
   .home-hero { height:calc(100vw * 699 / 390); max-height:1000px; background:#f0faff; border-radius:32px; }
-  .home-desktop-navigation,.home-demo-action,.home-desktop-workflow,.home-feature-cards { display:none; }
+  .home-desktop-navigation,.home-demo-action,.home-feature-cards { display:none; }
   .home-coast { height:118%; object-position:58% top; }
   .home-mobile-navigation { display:block; position:absolute; top:2.432%; left:3.846%; width:92.308%; z-index:5; }
   .home-mobile-navigation .ov-brand { font-size:24px; }
@@ -182,9 +181,6 @@
     left:50%; right:auto; top:57%; width:min(500px, calc(100% - 36px));
     transform:translateX(-50%) rotate(-2deg);
   }
-  .home-mobile-workflow { width:100%; display:flex; }
-  .home-mobile-workflow > h2 { font-size:24px; line-height:30px; letter-spacing:-.7px; }
-  .home-mobile-workflow > p { line-height:24px; }
   .home-story-heading p { font-size:16px; line-height:24px; }
   .home-program-photo { height:clamp(260px, 76vw, 440px); }
   .home-program-mobile { display:flex; flex-direction:column; width:calc(100% - 2 * var(--home-story-gutter)); margin:20px auto 0; }

@@ -132,12 +132,21 @@ try {
       assert.ok(stageBox.y >= photoBox.y + photoBox.height, 'The example follows the photo on mobile');
     }
     assert.equal(await companion.getByRole('heading', { name: 'Review before assigning' }).count(), 0);
-    const workflow = page.locator(width < 768 ? '.ov-mobile-workflow' : '.ov-pinned-workflow').first();
-    const controls = workflow.locator('[data-workflow-controls]').first();
-    await controls.getByRole('button').nth(1).click();
-    await workflow.getByText('12 verified service hours', { exact: true }).first().waitFor();
-    await controls.getByRole('button').nth(2).click();
-    await workflow.getByText('12 volunteers confirmed', { exact: true }).first().waitFor();
+    const workflow = page.locator('#workflow .ov-pinned-workflow');
+    const controls = workflow.locator('[data-workflow-controls]');
+    const excerpt = workflow.getByRole('img');
+    const relationships = controls.getByRole('button', { name: 'Relationships' });
+    await relationships.click();
+    assert.equal(await relationships.getAttribute('aria-pressed'), 'true');
+    assert.match(await excerpt.getAttribute('aria-label'), /Maya Chen.*12 verified service hours/);
+    await page.keyboard.press('ArrowRight');
+    const opportunities = controls.getByRole('button', { name: 'Opportunities' });
+    assert.equal(await opportunities.getAttribute('aria-pressed'), 'true');
+    assert.equal(await opportunities.evaluate(node => node === document.activeElement), true);
+    assert.match(await excerpt.getAttribute('aria-label'), /Riverside cleanup.*12 confirmed volunteers/);
+    const frame = await excerpt.boundingBox();
+    assert.ok(frame.x >= 0 && frame.x + frame.width <= width, `Walkthrough frame fits at ${width}px`);
+    assert.equal(await excerpt.getByRole('button').count(), 0);
     const faq = page.locator('.home .ov-faq-row').first();
     await faq.locator('summary').click(); assert.equal(await faq.getAttribute('open'), '');
     await faq.hover(); assert.equal(await faq.getAttribute('open'), '');
@@ -172,17 +181,39 @@ try {
   }
   const page = await browser.newPage({viewport:{width:1440,height:900},reducedMotion:'no-preference'});
   await page.goto(base);
-  const pinned=page.locator('.ov-pinned-workflow[data-pinned]'); await pinned.waitFor();
-  const top=(await pinned.boundingBox()).y;
-  for(const [progress,stage] of [[.1,'find'],[.5,'enrich'],[.9,'follow-up'],[.1,'find']]) {
+  const pinned = page.locator('#workflow .ov-pinned-workflow[data-pinned]');
+  await pinned.waitFor();
+  const top = (await pinned.boundingBox()).y;
+  const chrome = pinned.locator('.home-app-chrome');
+  async function motionAt(progress) {
     await page.evaluate(({top,progress}) => scrollTo(0,top+1800*progress), {top,progress});
-    await page.waitForTimeout(80); assert.equal(await pinned.getAttribute('data-stage'),stage);
-    assert.ok(Math.abs((await page.locator('.ov-pinned-viewport').boundingBox()).y)<1);
+    await page.waitForFunction(progress => Math.abs(Number(document.querySelector('#workflow [data-progress]').dataset.progress) - progress) < .002, progress);
+    return pinned.evaluate(node => ({
+      stage: node.dataset.stage,
+      widths: Array.from(node.querySelectorAll('.home-workflow-underline'), bar => new DOMMatrix(getComputedStyle(bar).transform).a),
+      opacity: Array.from(node.querySelectorAll('[data-walkthrough-view]'), view => Number(getComputedStyle(view).opacity)),
+    }));
   }
-  await page.evaluate(top => scrollTo(0,top+2800),top); await page.waitForTimeout(80);
-  assert.ok((await page.locator('.ov-pinned-viewport').boundingBox()).y < 0, 'Sticky viewport releases after its runway');
-  await page.emulateMedia({reducedMotion:'reduce'}); await page.waitForTimeout(80);
-  assert.equal(await page.locator('.ov-pinned-workflow .ov-workflow-section').count(),3);
+  const partners = await motionAt(.1);
+  const frameTop = (await chrome.boundingBox()).y;
+  const firstBlend = await motionAt(.335);
+  const relationships = await motionAt(.5);
+  const secondBlend = await motionAt(.665);
+  const opportunities = await motionAt(.9);
+  assert.deepEqual([partners.stage, relationships.stage, opportunities.stage], ['find', 'enrich', 'follow-up']);
+  assert.deepEqual([partners.opacity, relationships.opacity, opportunities.opacity], [[1,0,0], [0,1,0], [0,0,1]]);
+  for (const [blend, before, after] of [[firstBlend,partners,relationships], [secondBlend,relationships,opportunities]]) {
+    assert.equal(blend.opacity.filter(opacity => opacity > 0 && opacity < 1).length, 2);
+    assert.ok(blend.widths.every((width,index) => width > Math.max(before.widths[index],after.widths[index])), 'Both blue underlines stretch before settling');
+  }
+  assert.ok(Math.abs((await chrome.boundingBox()).y - frameTop) < 1, 'The app frame stays in place as the scroll stage changes');
+  assert.deepEqual(await motionAt(.335), firstBlend, 'Scrolling back follows the same geometry and crossfade');
+  await page.evaluate(top => scrollTo(0,top+2800),top);
+  await page.waitForFunction(() => document.querySelector('#workflow .ov-pinned-viewport').getBoundingClientRect().y < 0);
+  await page.waitForFunction(() => document.querySelector('#workflow [data-stage]').dataset.stage === 'follow-up');
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await pinned.waitFor({state:'detached'});
+  assert.equal(await page.locator('#workflow .home-workflow-excerpt').count(), 1);
   await page.close();
   console.log('Ovelle website layout, photo transitions, read-only angled workspace excerpts, photo credits and existing download and workflow interactions verified');
 } finally { await browser.close(); }

@@ -60,7 +60,7 @@ export type { EmptyStateProps } from './empty-state.js';
 export { Skeleton, SkeletonRegion, LoadingBoundary } from './skeleton.js';
 export type { SkeletonProps, SkeletonRegionProps, LoadingBoundaryProps } from './skeleton.js';
 export { WorkflowPreview, WorkflowSection, PinnedWorkflow, MobileWorkflow, HeroWorkflowScene, HeroStageSheet, workflowContent } from './workflow.js';
-export type { WorkflowStage, WorkflowPreviewProps, WorkflowSectionProps, PinnedWorkflowProps, MobileWorkflowProps, HeroWorkflowSceneProps, HeroStageSheetProps } from './workflow.js';
+export type { WorkflowStage, WorkflowPreviewProps, WorkflowSectionProps, PinnedWorkflowProps, PinnedWalkthroughState, MobileWorkflowProps, HeroWorkflowSceneProps, HeroStageSheetProps } from './workflow.js';
 export { ProgramOverview, EmailDownloadLink, DeviceAwareDownloadCTA, programFeatures } from './website.js';
 export type { ProgramOverviewProps, EmailDownloadLinkProps, EmailDownloadState, DeviceAwareDownloadCTAProps, DesktopRelease } from './website.js';
 export { websiteImages } from './website-assets.js';

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Button, DeviceAwareDownloadCTA, EmailDownloadLink, FAQRow, FeatureCard, IconAction, LoadingBoundary, MobileWorkflow, OvelleProvider, PinnedWorkflow, SectionLabel, SiteFooter, SiteNavigationDesktop, SiteNavigationMobile, ovelleRepositoryUrl, programFeatures, websiteImages } from '@ovelle/ui';
-import type { DesktopRelease, WorkflowStage, SiteFooterLink, SiteFooterLinkGroup } from '@ovelle/ui';
+import { Button, DeviceAwareDownloadCTA, EmailDownloadLink, FAQRow, FeatureCard, IconAction, LoadingBoundary, OvelleProvider, PinnedWorkflow, SectionLabel, SiteFooter, SiteNavigationDesktop, SiteNavigationMobile, ovelleRepositoryUrl, programFeatures, websiteImages } from '@ovelle/ui';
+import type { DesktopRelease, PinnedWalkthroughState, SiteFooterLink, SiteFooterLinkGroup } from '@ovelle/ui';
 import './home.css';
 import { useGitHubStars } from './useGitHubStars';
 import { CompanionExcerpt } from './CompanionExcerpt';
 import { WorkspaceExcerpt } from './WorkspaceExcerpt';
+import { HomeWalkthrough } from './HomeWalkthrough';
 
 const environment = import.meta.env.VITE_APP_ENV === 'production' ? 'production' : 'development';
 /** Source prototype SCROLL_ANIMATE: 350ms, cubic-bezier(0,0,.58,1). */
@@ -28,6 +29,10 @@ function scrollToSection(id: string) {
   frame = requestAnimationFrame(step);
   return cancel;
 }
+function renderHomeWalkthrough(state: PinnedWalkthroughState) {
+  return <HomeWalkthrough {...state} onExplore={() => scrollToSection('connected')}/>;
+}
+
 const footerProduct: SiteFooterLinkGroup = { label: 'Explore', links: [
   { label: 'How it works', href: '#workflow' },
   { label: 'Volunteer features', href: '#connected' },
@@ -52,7 +57,6 @@ export default function Home({ desktop = false, emailSender, loadReleases, addit
     if (initialSection) return scrollToSection(initialSection);
   }, [initialSection]);
   const stars = useGitHubStars();
-  const [workflowStage, setWorkflowStage] = useState<WorkflowStage>('find');
   const [releases, setReleases] = useState<DesktopRelease[]>([]), [loading, setLoading] = useState(!desktop || !!loadReleases), [releaseError, setReleaseError] = useState(false);
   useEffect(() => { if (desktop && !loadReleases) return; const controller = new AbortController(); const catalog = loadReleases ? loadReleases() : fetch('/api/releases', { signal: controller.signal }).then(async response => { if (!response.ok) throw new Error('catalog'); const result = await response.json(); if (!Array.isArray(result.releases)) throw new Error('catalog'); return result.releases as DesktopRelease[]; }); catalog.then(result => { if (!controller.signal.aborted) setReleases(result); }).catch(error => { if (error.name !== 'AbortError' && !controller.signal.aborted) setReleaseError(true); }).finally(() => { if (!controller.signal.aborted) setLoading(false); }); return () => controller.abort(); }, [desktop, loadReleases]);
   const links = [{ label: 'Home', href: '#home', current: true }, { label: 'Features', href: '#connected' }, { label: 'Download', href: '#download' }];
@@ -81,7 +85,7 @@ export default function Home({ desktop = false, emailSender, loadReleases, addit
       </WorkspaceExcerpt>
       <div className="home-demo-action"><IconAction material="liquid-glass" label="See Ovelle in action" onClick={() => scrollToSection('workflow')}/><Button material="liquid-glass" variant="secondary" onClick={() => scrollToSection("workflow")}>See Ovelle in action</Button></div>
     </section>
-    <div id="workflow" tabIndex={-1} className="home-workflow-anchor"><PinnedWorkflow className="home-desktop-workflow" onExplore={() => scrollToSection('connected')} stage={workflowStage} onStageChange={setWorkflowStage} material="liquid-glass"/><MobileWorkflow className="home-mobile-workflow" stage={workflowStage} onStageChange={setWorkflowStage} onExplore={() => scrollToSection('connected')}/></div>
+    <div id="workflow" tabIndex={-1} className="home-workflow-anchor"><PinnedWorkflow renderWalkthrough={renderHomeWalkthrough}/></div>
     <section id="connected" tabIndex={-1} className="home-connected">
       <header className="home-story-heading">
         <h2>Your volunteer program, in one place.</h2>

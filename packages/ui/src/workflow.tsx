@@ -47,15 +47,34 @@ export function MobileWorkflow({ stage: given, onStageChange, onExplore, materia
   const visual = useMaterial({ material, glassFrost, reduceTransparency, className, style }, 'mobile-workflow');
   return <section {...rest} {...visual} data-stage={stage}><SectionLabel material={material} glassFrost={glassFrost} reduceTransparency={reduceTransparency}>How it works</SectionLabel><StageControls compact stage={stage} onChange={key => { setInternal(key); onStageChange?.(key); }} material={material} glassFrost={glassFrost} reduceTransparency={reduceTransparency}/><h2>{data.title}</h2><p>{data.mobileBody}</p><WorkflowPreview material={material} glassFrost={glassFrost} reduceTransparency={reduceTransparency} stage={stage} layout="mobile" showControls={false}/><Button material={material} glassFrost={glassFrost} reduceTransparency={reduceTransparency} onClick={() => onExplore?.(stage)}>{data.action}</Button></section>;
 }
-export type PinnedWorkflowProps = WorkflowSectionProps & { motion?: 'standard' | 'reduced'; presentation?: 'scroll' | 'stage'; /** Overall scroll progress, 0–1; omitted for a completed static source stage. */ progress?: number };
-export function PinnedWorkflow({ stage: given, onStageChange, onExplore, motion, presentation = "scroll", progress: givenProgress, material, glassFrost, reduceTransparency, className, style, layout: _layout, ...rest }: PinnedWorkflowProps) {
+function WorkflowHeading() {
+  return <header className="ov-pinned-heading"><SectionLabel>How it works</SectionLabel><h2>From first connection to shared impact.</h2><p>Find volunteer partners, build relationships, and coordinate opportunities together.</p></header>;
+}
+export type PinnedWalkthroughState = { stage: WorkflowStage; scrollProgress?: number; selectStage: (stage: WorkflowStage) => void };
+export type PinnedWorkflowProps = WorkflowSectionProps & {
+  motion?: 'standard' | 'reduced';
+  presentation?: 'scroll' | 'stage';
+  /** Overall scroll progress, 0–1; omitted for a completed static source stage. */
+  progress?: number;
+  /** Replace the default stage controls and panel while retaining the shared heading and scroll runway. */
+  renderWalkthrough?: (state: PinnedWalkthroughState) => ReactNode;
+};
+export function PinnedWorkflow({ stage: given, onStageChange, onExplore, motion, presentation = "scroll", progress: givenProgress, renderWalkthrough, material, glassFrost, reduceTransparency, className, style, layout: _layout, ...rest }: PinnedWorkflowProps) {
   const [internal, setInternal] = useState<WorkflowStage>('find'), [pin, setPin] = useState(false), [scrollProgress, setScrollProgress] = useState(0), [outgoing, setOutgoing] = useState<WorkflowStage | null>(null);
   const ref = useRef<HTMLElement>(null), settings = useOvelleSettings(), previousStage = useRef(given ?? internal);
   const stage = given ?? internal, phase = stages.indexOf(stage);
   const rawProgress = givenProgress ?? (pin ? scrollProgress : (phase + 1) / 3);
   const progress = Math.max(0, Math.min(1, Number.isFinite(rawProgress) ? rawProgress : 0));
   const setStage = (key: WorkflowStage) => { setInternal(key); onStageChange?.(key); };
-  const jump = (key: WorkflowStage) => { setStage(key); if (pin && ref.current) { const top = ref.current.getBoundingClientRect().top + scrollY; window.scrollTo({ top: top + (ref.current.offsetHeight - innerHeight) * stages.indexOf(key) / 3 + 1, behavior:'instant' }); } };
+  const jump = (key: WorkflowStage) => {
+    setStage(key);
+    if (!pin || !ref.current) return;
+    const top = ref.current.getBoundingClientRect().top + scrollY;
+    // Custom stages can blend across the boundaries, so selection lands in the settled state.
+    const destination = (stages.indexOf(key) + (renderWalkthrough ? .5 : 0)) / stages.length;
+    if (renderWalkthrough) setScrollProgress(destination);
+    window.scrollTo({ top: top + (ref.current.offsetHeight - innerHeight) * destination + 1, behavior:'instant' });
+  };
   useEffect(() => {
     const query = matchMedia('(min-width: 1024px) and (min-height: 701px) and (prefers-reduced-motion: no-preference)');
     const update = () => setPin(query.matches && presentation === 'scroll' && motion !== 'reduced' && !settings.reduceMotion); update(); query.addEventListener('change', update); return () => query.removeEventListener('change', update);
@@ -63,12 +82,12 @@ export function PinnedWorkflow({ stage: given, onStageChange, onExplore, motion,
   useEffect(() => {
     if (!pin) return;
     let frame = 0;
-    const update = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => { const box = ref.current?.getBoundingClientRect(); if (!box) return; const value = Math.max(0, Math.min(1, -box.top / (box.height - innerHeight))); setScrollProgress(value); if (box.top > 0 || box.bottom < innerHeight) return; const key = stages[Math.min(2, Math.floor(value * 3))]; setInternal(key); onStageChange?.(key); }); };
+    const update = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => { const box = ref.current?.getBoundingClientRect(); if (!box) return; const value = Math.max(0, Math.min(1, -box.top / (box.height - innerHeight))); setScrollProgress(value); if (!renderWalkthrough && (box.top > 0 || box.bottom < innerHeight)) return; const key = stages[Math.min(2, Math.floor(value * 3))]; setInternal(key); onStageChange?.(key); }); };
     window.addEventListener('scroll', update, { passive:true }); window.addEventListener('resize', update); update(); return () => { cancelAnimationFrame(frame); window.removeEventListener('scroll', update); window.removeEventListener('resize', update); };
-  }, [pin, onStageChange]);
+  }, [pin, onStageChange, renderWalkthrough]);
   useLayoutEffect(() => {
     const previous = previousStage.current; previousStage.current = stage;
-    if (!pin || settings.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches) { setOutgoing(null); return; }
+    if (renderWalkthrough || !pin || settings.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches) { setOutgoing(null); return; }
     if (previous === stage) return;
     // Source Smart Animate/dissolve is 400ms ease-out. Preserve the outgoing layer
     // while the incoming content appears, so the section never fades to blank.
@@ -76,9 +95,15 @@ export function PinnedWorkflow({ stage: given, onStageChange, onExplore, motion,
     const content = ref.current?.querySelector('[data-workflow-active] > .ov-workflow-section');
     const animation = content?.animate([{ opacity:0 }, { opacity:1 }], { duration:400, easing:'cubic-bezier(0,0,.58,1)' });
     return () => animation?.cancel();
-  }, [stage, pin, settings.reduceMotion]);
+  }, [stage, pin, renderWalkthrough, settings.reduceMotion]);
   const visual = useMaterial({ material, glassFrost, reduceTransparency, className, style }, 'pinned-workflow');
-  return <section {...rest} {...visual} ref={ref} data-pinned={pin || undefined} data-presentation={presentation} data-stage={stage} data-progress={progress}><div className="ov-pinned-viewport"><header className="ov-pinned-heading"><SectionLabel>How it works</SectionLabel><h2>From first connection to shared impact.</h2><p>Find volunteer partners, build relationships, and coordinate opportunities together.</p></header><div className="ov-workflow-progress" role="group" aria-label={`Step ${phase + 1} of 3; scroll progress ${Math.round(progress * 100)}%`}>{stages.map((key,index) => <button key={key} type="button" aria-label={workflowContent[key].label} aria-pressed={stage === key} onClick={() => jump(key)}><span aria-hidden="true" style={{transform:`scaleX(${Math.max(0,Math.min(1,progress * 3 - index))})`}}/></button>)}</div>{pin || presentation === 'stage' ? <div className="ov-pinned-stage"><div data-workflow-active><WorkflowSection material={material} glassFrost={glassFrost} reduceTransparency={reduceTransparency} stage={stage} onStageChange={jump} onExplore={onExplore}/></div>{pin && outgoing && <div key={outgoing} className="ov-pinned-exiting" aria-hidden="true" inert onAnimationEnd={() => setOutgoing(null)}><WorkflowSection material={material} glassFrost={glassFrost} reduceTransparency={reduceTransparency} stage={outgoing}/></div>}</div> : stages.map(key => <WorkflowSection key={key} material={material} glassFrost={glassFrost} reduceTransparency={reduceTransparency} stage={key} onStageChange={next => { setStage(next); ref.current?.querySelector<HTMLElement>(`.ov-workflow-section[data-stage="${next}"]`)?.scrollIntoView({behavior:'instant',block:'start'}); }} onExplore={onExplore}/>)}<small className="ov-scroll-caption">Scroll to explore · 0{phase + 1} / 03 · {Math.round(progress * 100)}%</small></div></section>;
+  if (renderWalkthrough) return <section {...rest} {...visual} ref={ref} data-pinned={pin || undefined} data-stage={stage} data-progress={progress}>
+    <div className="ov-pinned-viewport">
+      <WorkflowHeading/>
+      {renderWalkthrough({ stage, scrollProgress: pin ? progress : undefined, selectStage: jump })}
+    </div>
+  </section>;
+  return <section {...rest} {...visual} ref={ref} data-pinned={pin || undefined} data-presentation={presentation} data-stage={stage} data-progress={progress}><div className="ov-pinned-viewport"><WorkflowHeading/><div className="ov-workflow-progress" role="group" aria-label={`Step ${phase + 1} of 3; scroll progress ${Math.round(progress * 100)}%`}>{stages.map((key,index) => <button key={key} type="button" aria-label={workflowContent[key].label} aria-pressed={stage === key} onClick={() => jump(key)}><span aria-hidden="true" style={{transform:`scaleX(${Math.max(0,Math.min(1,progress * 3 - index))})`}}/></button>)}</div>{pin || presentation === 'stage' ? <div className="ov-pinned-stage"><div data-workflow-active><WorkflowSection material={material} glassFrost={glassFrost} reduceTransparency={reduceTransparency} stage={stage} onStageChange={jump} onExplore={onExplore}/></div>{pin && outgoing && <div key={outgoing} className="ov-pinned-exiting" aria-hidden="true" inert onAnimationEnd={() => setOutgoing(null)}><WorkflowSection material={material} glassFrost={glassFrost} reduceTransparency={reduceTransparency} stage={outgoing}/></div>}</div> : stages.map(key => <WorkflowSection key={key} material={material} glassFrost={glassFrost} reduceTransparency={reduceTransparency} stage={key} onStageChange={next => { setStage(next); ref.current?.querySelector<HTMLElement>(`.ov-workflow-section[data-stage="${next}"]`)?.scrollIntoView({behavior:'instant',block:'start'}); }} onExplore={onExplore}/>)}<small className="ov-scroll-caption">Scroll to explore · 0{phase + 1} / 03 · {Math.round(progress * 100)}%</small></div></section>;
 }
 const avatar = new URL('../assets/website/db6ec.png', import.meta.url).href;
 export type HeroWorkflowSceneProps = Visual & { stage?: WorkflowStage; onStageChange?: (stage: WorkflowStage) => void; onExplore?: (stage: WorkflowStage) => void; size?: 'regular' | 'compact' };
