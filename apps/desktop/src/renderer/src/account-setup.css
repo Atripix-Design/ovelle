@@ -35,21 +35,24 @@
 .organization-setup__event-wash { position: absolute; inset: 0; background: var(--setup-art-wash); }
 .organization-setup__wave, .organization-setup__wave-field { position: absolute; inset: 0; pointer-events: none; }
 /* A single viewport keeps each SVG dash in the same coordinate system across both layouts.
-   The crop and drawing travel separately so the crop edge always stops at the page midpoint. */
+   The feathered mask and drawing travel separately so the crop stops at the page midpoint. */
 :is([data-event-preview], [data-account-review]) .organization-setup__wave {
   position: fixed; inset: 0 auto auto 0; width: 100vw; height: 100svh;
-  clip-path: inset(0 0 0 50%);
-  --tide-top: 0px; --tide-height: 97svh; --tide-event-x: 27vw; --tide-event-y: var(--workflow-header-height);
+  mask: linear-gradient(to right, transparent, black 8vw) 50vw 0 / 200% 100% no-repeat;
+  --tide-scale-x: 1; --tide-top: 0px; --tide-height: 97svh; --tide-event-x: 14vw; --tide-event-y: -4svh;
 }
 :is([data-event-preview], [data-account-review]) .organization-setup__wave-field {
   inset: var(--tide-top) -3% auto -7%; height: var(--tide-height);
-  transform: translate(var(--tide-event-x), var(--tide-event-y));
+  transform-origin: left center;
+  transform: translate(var(--tide-event-x), var(--tide-event-y)) scaleX(var(--tide-scale-x));
 }
-.organization-setup[data-wave-expanded] .organization-setup__wave { clip-path: inset(0); }
+.organization-setup[data-wave-expanded] .organization-setup__wave { mask-position: -8vw 0; }
 .organization-setup[data-wave-expanded] .organization-setup__wave-field { transform: translate(0, 0); }
-:is([data-event-preview], [data-account-review]) .organization-setup__tide { overflow: visible; color: #2789d3; stroke-width: 1.4px; }
-:is([data-event-preview], [data-account-review]) .organization-setup__tide path:nth-last-child(-n+3) { opacity: .76; }
-:is([data-event-preview], [data-account-review]) .organization-setup__tide stop:first-child { stop-opacity: .35; }
+/* The split screens need stronger ink over their blue wash. Ease back to the
+   lighter account ink as the same ribbons travel under the glass. */
+[data-wave-expanded] .organization-setup__tide { color: #2789d3; stroke-width: 1.4px; }
+.organization-setup__tide path:nth-last-child(-n+3) { opacity: .76; }
+.organization-setup__tide stop:first-child { stop-opacity: .35; }
 [data-account-review] .organization-setup__content { display: flex; flex: 1; flex-direction: column; gap: 0; padding: 24px 0 48px; }
 [data-account-review] .organization-setup__tracker { flex-shrink: 0; }
 [data-account-review] .organization-setup__stack { width: min(84%, 1040px); margin: auto; padding-block: 24px; }
@@ -80,8 +83,11 @@
 .organization-setup :is(.organization-setup__wave,.organization-setup__wave-field,.organization-setup__event-wash,.organization-setup__event-preview,.ov-workspace-folio,.ov-folio-dock,.ov-folio-actions),
 .organization-setup .organization-setup__art::before { transition-property: none; }
 @media (prefers-reduced-motion: no-preference) {
+  [data-wave-moving]:not([data-reduce-motion]) .organization-setup__tide {
+    transition: color 1800ms ease, stroke-width 1800ms ease;
+  }
   [data-wave-moving]:not([data-reduce-motion]) .organization-setup__wave {
-    transition: clip-path 1800ms cubic-bezier(.45,0,.25,1);
+    transition: mask-position 1800ms cubic-bezier(.45,0,.25,1);
   }
   [data-wave-moving]:not([data-reduce-motion]) .organization-setup__wave-field {
     transition: transform 1800ms cubic-bezier(.45,0,.25,1);
@@ -117,9 +123,6 @@
   }
   [data-account-review] .organization-setup__stack[data-direction] { animation: none; }
 }
-@media (max-width: 720px) {
-  .organization-setup[data-event-preview] .organization-setup__content { position: relative; z-index: 1; }
-}
 @media (max-width: 760px) {
   [data-account-review] .organization-setup__stack > form { display: flex; flex-direction: column; align-items: stretch; gap: 18px; }
   [data-account-review] .organization-setup__content { padding-bottom: 24px; }
@@ -131,9 +134,25 @@
   [data-account-review] > .organization-setup__art::before { width: 135%; height: 84%; left: 19%; top: 0; }
   :is([data-event-preview], [data-account-review]) .organization-setup__wave {
     --tide-top: clamp(192px, 24svh, 224px); --tide-height: clamp(160px, 21svh, 208px);
-    --tide-event-x: 44vw; --tide-event-y: calc(92svh - var(--tide-top) - var(--tide-height));
+    --tide-event-x: 20vw; --tide-event-y: calc(92svh - var(--tide-top) - var(--tide-height));
   }
   :is([data-event-preview], [data-account-review]) .organization-setup__wave-field { left: -24%; right: -15%; }
+}
+@media (max-width: 720px) {
+  .organization-setup:not([data-account-review]) { position: relative; }
+  .organization-setup[data-event-preview] .organization-setup__content { gap: 72px; }
+  .organization-setup:not([data-wave-expanded]) .organization-setup__tide { stroke-width: 1.35px; }
+  .organization-setup:not([data-account-review]) .organization-setup__content { position: relative; z-index: 1; }
+  .organization-setup:not([data-event-preview], [data-account-review]) > .organization-setup__art {
+    display: block; position: absolute; inset: 0 0 auto 50%; height: 120px; background: transparent;
+    mask-image: linear-gradient(to right, transparent, black 35%);
+  }
+  .organization-setup:not([data-event-preview], [data-account-review]) .organization-setup__wave-field { bottom: 16px; }
+
+  :is([data-event-preview], [data-account-review]) .organization-setup__wave {
+    --tide-scale-x: .64; --tide-event-x: 44vw;
+    --tide-event-y: calc(var(--workflow-header-height) + 114px - var(--tide-top) - var(--tide-height));
+  }
 }
 .workflow-app[data-organization-setup] > .workflow-topbar[data-reduce-transparency] { background: var(--ov-surface-default); backdrop-filter: none; }
 @media (prefers-reduced-transparency: reduce) {

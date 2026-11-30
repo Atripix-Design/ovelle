@@ -101,7 +101,9 @@
   width: 100%;
   height: 100%;
   pointer-events: none;
-  color: #55adf2;
+  overflow: visible;
+  color: #096da8;
+  stroke-width: 1.9px;
   transform-origin: right bottom;
   animation: organization-setup-tide-drift var(--tide-duration) ease-in-out infinite alternate;
 }

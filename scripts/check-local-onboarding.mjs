@@ -11,6 +11,22 @@ const packagedBinary = process.env.OVELLE_PACKAGED_DESKTOP_BINARY
 const binary = packagedBinary || process.env.OVELLE_ELECTRON_BINARY || createRequire(import.meta.url)('electron')
 const userData = await mkdtemp(join(tmpdir(), 'ovelle-guest-e2e-'))
 const skipData = await mkdtemp(join(tmpdir(), 'ovelle-guest-skip-'))
+// Compare actual painted pixels with the same frame without its decorative wave.
+// Averaging the red-channel difference isolates the blue ink from the wash and card.
+async function waveContrast(page, clip) {
+  const wave = page.locator('.organization-setup__wave')
+  const visible = await page.screenshot({ clip })
+  await wave.evaluate(layer => { layer.style.visibility = 'hidden' })
+  try {
+    const hidden = await page.screenshot({ clip })
+    const difference = await sharp(visible).composite([{ input: hidden, blend: 'difference' }]).png().toBuffer()
+    const { channels } = await sharp(difference).stats()
+    return channels[0].mean
+  } finally {
+    await wave.evaluate(layer => { layer.style.removeProperty('visibility') })
+  }
+}
+
 let app
 try {
   async function launch(dataDir = userData) {
@@ -26,10 +42,17 @@ try {
   }
   let page = await launch()
   await page.getByRole('heading', { name: 'Create your organization' }).waitFor()
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const rightHalf = { x: 960, y: 0, width: 960, height: 1080 }
+  assert.ok(await waveContrast(page, rightHalf) > 3, 'The organization ribbon reads against the wash at 1080p')
   await page.getByLabel('Organization name').fill('Local Harbor')
   await page.getByLabel('Organization contact email').fill('team@example.org')
   await page.getByLabel('Home office address').fill('1 Main Street, Tampa')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.getByLabel('Program title').waitFor()
+  assert.ok(await waveContrast(page, rightHalf) > 3, 'The event ribbon is visible outside the preview card at 1080p')
+  await page.setViewportSize({ width: 1100, height: 760 })
   await page.getByLabel('Program title').fill('Community Pantry')
   await page.getByLabel('Event address').fill('2 Event Street, Tampa')
   await page.getByLabel('Description').fill('Bad\u0001description')
@@ -190,15 +213,8 @@ try {
     [390, 780, { x: 0, y: 220, width: 360, height: 200 }],
   ]) {
     await page.setViewportSize({ width, height })
-    const region = { clip }
-    const wave = art.locator('.organization-setup__wave')
-    const visible = await page.screenshot(region)
-    await wave.evaluate(layer => { layer.style.visibility = 'hidden' })
-    const hidden = await page.screenshot(region)
-    await wave.evaluate(layer => { layer.style.removeProperty('visibility') })
-    const difference = await sharp(visible).composite([{ input: hidden, blend: 'difference' }]).png().toBuffer()
-    const { channels } = await sharp(difference).stats()
-    assert.ok(channels[0].mean > 1, `Account wave barely visible at ${width}px: ${channels[0].mean}`)
+    const contrast = await waveContrast(page, clip)
+    assert.ok(contrast > 1, `Account wave barely visible at ${width}px: ${contrast}`)
   }
   await page.setViewportSize({ width: 1100, height: 760 })
   await page.emulateMedia({ reducedMotion: null })

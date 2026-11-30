@@ -100,7 +100,10 @@ try {
   for (const width of [320, 390, 721, 1024, 1440, 1920]) {
     await page.setViewportSize({ width, height: 1080 })
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'Overflow at ' + width)
-    assert.equal(await art.isVisible(), width > 720)
+    const panel = await art.boundingBox()
+    const pageWidth = await page.evaluate(() => document.documentElement.clientWidth)
+    assert.ok(panel && panel.height > 0 && Math.abs(panel.x - pageWidth / 2) < 1,
+      'The organization wave has a visible right-hand panel at ' + width)
   }
   await field('Organization name').fill('Harbor Community Center ')
   await field('Organization contact email').fill('team@example.org')
