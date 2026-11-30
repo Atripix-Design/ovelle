@@ -11,6 +11,11 @@ const packagedBinary = process.env.OVELLE_PACKAGED_DESKTOP_BINARY
 const binary = packagedBinary || process.env.OVELLE_ELECTRON_BINARY || createRequire(import.meta.url)('electron')
 const userData = await mkdtemp(join(tmpdir(), 'ovelle-guest-e2e-'))
 const skipData = await mkdtemp(join(tmpdir(), 'ovelle-guest-skip-'))
+async function meanRedDifference(first, second) {
+  const difference = await sharp(first).composite([{ input: second, blend: 'difference' }]).png().toBuffer()
+  const { channels } = await sharp(difference).stats()
+  return channels[0].mean
+}
 // Compare actual painted pixels with the same frame without its decorative wave.
 // Averaging the red-channel difference isolates the blue ink from the wash and card.
 async function waveContrast(page, clip) {
@@ -19,9 +24,7 @@ async function waveContrast(page, clip) {
   await wave.evaluate(layer => { layer.style.visibility = 'hidden' })
   try {
     const hidden = await page.screenshot({ clip })
-    const difference = await sharp(visible).composite([{ input: hidden, blend: 'difference' }]).png().toBuffer()
-    const { channels } = await sharp(difference).stats()
-    return channels[0].mean
+    return await meanRedDifference(visible, hidden)
   } finally {
     await wave.evaluate(layer => { layer.style.removeProperty('visibility') })
   }
@@ -41,6 +44,7 @@ try {
     return page
   }
   let page = await launch()
+  await page.setViewportSize({ width: 1100, height: 760 })
   const opening = page.locator('.ov-launch')
   await page.getByRole('heading', { name: 'Ovelle', exact: true }).waitFor()
   await page.waitForFunction(() => typeof document.querySelector('.ov-launch__title')?.getAnimations()[0]?.startTime === 'number')
@@ -56,6 +60,14 @@ try {
   assert.equal(typeof motion.titleStart, 'number')
   assert.equal(motion.letters.map(letter => letter.text).join(''), 'Loading')
   assert.ok(motion.letters.every((letter, index, letters) => !index || letter.delay > letters[index - 1].delay))
+  // Sample the wave field below and to the right of the title and Loading text.
+  const openingWaveClip = { x: 740, y: 390, width: 320, height: 320 }
+  await page.waitForFunction(start => document.timeline.currentTime - start >= 2600, motion.titleStart)
+  const earlyWave = await page.screenshot({ clip: openingWaveClip })
+  await page.waitForFunction(start => document.timeline.currentTime - start >= 3400, motion.titleStart)
+  const lateWave = await page.screenshot({ clip: openingWaveClip })
+  const waveMovement = await meanRedDifference(earlyWave, lateWave)
+  assert.ok(waveMovement > 2, `The opening waves should still be visibly moving late in the hold. Pixel difference: ${waveMovement.toFixed(2)}`)
   const fade = await page.waitForFunction(() => {
     const workspace = document.querySelector('.workflow-app')
     const transition = document.querySelector('.desktop-launch')?.getAnimations()[0]

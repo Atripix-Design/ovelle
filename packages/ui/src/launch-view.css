@@ -61,15 +61,41 @@
     color: var(--ov-launch-ink);
     stroke-width: clamp(1.15px, .13vw, 2.2px);
     opacity: var(--ribbon-opacity);
+    transform-origin: 65% 82%;
   }
 
-  .ov-launch__ribbon[data-plane="back"] { --ribbon-opacity: .6; --ribbon-travel: 4%; --ribbon-delay: 0ms; }
-  .ov-launch__ribbon[data-plane="middle"] { --ribbon-opacity: .86; --ribbon-travel: 6%; --ribbon-delay: 105ms; }
-  .ov-launch__ribbon[data-plane="front"] { --ribbon-opacity: .98; --ribbon-travel: 8%; --ribbon-delay: 190ms; }
+  .ov-launch__ribbon[data-plane="back"] {
+    --ribbon-opacity: .6;
+    --ribbon-delay: 0ms;
+    --ribbon-lift: 3.5%;
+    --ribbon-skew: .7deg;
+    --ribbon-period: 5400ms;
+    --ribbon-phase: -1450ms;
+  }
+
+  .ov-launch__ribbon[data-plane="middle"] {
+    --ribbon-opacity: .86;
+    --ribbon-delay: 105ms;
+    --ribbon-lift: 5%;
+    --ribbon-skew: 1.3deg;
+    --ribbon-period: 4800ms;
+    --ribbon-phase: -650ms;
+  }
+
+  .ov-launch__ribbon[data-plane="front"] {
+    --ribbon-opacity: .98;
+    --ribbon-delay: 190ms;
+    --ribbon-lift: 6.5%;
+    --ribbon-skew: 1.8deg;
+    --ribbon-period: 4400ms;
+    --ribbon-phase: -2900ms;
+  }
 
   @media (prefers-reduced-motion: no-preference) {
     .ov-launch:not([data-ovelle-reduced-motion]) .ov-launch__ribbon {
-      animation: ov-launch-swell 2100ms cubic-bezier(.23, 1, .32, 1) var(--ribbon-delay) both;
+      /* Let the ink arrive once while the separate roll keeps moving until the view unmounts. */
+      animation: ov-launch-swell 850ms cubic-bezier(.23, 1, .32, 1) var(--ribbon-delay) both,
+        ov-launch-current var(--ribbon-period) ease-in-out var(--ribbon-phase) infinite alternate;
     }
     .ov-launch:not([data-ovelle-reduced-motion]) .ov-launch__title {
       animation: ov-launch-wordmark 1220ms cubic-bezier(.23, 1, .32, 1) both;
@@ -82,7 +108,12 @@
   }
 
   @keyframes ov-launch-swell {
-    from { opacity: .13; transform: translate(-3%, var(--ribbon-travel)); }
+    from { opacity: 0; }
+  }
+
+  @keyframes ov-launch-current {
+    from { transform: translate(-2%, var(--ribbon-lift)) skewY(var(--ribbon-skew)); }
+    to { transform: translate(2%, calc(-1 * var(--ribbon-lift))) skewY(calc(-1 * var(--ribbon-skew))); }
   }
 
   @keyframes ov-launch-wordmark {

@@ -73,7 +73,7 @@ The path is relative to that stylesheet; adjust it for your project. In this mon
 | `LaunchView` | `className` |
 | `TideRibbons` | `className` applied to each decorative SVG layer |
 
-`<LaunchView />` is the full-window Ovelle wordmark, waves, and Loading status used at Electron startup. The renderer holds it for at least 4.2 seconds and fades it over the destination. The view follows the provider's light or dark theme. With provider or system reduced motion, the artwork and Loading text stay still. Assistive technology reads Loading as a single status. The backdrop is opaque, and glass, frost, skeleton placeholders, and interaction states are inapplicable.
+`<LaunchView />` is the full-window Ovelle wordmark, waves, and Loading status used at Electron startup. The renderer holds it for at least 4.2 seconds and fades it over the destination. The three wave layers keep rolling at different speeds through the hold and fade. The view follows the provider's light or dark theme. With provider or system reduced motion, the artwork and Loading text stay still. Assistive technology reads Loading as a single status. The backdrop is opaque, and glass, frost, skeleton placeholders, and interaction states are inapplicable.
 
 `<TideRibbons className="your-ribbon-class" />` renders the same three decorative wave layers used in onboarding. The caller styles the `data-plane` layers and owns any motion. The SVGs are hidden from assistive technology.
 
