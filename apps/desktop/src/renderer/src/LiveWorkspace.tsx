@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, EmptyState, Field, LoadingBoundary, glassVariables, useOvelleSettings } from "@ovelle/ui";
+import { Button, EmptyState, Field, LaunchView, LoadingBoundary, glassVariables, useOvelleSettings } from "@ovelle/ui";
 import ScheduleEditor from "./ScheduleEditor";
 import ReadinessEvidence from "./ReadinessEvidence";
 import ReadinessIntake from "./ReadinessIntake";
@@ -13,6 +13,8 @@ import type { WorkspaceView } from "./WorkspaceNavigation";
 import "./workspace.css";
 
 declare const __OVELLE_ONBOARDING_PREVIEW__: boolean;
+
+const launchDurationMs = 900;
 
 type Bridge = {
   status: () => Promise<{ signedIn: boolean; guest?: boolean; guestAvailable?: boolean }>;
@@ -130,6 +132,12 @@ const emptyWorkspaceTitle: Partial<Record<WorkspaceView, string>> = {
 export default function LiveWorkspace() {
   const api = window.ovelleWorkflow;
   const { glassFrost, reduceTransparency } = useOvelleSettings();
+  const [opening, setOpening] = useState(true);
+  useEffect(() => {
+    // The opener plays alongside startup and hands off even if the bridge is still checking.
+    const timer = window.setTimeout(() => setOpening(false), launchDurationMs);
+    return () => window.clearTimeout(timer);
+  }, []);
   const [entryDraftOpen, setEntryDraftOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const previewButton = useRef<HTMLButtonElement>(null);
@@ -549,6 +557,8 @@ export default function LiveWorkspace() {
     setSelectedShift(item);
     navigate(destination);
   };
+
+  if (opening) return <LaunchView className="desktop-launch" />;
 
   return (
     <div className="workflow-app" data-workspace={hasWorkspace || undefined} data-organization-setup={settingUp || previewOpen || undefined}

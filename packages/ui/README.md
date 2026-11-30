@@ -70,6 +70,12 @@ The path is relative to that stylesheet; adjust it for your project. In this mon
 | `EmptyState` | `title`, children, `icon`, `action`, `size`, `align`, content/action slot classes |
 | `Skeleton` | children (real layout), `shape`, `width`, `height`, `animated` |
 | `SkeletonRegion` | one accessible loading `label`, children |
+| `LaunchView` | `className` |
+| `TideRibbons` | `className` applied to each decorative SVG layer |
+
+`<LaunchView />` is the full-window Ovelle wordmark and wave artwork used at Electron startup. The renderer owns when to show it and when to hand off to the app. The view follows the provider's light or dark theme and respects provider and system reduced motion. Its backdrop is opaque. Glass, frost, loading placeholders, and interaction states do not apply to this decorative scene.
+
+`<TideRibbons className="your-ribbon-class" />` renders the same three decorative wave layers used in onboarding. The caller styles the `data-plane` layers and owns any motion. The SVGs are hidden from assistive technology.
 
 The shared site header replaces the desktop Download navigation item with a GitHub mark and label. Mobile keeps Download and adds GitHub inside the dropdown. `githubHref` selects the repository; pass `null` to either navigation component to opt out. Get Ovelle continues to use the Download destination. `GitHubLink` composes `NavigationItem`, inherits material, frost, transparency and theme settings, supports `className` and anchor props, and opens the repository in a new tab with `noopener noreferrer`. Its exact Figma SVG is 16×16 in both themes. Hover, press, focus and disabled feedback come from the navigation control; selected, success, error and open states are inapplicable to the external action; count loading is described below.
 

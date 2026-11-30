@@ -1,3 +1,5 @@
+import { useId } from 'react';
+
 type Anchor = readonly [x: number, crest: number, spread: number]
 
 // Each group starts on the upper contour. Spacing opens toward the viewer, and
@@ -18,7 +20,7 @@ function ribbon(plane: string, rows: number, start: Anchor, curves: readonly (re
   return { plane, lines }
 }
 
-export const tideRibbons = [
+const tideRibbons = [
   ribbon('back', 25, [-35, 769, 78], [
     [[94, 758, 44], [179, 742, 54], [258, 661, 107]],
     [[340, 553, 121], [450, 578, 86], [541, 516, 112]],
@@ -35,3 +37,34 @@ export const tideRibbons = [
     [[658, 613, 134], [720, 472, 147], [828, 519, 92]],
   ]),
 ]
+
+export type TideRibbonsProps = {
+  /** Applied to each decorative ribbon SVG so the scene can position and animate its layers. */
+  className?: string;
+};
+
+/** The decorative three-layer wave shared by Ovelle’s opening and onboarding. */
+export function TideRibbons({ className }: TideRibbonsProps) {
+  const tideId = useId();
+
+  return tideRibbons.map(({ plane, lines }) => {
+    const inkId = `${tideId}-${plane}`;
+    return (
+      <svg key={plane} className={className} data-plane={plane} viewBox="0 0 800 800" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+        <defs>
+          <linearGradient id={inkId}>
+            <stop offset="0%" stopColor="currentColor" stopOpacity="0" />
+            <stop offset="23%" stopColor="currentColor" stopOpacity=".75" />
+            <stop offset="64%" stopColor="currentColor" />
+            <stop offset="100%" stopColor="currentColor" stopOpacity=".84" />
+          </linearGradient>
+        </defs>
+        <g fill="none" stroke={`url(#${inkId})`} strokeLinecap="round">
+          {lines.map(({ path, opacity, dash, offset }) => (
+            <path key={path} d={path} opacity={opacity} strokeDasharray={dash} strokeDashoffset={offset} vectorEffect="non-scaling-stroke" />
+          ))}
+        </g>
+      </svg>
+    );
+  });
+}

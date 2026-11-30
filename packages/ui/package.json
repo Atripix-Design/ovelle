@@ -20,7 +20,8 @@
     "src/content.css",
     "src/github-link.css",
     "src/website.css",
-    "src/site-footer.css"
+    "src/site-footer.css",
+    "src/launch-view.css"
   ],
   "exports": {
     ".": {

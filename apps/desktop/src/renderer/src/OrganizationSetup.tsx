@@ -1,8 +1,7 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
-import { Button, Field, FileUpload, useOvelleSettings, WorkspaceFolio } from '@ovelle/ui'
+import { Button, Field, FileUpload, TideRibbons, useOvelleSettings, WorkspaceFolio } from '@ovelle/ui'
 import { addressLimit, useAddressSuggestions } from './onboarding-address'
-import { tideRibbons } from './onboarding-tide'
 import './organization-setup.css'
 import './account-setup.css'
 
@@ -40,7 +39,6 @@ function fieldError(key: Detail, raw: string) {
 
 /** Compose shared controls without moving the service’s passkey or write authority into the renderer. */
 export default function OrganizationSetup(props: Props) {
-  const tideId = useId()
   const setup = useRef<HTMLElement>(null)
   const [destination, setDestination] = useState<1 | 2 | null>(null)
   const { reduceMotion } = useOvelleSettings()
@@ -376,20 +374,7 @@ export default function OrganizationSetup(props: Props) {
       {step === 1 && <div className="organization-setup__event-wash" />}
       <div className="organization-setup__wave">
         <div className="organization-setup__wave-field">
-          {tideRibbons.map(({ plane, lines }) => {
-            const inkId = `${tideId}-${plane}`
-            return <svg key={plane} className="organization-setup__tide" data-plane={plane} viewBox="0 0 800 800" preserveAspectRatio="none" focusable="false">
-              <defs><linearGradient id={inkId}>
-                <stop offset="0%" stopColor="currentColor" stopOpacity="0" />
-                <stop offset="23%" stopColor="currentColor" stopOpacity=".75" />
-                <stop offset="64%" stopColor="currentColor" />
-                <stop offset="100%" stopColor="currentColor" stopOpacity=".84" />
-              </linearGradient></defs>
-              <g fill="none" stroke={`url(#${inkId})`} strokeLinecap="round">
-                {lines.map(({ path, opacity, dash, offset }) => <path key={path} d={path} opacity={opacity} strokeDasharray={dash} strokeDashoffset={offset} vectorEffect="non-scaling-stroke" />)}
-              </g>
-            </svg>
-          })}
+          <TideRibbons className="organization-setup__tide" />
         </div>
       </div>
       {step === 1 && <div className="organization-setup__event-preview" aria-hidden="true">

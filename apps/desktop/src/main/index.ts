@@ -22,6 +22,7 @@ function createWindow(): void {
     height: 760,
     minWidth: 640,
     minHeight: 480,
+    show: !workflowEnabled,
     backgroundColor: '#ffffff',
     autoHideMenuBar: true,
     // Preserve native window controls while letting the app header occupy their title bar.
@@ -35,6 +36,8 @@ function createWindow(): void {
       sandbox: true,
     },
   })
+  // Wait for the bundled renderer’s first paint before revealing the app window.
+  if (workflowEnabled) window.once('ready-to-show', () => window.show())
 
   if (process.platform === 'darwin' && !liveURL) {
     // A zoomed window still has traffic lights. Only native full screen frees their inset.
@@ -56,7 +59,11 @@ function createWindow(): void {
   } else if (process.env.ELECTRON_RENDERER_URL) {
     void window.loadURL(process.env.ELECTRON_RENDERER_URL)
   } else {
-    void window.loadFile(join(currentDir, '../renderer/index.html'))
+    void window.loadFile(join(currentDir, '../renderer/index.html')).catch(error => {
+      if (window.isDestroyed()) return
+      console.error('Could not load the Ovelle renderer', error)
+      window.show()
+    })
   }
 }
 

@@ -70,5 +70,9 @@ export { SiteFooter } from './site-footer.js';
 export type { SiteFooterProps, SiteFooterLinkGroup, SiteFooterLink } from './site-footer.js';
 
 export { mountFooterTide } from './footer-tide.js';
+export { LaunchView } from './launch-view.js';
+export type { LaunchViewProps } from './launch-view.js';
+export { TideRibbons } from './tide-ribbons.js';
+export type { TideRibbonsProps } from './tide-ribbons.js';
 export { WorkspaceFolio } from './workspace-folio.js';
 export type { WorkspaceFolioProps } from './workspace-folio.js';

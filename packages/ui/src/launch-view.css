@@ -1,0 +1,77 @@
+@layer components {
+  .ov-launch {
+    --ov-launch-water: #b2dff5;
+    --ov-launch-foam: #e6f6ff;
+    --ov-launch-ink: #0976b2;
+    position: relative;
+    display: grid;
+    grid-template-rows: 44fr 56fr;
+    justify-items: center;
+    min-block-size: 100dvh;
+    overflow: clip;
+    isolation: isolate;
+    background:
+      radial-gradient(ellipse at 22% 43%, var(--ov-surface-default), transparent 64%),
+      linear-gradient(180deg, var(--ov-surface-default) 7%, var(--ov-launch-foam) 56%, var(--ov-launch-water));
+    color: var(--ov-text-primary);
+  }
+
+  .ov-launch[data-ovelle-theme="dark"] {
+    --ov-launch-water: #183e59;
+    --ov-launch-foam: #112a40;
+    --ov-launch-ink: #82c9f4;
+  }
+
+  .ov-launch__title {
+    grid-row: 1;
+    align-self: end;
+    transform: translateY(50%);
+    margin: 0;
+    padding-inline-end: .065em;
+    font: 600 clamp(72px, 11vmin, 150px)/.9 Inter, sans-serif;
+    letter-spacing: -.066em;
+    user-select: none;
+  }
+
+  .ov-launch__waves {
+    position: absolute;
+    inset: 3% -5% -1%;
+    z-index: -1;
+    pointer-events: none;
+  }
+
+  .ov-launch__ribbon {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    color: var(--ov-launch-ink);
+    stroke-width: clamp(1.15px, .13vw, 2.2px);
+    opacity: var(--ribbon-opacity);
+  }
+
+  .ov-launch__ribbon[data-plane="back"] { --ribbon-opacity: .6; --ribbon-travel: 4%; }
+  .ov-launch__ribbon[data-plane="middle"] { --ribbon-opacity: .86; --ribbon-travel: 6%; }
+  .ov-launch__ribbon[data-plane="front"] { --ribbon-opacity: .98; --ribbon-travel: 8%; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .ov-launch:not([data-ovelle-reduced-motion]) .ov-launch__ribbon {
+      animation: ov-launch-swell 820ms cubic-bezier(.19, 1, .22, 1) both;
+    }
+    .ov-launch:not([data-ovelle-reduced-motion]) .ov-launch__title {
+      animation: ov-launch-wordmark 520ms cubic-bezier(.19, 1, .22, 1) both;
+    }
+  }
+
+  @keyframes ov-launch-swell {
+    from { opacity: .16; transform: translate(-2%, var(--ribbon-travel)); }
+  }
+
+  @keyframes ov-launch-wordmark {
+    from { opacity: .65; transform: translateY(calc(50% + 8px)); }
+  }
+
+  @media (forced-colors: active) {
+    .ov-launch { background: Canvas; color: CanvasText; --ov-launch-ink: CanvasText; }
+  }
+}
