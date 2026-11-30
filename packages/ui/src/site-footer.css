@@ -2,6 +2,8 @@
   .ov-site-footer {
     --ov-footer-sky: #e7f4fc;
     --ov-footer-rule: #aac9dc;
+    --ov-footer-tide-height: clamp(196px, 22vw, 235px);
+    --ov-footer-meta-height: 60px;
     position: relative;
     isolation: isolate;
     overflow: clip;
@@ -17,9 +19,9 @@
   }
   .ov-footer-tide {
     position: absolute;
-    inset: 0;
+    inset: auto 0 0;
     width: 100%;
-    height: 100%;
+    height: var(--ov-footer-tide-height);
     pointer-events: none;
   }
   .ov-footer-inner {
@@ -38,7 +40,8 @@
     align-items: start;
     gap: 3rem;
     position: relative;
-    padding-block: clamp(48px, 6vw, 78px) 38px;
+    /* Reserve the tide band after the longest column, including wrapped links. */
+    padding-block: clamp(48px, 6vw, 78px) calc(var(--ov-footer-tide-height) - var(--ov-footer-meta-height) + 16px);
   }
   .ov-footer-brand { display: grid; justify-items: start; gap: 12px; }
   .ov-site-footer .ov-footer-wordmark {
@@ -59,7 +62,7 @@
     text-wrap: balance;
   }
   .ov-footer-tagline, .ov-footer-group a { text-shadow: 0 0 4px var(--ov-footer-sky), 0 0 7px var(--ov-footer-sky); }
-  .ov-footer-nav { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(18px, 4vw, 55px); }
+  .ov-footer-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: clamp(18px, 4vw, 55px); }
   .ov-site-footer .ov-footer-group h2 {
     margin: 0 0 8px;
     padding-block: 0 12px;
@@ -97,7 +100,7 @@
     border-radius: 3px;
   }
   .ov-footer-meta {
-    min-height: 60px;
+    min-height: var(--ov-footer-meta-height);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -111,8 +114,8 @@
   .ov-footer-meta small, .ov-site-footer .ov-footer-motion { font-size: 12px; line-height: 1.5; }
   .ov-site-footer .ov-footer-motion { min-height: 44px; touch-action: manipulation; }
   @media (max-width: 700px) {
-    .ov-footer-inner { min-height: clamp(630px, 86svh, 780px); }
-    .ov-footer-content { grid-template-columns: minmax(0, 1fr); gap: 36px; padding-block: 40px 135px; }
+    .ov-footer-inner { min-height: 0; }
+    .ov-footer-content { grid-template-columns: minmax(0, 1fr); gap: 36px; padding-block-start: 40px; }
     .ov-footer-brand { gap: 10px; }
     .ov-footer-nav { gap: 24px; }
   }

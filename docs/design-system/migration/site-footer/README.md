@@ -40,6 +40,8 @@ Compare composition, palette and spacing across the source exports and browser c
 
 The footer is static content, outside the independent release-catalog loading boundary. No footer skeleton, async error or success states are applicable. Theme changes are inherited from the provider. The sea is an opaque three-ink artwork. Material, frost and reduced transparency are passed to the motion Switch. Paused, running and system-reduced motion are intentionally separate. The Penpot waveform is a phase sample with editable character paths, not a simulation. Browser motion varies slightly between visits.
 
+The live footer reserves a separate tide band below the tallest navigation column so the policy links stay readable at every supported width. The saved Penpot captures above predate the additional footer links.
+
 ```sh
 npm run build -w @ovelle/ui
 npm run dev -w @ovelle/web -- --host 0.0.0.0 --port 4388 --strictPort

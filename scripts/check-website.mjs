@@ -25,7 +25,14 @@ try {
     await page.waitForURL(new URL(destination, base).href, { timeout: 5000 });
     await page.waitForFunction(() => document.activeElement?.id === 'download');
     const options = page.getByRole('group', { name: 'Download platform' });
+    await options.getByRole('button', { name: 'All downloads' }).click();
     await page.getByRole('link', { name: 'Download for Mac' }).waitFor();
+    const apple = page.locator('.ov-download-card [data-platform-mark="macOS"]');
+    const windows = page.locator('.ov-download-card [data-platform-mark="Windows"]');
+    assert.ok(await apple.isVisible());
+    assert.ok(await windows.isVisible());
+    assert.notEqual(await apple.locator('path').getAttribute('d'), await windows.locator('path').getAttribute('d'));
+    assert.equal(await windows.locator('..').getAttribute('aria-hidden'), 'true');
     assert.ok(await options.evaluate(node => {
       const { top, bottom } = node.getBoundingClientRect();
       return top >= 0 && bottom <= innerHeight;

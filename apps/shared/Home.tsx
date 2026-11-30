@@ -34,7 +34,7 @@ const footerProduct: SiteFooterLinkGroup = { label: 'Explore', links: [
 const footerResources = (desktop: boolean, additionalLinks: readonly SiteFooterLink[]): SiteFooterLinkGroup => ({ label: 'Resources', links: [
   { label: 'Questions', href: '#questions' },
   ...(!desktop ? [
-    { label: 'Account sign-in', href: '/account/sign-in' },
+    ...(environment === 'development' ? [{ label: 'Account sign-in', href: '/account/sign-in' }] : []),
     { label: 'Image credits', href: '/image-credits' },
   ] : []),
   { label: 'GitHub', href: ovelleRepositoryUrl },
