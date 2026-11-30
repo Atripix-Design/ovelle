@@ -156,6 +156,8 @@ try {
     await faq.locator('summary').click(); assert.equal(await faq.getAttribute('open'), '');
     await faq.hover(); assert.equal(await faq.getAttribute('open'), '');
     await faq.locator('summary').click();
+    assert.equal(await page.locator('#questions').getByText('Can I explore Ovelle on the web?', { exact: true }).count(), 0);
+    assert.equal(await page.locator('#questions').getByText('Can I try Ovelle without an account?', { exact: true }).count(), 0);
     const supportQuestion = page.locator('#questions summary').filter({ hasText: 'How do I get help with Ovelle?' });
     await supportQuestion.click();
     const support = page.locator('#questions').getByRole('link', { name: 'support@ovelle.org' });
