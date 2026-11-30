@@ -46,7 +46,7 @@ try {
     await page.close();
   }
   console.log('Download aliases land at the homepage options with focus and the requested motion');
-  for (const width of [1440, 1024, 768, 390, 320]) {
+  for (const width of [1920, 1440, 1301, 1024, 768, 390, 320]) {
     const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });
     const errors = []; page.on('pageerror', e => errors.push(e.message));
     await page.goto(base); await page.evaluate(() => document.fonts.ready);
@@ -57,11 +57,20 @@ try {
     assert.equal(await page.locator('.home img').evaluateAll(nodes => nodes.every(n => n.complete && n.naturalWidth > 0)), true, 'Source assets loaded');
     const hero = page.getByRole('region', { name: 'Meet Ovelle' });
     const preview = hero.locator('.home-app-excerpt');
-    const screenshot = preview.getByRole('img', { name: /day-of roster for Riverside cleanup/ });
-    await screenshot.waitFor();
-    assert.match(await screenshot.getAttribute('src'), /day-of-roster.*\.webp/);
-    assert.equal(await screenshot.getAttribute('draggable'), 'false');
-    assert.equal(await preview.getByRole('button').count(), 0, 'Screenshot has no focusable app controls');
+    await hero.getByRole('img', { name: /day-of roster for Riverside cleanup/ }).waitFor();
+    assert.equal(await preview.locator('img').count(), 0, 'The excerpt is not an image file');
+    assert.equal(await preview.locator('.home-app-row').count(), 3);
+    assert.equal(await preview.locator('.home-app-row-action').count(), 3, 'The roster uses real controls as visual elements');
+    const row = preview.locator('.home-app-row').first();
+    assert.equal(await row.locator('.home-app-person strong').innerText(), 'Avery Chen');
+    assert.equal(await row.locator('.home-app-person span').innerText(), 'Trail lead · ready');
+    assert.equal(await row.locator('.home-app-presence').innerText(), 'on site');
+    const person = row.locator('.home-app-person');
+    const roleIsBesideName = await person.evaluate(node => node.children[0].offsetLeft < node.children[1].offsetLeft);
+    assert.equal(roleIsBesideName, await preview.evaluate(node => node.offsetWidth >= 500), 'Wide rows use columns and narrow rows stack identity');
+    assert.equal(await preview.locator('.home-app-depiction').evaluate(node => node.inert), true);
+    assert.equal(await preview.getByRole('button').count(), 0, 'Illustration controls are not exposed');
+    assert.equal(await row.locator('button').evaluate(node => { node.focus(); return node === document.activeElement; }), false);
     assert.equal(await hero.getByText('Reset preview').count(), 0);
     const art = await preview.evaluate(node => {
       const style = getComputedStyle(node);
@@ -76,6 +85,17 @@ try {
     assert.equal(art.selectable, 'none');
     assert.equal(art.target, false, 'App excerpt does not receive pointer input');
     assert.equal(await hero.evaluate(node => getComputedStyle(node, '::before').content), 'none', 'Hero photo has no haze overlay');
+    if (width >= 1440) assert.ok(await preview.evaluate(node => node.offsetWidth > 596), 'Large desktop excerpt is wider than the previous capture');
+    const columns = await preview.locator('.home-app-row').evaluateAll(rows => rows.map(row => {
+      const rect = child => child.getBoundingClientRect();
+      const surface = row.querySelector('.ov-action-surface');
+      return { status: row.children[1].offsetLeft, action: row.children[2].offsetLeft, height: row.offsetHeight,
+        personBottom: rect(row.children[0]).bottom, rowBottom: rect(row).bottom,
+        actionFits: surface.scrollWidth <= surface.clientWidth };
+    }));
+    assert.equal(new Set(columns.map(row => row.status)).size, 1, 'Attendance is consistently aligned');
+    assert.equal(new Set(columns.map(row => row.action)).size, 1, 'Actions are consistently aligned');
+    assert.ok(columns.every(row => row.height <= 60 && row.personBottom < row.rowBottom && row.actionFits), 'Rows use compact, unclipped spacing');
     const copy = await hero.locator('.home-hero-copy').boundingBox();
     const panel = await preview.boundingBox();
     const heroBox = await hero.boundingBox();

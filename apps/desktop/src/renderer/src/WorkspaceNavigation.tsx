@@ -1,30 +1,24 @@
 import { useState } from 'react'
-import { IconAction } from '@ovelle/ui'
-import administration from './icons/administration.svg'
-import giving from './icons/giving.svg'
-import hours from './icons/hours.svg'
-import volunteers from './icons/roster.svg'
-import schedule from './icons/schedule.svg'
-import today from './icons/today.svg'
+import { IconAction, workspaceIcons } from '@ovelle/ui'
 
 export const workspacePages = {
-  today: { label: 'Today', icon: today, views: [['today', 'Today']] },
-  volunteers: { label: 'Volunteers', icon: volunteers, views: [
+  today: { label: 'Today', icon: workspaceIcons.today, views: [['today', 'Today']] },
+  volunteers: { label: 'Volunteers', icon: workspaceIcons.volunteers, views: [
     ['directory', 'Directory'], ['readiness', 'Readiness'], ['intake', 'Intake setup'], ['duplicates', 'Possible duplicates'],
   ], records: [
     ['form-templates', 'Form templates', 'intake'], ['role-requirements', 'Role requirements', 'intake'],
   ] },
-  schedule: { label: 'Schedule', icon: schedule, views: [
+  schedule: { label: 'Schedule', icon: workspaceIcons.schedule, views: [
     ['schedule', 'Calendar'], ['opportunities', 'Opportunities'], ['groups', 'Group bookings'],
     ['roster', 'Day-of roster'], ['coverage', 'Coverage'],
   ] },
-  hours: { label: 'Service hours', icon: hours, views: [
+  hours: { label: 'Service hours', icon: workspaceIcons.hours, views: [
     ['hours', 'Review queue'], ['follow-up', 'Follow-up'], ['recognition', 'Recognition'],
   ] },
-  giving: { label: 'Giving', icon: giving, views: [
+  giving: { label: 'Giving', icon: workspaceIcons.giving, views: [
     ['giving', 'Gifts'], ['payment-issues', 'Payment issues'], ['giving-page', 'Giving page'], ['donor-portal', 'Donor portal'],
   ] },
-  administration: { label: 'Administration', icon: administration, views: [
+  administration: { label: 'Administration', icon: workspaceIcons.administration, views: [
     ['administration', 'Organization'], ['access', 'My access'], ['data-operations', 'Data operations'],
   ], records: [
     ['imports', 'Imports', 'data-operations'], ['reports', 'Reports', 'data-operations'],
