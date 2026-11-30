@@ -6,14 +6,106 @@ const output = process.env.OVELLE_WEBSITE_OUTPUT || '/tmp/ovelle-website';
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch();
 try {
-  for (const width of [1440, 1024, 768, 390, 320]) {
+  for (const [width, reducedMotion, entry, destination] of [
+    [1440, 'no-preference', '/download?source=website', '/?source=website#download'],
+    [390, 'no-preference', '/download', '/#download'],
+    [390, 'reduce', '/download/', '/#download'],
+    [1440, 'reduce', '/#download', '/#download'],
+  ]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion });
+    await page.addInitScript(() => {
+      window.scrollPositions = [];
+      window.addEventListener('scroll', () => window.scrollPositions.push(window.scrollY));
+    });
+    await page.route('**/api/releases', route => route.fulfill({ json: { releases: [
+      { platform: 'macOS', title: 'Mac', label: 'Download for Mac', href: 'https://example.com/ovelle.dmg', available: true },
+      { platform: 'Windows', title: 'Windows', label: 'Download for Windows', href: 'https://example.com/ovelle.exe', available: true },
+    ] } }));
+    await page.goto(new URL(entry, base).href);
+    await page.waitForURL(new URL(destination, base).href, { timeout: 5000 });
+    await page.waitForFunction(() => document.activeElement?.id === 'download');
+    const options = page.getByRole('group', { name: 'Download platform' });
+    await options.getByRole('button', { name: 'All downloads' }).click();
+    await page.getByRole('link', { name: 'Download for Mac' }).waitFor();
+    const apple = page.locator('.ov-download-card [data-platform-mark="macOS"]');
+    const windows = page.locator('.ov-download-card [data-platform-mark="Windows"]');
+    assert.ok(await apple.isVisible());
+    assert.ok(await windows.isVisible());
+    assert.notEqual(await apple.locator('path').getAttribute('d'), await windows.locator('path').getAttribute('d'));
+    assert.equal(await windows.locator('..').getAttribute('aria-hidden'), 'true');
+    assert.ok(await options.evaluate(node => {
+      const { top, bottom } = node.getBoundingClientRect();
+      return top >= 0 && bottom <= innerHeight;
+    }), `Download options are in view at ${width}px from ${entry}`);
+    if (width < 768) assert.ok(await page.getByRole('button', { name: 'Email me the link' }).isVisible());
+    const intermediatePositions = await page.evaluate(() => new Set(
+      window.scrollPositions.filter(y => y > scrollY * .05 && y < scrollY * .95)
+    ).size);
+    if (reducedMotion === 'reduce') assert.equal(intermediatePositions, 0, 'Reduced motion skips the scroll animation');
+    else assert.ok(intermediatePositions > 1, 'Normal motion scrolls through intermediate positions');
+    await page.close();
+  }
+  console.log('Download aliases land at the homepage options with focus and the requested motion');
+  for (const width of [1920, 1440, 1301, 1024, 768, 390, 320]) {
     const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });
     const errors = []; page.on('pageerror', e => errors.push(e.message));
     await page.goto(base); await page.evaluate(() => document.fonts.ready);
     await page.getByRole('heading', { name: 'Better relationships. Less busywork.' }).waitFor();
+    assert.equal(await page.evaluate(() => scrollY), 0, 'An ordinary homepage visit starts at the top');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Overflow at ${width}`);
     await page.locator('.home img').evaluateAll(async nodes => { await Promise.all(nodes.map(n => { n.loading = 'eager'; return n.decode(); })); });
     assert.equal(await page.locator('.home img').evaluateAll(nodes => nodes.every(n => n.complete && n.naturalWidth > 0)), true, 'Source assets loaded');
+    const hero = page.getByRole('region', { name: 'Meet Ovelle' });
+    const preview = hero.locator('.home-app-excerpt');
+    await hero.getByRole('img', { name: /day-of roster for Riverside cleanup/ }).waitFor();
+    assert.equal(await preview.locator('img').count(), 0, 'The excerpt is not an image file');
+    assert.equal(await preview.locator('.home-app-row').count(), 3);
+    assert.equal(await preview.locator('.home-app-row-action').count(), 3, 'The roster uses real controls as visual elements');
+    const row = preview.locator('.home-app-row').first();
+    assert.equal(await row.locator('.home-app-person strong').innerText(), 'Avery Chen');
+    assert.equal(await row.locator('.home-app-person span').innerText(), 'Trail lead · ready');
+    assert.equal(await row.locator('.home-app-presence').innerText(), 'on site');
+    const person = row.locator('.home-app-person');
+    const roleIsBesideName = await person.evaluate(node => node.children[0].offsetLeft < node.children[1].offsetLeft);
+    assert.equal(roleIsBesideName, await preview.evaluate(node => node.offsetWidth >= 500), 'Wide rows use columns and narrow rows stack identity');
+    assert.equal(await preview.locator('.home-app-depiction').evaluate(node => node.inert), true);
+    assert.equal(await preview.getByRole('button').count(), 0, 'Illustration controls are not exposed');
+    assert.equal(await row.locator('button').evaluate(node => { node.focus(); return node === document.activeElement; }), false);
+    assert.equal(await hero.getByText('Reset preview').count(), 0);
+    const art = await preview.evaluate(node => {
+      const style = getComputedStyle(node);
+      const bounds = node.getBoundingClientRect();
+      return {
+        presentation: style.transform,
+        selectable: style.userSelect,
+        target: node.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)),
+      };
+    });
+    assert.notEqual(art.presentation, 'none', 'App excerpt is angled');
+    assert.equal(art.selectable, 'none');
+    assert.equal(art.target, false, 'App excerpt does not receive pointer input');
+    assert.equal(await hero.evaluate(node => getComputedStyle(node, '::before').content), 'none', 'Hero photo has no haze overlay');
+    if (width >= 1440) assert.ok(await preview.evaluate(node => node.offsetWidth > 596), 'Large desktop excerpt is wider than the previous capture');
+    const columns = await preview.locator('.home-app-row').evaluateAll(rows => rows.map(row => {
+      const rect = child => child.getBoundingClientRect();
+      const surface = row.querySelector('.ov-action-surface');
+      return { status: row.children[1].offsetLeft, action: row.children[2].offsetLeft, height: row.offsetHeight,
+        personBottom: rect(row.children[0]).bottom, rowBottom: rect(row).bottom,
+        actionFits: surface.scrollWidth <= surface.clientWidth };
+    }));
+    assert.equal(new Set(columns.map(row => row.status)).size, 1, 'Attendance is consistently aligned');
+    assert.equal(new Set(columns.map(row => row.action)).size, 1, 'Actions are consistently aligned');
+    assert.ok(columns.every(row => row.height <= 60 && row.personBottom < row.rowBottom && row.actionFits), 'Rows use compact, unclipped spacing');
+    const copy = await hero.locator('.home-hero-copy').boundingBox();
+    const panel = await preview.boundingBox();
+    const heroBox = await hero.boundingBox();
+    if (width >= 768) assert.ok(panel.x >= copy.x + copy.width, 'The app crop stays to the right of the hero copy');
+    else assert.ok(panel.y >= copy.y + copy.height, 'The app crop stays below the mobile copy');
+    assert.ok(panel.x >= heroBox.x && panel.x + panel.width <= heroBox.x + heroBox.width, 'The angled crop stays inside its horizontal bounds');
+    assert.ok(panel.y + panel.height <= heroBox.y + heroBox.height, 'The angled crop stays fully visible');
+    assert.match(await hero.locator('.home-coast').getAttribute('src'), /coast-pexels/);
+    assert.match(await page.locator('.home-program-photo > img').getAttribute('src'), /cleanup-pexels/);
+    assert.match(await page.locator('.home-companion-photo > img').getAttribute('src'), /team-pexels/);
     const workflow = page.locator(width < 768 ? '.ov-mobile-workflow' : '.ov-pinned-workflow').first();
     const controls = workflow.locator('[data-workflow-controls]').first();
     await controls.getByRole('button').nth(1).click();
@@ -41,37 +133,15 @@ try {
       await page.getByRole('button', {name:'Try again'}).evaluate(n => { n.click(); n.click(); });
       await page.getByRole('heading', { name: 'Check your inbox.' }).waitFor();
       assert.equal(attempts, 2, 'Repeated clicks while sending must not send another message');
-      const sheetTrigger = page.locator('.ov-hero-select');
-      await sheetTrigger.click();
-      const sheet = page.getByRole('dialog');
-      await sheet.waitFor();
-      assert.equal(await sheet.evaluate(n => n.contains(document.activeElement)), true, 'Opening the sheet must move focus inside');
-      const sheetButtons = sheet.getByRole('button');
-      // Native modal traversal may visit browser chrome (document loses focus).
-      // Permit that single step, but never a focused background document control.
-      async function tabWithinSheet(key, expected) {
-        await page.keyboard.press(key);
-        if (!(await page.evaluate(() => document.hasFocus()))) await page.keyboard.press(key);
-        assert.equal(await expected.evaluate(n => n === document.activeElement), true, `${key} returns inside the native modal`);
-      }
-      await sheetButtons.last().focus();
-      await tabWithinSheet('Tab', sheetButtons.first());
-      await tabWithinSheet('Shift+Tab', sheetButtons.last());
-      await sheetTrigger.evaluate(n => n.focus());
-      assert.equal(await sheet.evaluate(n => n.contains(document.activeElement)), true, 'Background trigger cannot take focus while the modal is open');
-      const choice=sheet.getByRole('button', {name:'Relationships',exact:true});
-      await choice.click();
-      assert.equal(await page.locator('.ov-hero-workflow-scene').getAttribute('data-stage'), 'enrich');
-      assert.equal(await page.getByRole('dialog').isVisible(), false);
-      assert.equal(await sheetTrigger.evaluate(n => n === document.activeElement), true, 'Selection restores trigger focus');
-      await sheetTrigger.click();
-      await sheet.waitFor();
-      await page.keyboard.press('Escape');
-      assert.equal(await sheet.isVisible(), false);
-      assert.equal(await sheetTrigger.evaluate(n => n === document.activeElement), true, 'Escape restores trigger focus');
       assert.equal(await page.getByLabel('Email address').inputValue(), 'reader@example.com');
     }
     await page.screenshot({ path: `${output}/home-${width}.png`, fullPage: true });
+    if (width === 1440 || width === 390) {
+      await page.getByRole('link', { name: 'Image credits' }).click();
+      await page.waitForURL(new URL('/image-credits', base).href);
+      await page.getByRole('heading', { name: 'Image credits' }).waitFor();
+      assert.equal(await page.locator('a[href^="https://www.pexels.com/photo/"]').count(), 3);
+    }
     assert.deepEqual(errors, [], `Runtime errors at ${width}`); await page.close();
   }
   const page = await browser.newPage({viewport:{width:1440,height:900},reducedMotion:'no-preference'});
@@ -88,5 +158,5 @@ try {
   await page.emulateMedia({reducedMotion:'reduce'}); await page.waitForTimeout(80);
   assert.equal(await page.locator('.ov-pinned-workflow .ov-workflow-section').count(),3);
   await page.close();
-  console.log('ovelle website responsive layout, retry/validation/duplicate-send states, sheet focus and reversible natural scroll verified');
+  console.log('ovelle website responsive layout, read-only app excerpt, photo credits, retry/validation/duplicate-send states and reversible natural scroll verified');
 } finally { await browser.close(); }
