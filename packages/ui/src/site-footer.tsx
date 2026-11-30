@@ -11,6 +11,7 @@ export type SiteFooterLinkGroup = { label: string; links: readonly SiteFooterLin
 export type SiteFooterProps = MaterialProps & {
   className?: string;
   tideClassName?: string;
+  tideMotion?: 'interactive' | 'static';
   contentClassName?: string;
   groups: readonly SiteFooterLinkGroup[];
   homeHref: string;
@@ -23,7 +24,7 @@ function pausedByChoice() {
   try { return localStorage.getItem(preferenceKey) === 'off'; } catch { return false; }
 }
 
-export function SiteFooter({ className, tideClassName, contentClassName, groups, homeHref, ...material }: SiteFooterProps) {
+export function SiteFooter({ className, tideClassName, tideMotion = 'interactive', contentClassName, groups, homeHref, ...material }: SiteFooterProps) {
   // The ocean is an opaque palette surface. The motion switch can use a different material.
   const visual = useMaterial({ material: 'solid', reduceTransparency: false, className }, 'site-footer');
   const tide = useRef<HTMLCanvasElement>(null);
@@ -34,7 +35,7 @@ export function SiteFooter({ className, tideClassName, contentClassName, groups,
   const [paused, setPaused] = useState(pausedByChoice);
   const settings = useOvelleSettings();
   const deviceReducesMotion = reduced || settings.reduceMotion;
-  const motion = !paused && !deviceReducesMotion;
+  const motion = tideMotion === 'interactive' && !paused && !deviceReducesMotion;
   const dark = settings.theme === 'dark';
 
   useEffect(() => {
@@ -75,7 +76,7 @@ export function SiteFooter({ className, tideClassName, contentClassName, groups,
 
   return (
     <footer {...visual} data-ovelle-theme={settings.theme} id="site-footer" onPointerMove={onMove} onPointerDown={event => {
-      if (event.pointerType === 'touch') animator.current?.ripple(event.clientX, event.clientY, 42);
+      if (motion && event.pointerType === 'touch') animator.current?.ripple(event.clientX, event.clientY, 42);
     }}>
       <canvas ref={tide} className={['ov-footer-tide', tideClassName].filter(Boolean).join(' ')} aria-hidden="true"/>
       <div className={['ov-footer-inner', contentClassName].filter(Boolean).join(' ')}>
@@ -97,13 +98,13 @@ export function SiteFooter({ className, tideClassName, contentClassName, groups,
         </div>
         <div className="ov-footer-meta">
           <small>© {new Date().getFullYear()} Ovelle</small>
-          {deviceReducesMotion
+          {tideMotion === 'interactive' && (deviceReducesMotion
             ? <small>Wave motion off · device setting</small>
             : <Switch {...material} wrapperClassName="ov-footer-motion" label="Wave motion" checked={motion} onChange={event => {
               const nextPaused = !event.currentTarget.checked;
               setPaused(nextPaused);
               try { localStorage.setItem(preferenceKey, nextPaused ? 'off' : 'on'); } catch { /* Storage is optional. */ }
-            }}/>}
+            }}/>)}
         </div>
       </div>
     </footer>

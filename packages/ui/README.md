@@ -195,6 +195,7 @@ The surface is deliberately opaque. The existing Switch receives the provider
 or component material, frost and reduced-transparency settings.
 The decorative tide sits below both navigation columns, does no work offscreen, and respects system reduced motion.
 The optional animation setting is saved in local storage and does not affect links.
+Pass `tideMotion="static"` to keep the tide art still and omit the motion control.
 See the [native Penpot variant mapping](./penpot-manifest.json) and the
 [visual review](../../docs/design-system/migration/site-footer/README.md).
 

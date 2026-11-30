@@ -104,10 +104,12 @@
 .home-story-heading { display:grid; gap:12px; position:relative; z-index:1; }
 .home-story-heading > p { max-width:65ch; text-wrap:pretty; }
 .home-program-photo {
-  --home-photo-fade:clamp(56px, 10vw, 145px);
+  --home-photo-fade:clamp(96px, 14vw, 225px);
   width:min(1360px, calc(100% - 2 * var(--home-story-gutter))); height:clamp(338px, 44vw, 620px);
   position:relative; overflow:clip; margin:-4px auto 0; border-radius:0 0 16px 16px;
-  mask-image:linear-gradient(transparent, #000 var(--home-photo-fade));
+  /* Fade the photo itself so the image has no separate filter boundary. */
+  mask-image:linear-gradient(transparent, rgb(0 0 0 / .20) calc(var(--home-photo-fade) * .28),
+    rgb(0 0 0 / .65) calc(var(--home-photo-fade) * .62), rgb(0 0 0 / .93) calc(var(--home-photo-fade) * .87), #000 var(--home-photo-fade));
 }
 .home-program-photo > img {
   display:block; width:100%; height:100%; object-fit:cover; object-position:50% 55%;
@@ -118,12 +120,6 @@
   background:linear-gradient(to left, var(--ov-surface-canvas), transparent);
   mask-image:linear-gradient(#000 32%, rgb(0 0 0 / .45) 65%, transparent 96%);
 }
-/* Keep the blur in the sky beside the heading, away from faces and text. */
-.home-program-photo::after {
-  content:""; position:absolute; inset:0 0 auto; height:var(--home-photo-fade); pointer-events:none;
-  backdrop-filter:blur(10px); mask-image:linear-gradient(#000, transparent);
-}
-@media (prefers-reduced-transparency: reduce) { .home-program-photo::after { display:none; } }
 .home-feature-cards { display:flex; gap:32px; margin-block-start:24px; }
 .home-feature-cards > .ov-feature-card { flex:1; min-width:0; }
 .home-program-mobile { display:none; }

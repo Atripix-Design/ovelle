@@ -113,6 +113,7 @@ try {
     const programPhoto = program.locator('.home-program-photo > img');
     assert.notEqual(await programPhoto.evaluate(node => getComputedStyle(node.parentElement).maskImage), 'none');
     assert.notEqual(await programPhoto.evaluate(node => getComputedStyle(node.parentElement, '::before').maskImage), 'none', 'The upper-right edge is feathered separately');
+    assert.equal(await programPhoto.evaluate(node => getComputedStyle(node.parentElement, '::after').content), 'none', 'No separate blur layer can leave a seam across the photo');
     assert.ok((await programPhoto.boundingBox()).height >= (width >= 1024 ? 420 : 250), 'The beach photo has room for its subjects');
     const match = companion.getByRole('img', { name: /example Ovelle workspace showing a volunteer match/i });
     assert.equal(await match.locator('.home-app-depiction').evaluate(node => node.inert), true);
