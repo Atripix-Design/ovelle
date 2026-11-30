@@ -193,6 +193,7 @@ try {
     } }
   })
   await newAccount.goto(process.env.OVELLE_DESKTOP_PREVIEW_URL || 'http://127.0.0.1:5175/', { waitUntil: 'networkidle' })
+  await newAccount.getByRole('heading', { name: 'Create your organization', exact: true }).waitFor()
   await newAccount.getByLabel('Organization name').fill('New organization')
   await newAccount.getByLabel('Organization contact email').fill('team@example.test')
   await newAccount.route('https://photon.komoot.io/api/**', route => route.abort())

@@ -10,11 +10,10 @@ import VolunteerSetup from "./VolunteerSetup";
 import { endOfWeek, ScheduleWeek, startOfWeek } from "./ScheduleWeek";
 import { workspaceRoute, WorkspaceRail } from "./WorkspaceNavigation";
 import type { WorkspaceView } from "./WorkspaceNavigation";
+import { useDesktopLaunch } from "./desktop-launch";
 import "./workspace.css";
 
 declare const __OVELLE_ONBOARDING_PREVIEW__: boolean;
-
-const launchDurationMs = 900;
 
 type Bridge = {
   status: () => Promise<{ signedIn: boolean; guest?: boolean; guestAvailable?: boolean }>;
@@ -131,13 +130,7 @@ const emptyWorkspaceTitle: Partial<Record<WorkspaceView, string>> = {
 /** Live data is always fetched through the fixed, main-process native bridge. */
 export default function LiveWorkspace() {
   const api = window.ovelleWorkflow;
-  const { glassFrost, reduceTransparency } = useOvelleSettings();
-  const [opening, setOpening] = useState(true);
-  useEffect(() => {
-    // The opener plays alongside startup and hands off even if the bridge is still checking.
-    const timer = window.setTimeout(() => setOpening(false), launchDurationMs);
-    return () => window.clearTimeout(timer);
-  }, []);
+  const { glassFrost, reduceTransparency, reduceMotion } = useOvelleSettings();
   const [entryDraftOpen, setEntryDraftOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const previewButton = useRef<HTMLButtonElement>(null);
@@ -157,6 +150,9 @@ export default function LiveWorkspace() {
   const [scopeRevision, setScopeRevision] = useState(0);
   const busy = mutating || loading;
   const [organizationState, setOrganizationState] = useState<"loading" | "ready" | "error">("loading");
+  const startupReady = !api || bridgeAvailable === false ||
+    (bridgeAvailable === true && (!signedIn || organizationState !== "loading"));
+  const { phase: launchPhase, holding: holdingLaunch, overlay: launchOverlay } = useDesktopLaunch(startupReady, reduceMotion);
   const [organizationRevision, setOrganizationRevision] = useState(0);
   const [organizations, setOrganizations] = useState<Named[]>([]),
     [programs, setPrograms] = useState<Named[]>([]),
@@ -558,11 +554,11 @@ export default function LiveWorkspace() {
     navigate(destination);
   };
 
-  if (opening) return <LaunchView className="desktop-launch" />;
-
-  return (
+  const handoffInProgress = launchPhase === "fading";
+  const workspace = holdingLaunch ? null : (
     <div className="workflow-app" data-workspace={hasWorkspace || undefined} data-organization-setup={settingUp || previewOpen || undefined}
-      data-dev-update-safe={!busy && !error && !addingShift && !addingVolunteer && !locationPending && !pendingProgram.current && ((hasWorkspace && screen === "today") || settingUp || (previewOpen && screen === "today")) ? "true" : "false"}>
+      inert={handoffInProgress || undefined} aria-hidden={handoffInProgress || undefined}
+      data-dev-update-safe={!handoffInProgress && !busy && !error && !addingShift && !addingVolunteer && !locationPending && !pendingProgram.current && ((hasWorkspace && screen === "today") || settingUp || (previewOpen && screen === "today")) ? "true" : "false"}>
       <header className="workflow-topbar" data-ovelle-theme={settingUp || previewOpen ? "light" : undefined}
         style={settingUp || previewOpen ? glassVariables(glassFrost) : undefined}
         data-reduce-transparency={reduceTransparency || undefined}>
@@ -586,7 +582,7 @@ export default function LiveWorkspace() {
       {previewOpen ? (
         <OrganizationSetup key="preview" mode="preview" onFinish={closePreview} />
       ) : settingUp ? (
-        <OrganizationSetup key="setup" mode="setup" request={api!.request} guestAvailable={guestAvailable} startGuest={async () => { await api!.enterGuest() }} onBusyChange={setMutating}
+        <OrganizationSetup key="setup" mode="setup" focusEnabled={!handoffInProgress} request={api!.request} guestAvailable={guestAvailable} startGuest={async () => { await api!.enterGuest() }} onBusyChange={setMutating}
           access={!signedIn ? { kind: "signed-out", busy, error, continueInBrowser: signIn }
             : organizationState === "error" ? { kind: "unavailable", error, retry: () => setOrganizationRevision(v => v + 1) }
             : organizationState === "loading" ? { kind: "checking" }
@@ -1331,4 +1327,11 @@ export default function LiveWorkspace() {
       </main></div>}
     </div>
   );
+
+  return <>
+    {workspace}
+    {launchPhase !== "finished" && <div className="desktop-launch" ref={launchOverlay}>
+      <LaunchView />
+    </div>}
+  </>;
 }

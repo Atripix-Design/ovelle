@@ -41,7 +41,36 @@ try {
     return page
   }
   let page = await launch()
-  await page.getByRole('heading', { name: 'Create your organization' }).waitFor()
+  const opening = page.locator('.ov-launch')
+  await page.getByRole('heading', { name: 'Ovelle', exact: true }).waitFor()
+  await page.waitForFunction(() => typeof document.querySelector('.ov-launch__title')?.getAnimations()[0]?.startTime === 'number')
+  const loadingStatus = opening.getByRole('status')
+  assert.equal(await loadingStatus.locator('.ov-sr-only').textContent(), 'Loading')
+  const motion = await opening.evaluate(view => ({
+    titleStart: view.querySelector('h1').getAnimations()[0]?.startTime,
+    letters: [...view.querySelectorAll('.ov-launch__letter')].map(letter => ({
+      text: letter.textContent,
+      delay: letter.getAnimations()[0]?.effect.getTiming().delay,
+    })),
+  }))
+  assert.equal(typeof motion.titleStart, 'number')
+  assert.equal(motion.letters.map(letter => letter.text).join(''), 'Loading')
+  assert.ok(motion.letters.every((letter, index, letters) => !index || letter.delay > letters[index - 1].delay))
+  const fade = await page.waitForFunction(() => {
+    const workspace = document.querySelector('.workflow-app')
+    const transition = document.querySelector('.desktop-launch')?.getAnimations()[0]
+    return workspace?.inert && transition?.startTime != null &&
+      { start: transition.startTime, opacity: transition.effect.getKeyframes().map(frame => frame.opacity) }
+  })
+  const handoff = await fade.jsonValue()
+  const holdMs = Math.round(handoff.start - motion.titleStart)
+  assert.ok(holdMs >= 4000, 'The opening holds for at least four seconds before fading')
+  assert.deepEqual(handoff.opacity, ['1', '0'])
+  await opening.waitFor({ state: 'detached' })
+  const setupHeading = page.getByRole('heading', { name: 'Create your organization' })
+  await setupHeading.waitFor()
+  assert.equal(await setupHeading.evaluate(heading => document.activeElement === heading), true)
+  console.log(`Opening kept its wordmark and staggered Loading letters for ${holdMs} ms before handing focus to setup`)
   await page.setViewportSize({ width: 1920, height: 1080 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const rightHalf = { x: 960, y: 0, width: 960, height: 1080 }
@@ -224,6 +253,9 @@ try {
   assert.equal(await page.locator('.onboarding-event-card img').count(), 1)
   await app.close(); app = undefined
   page = await launch()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.getByRole('heading', { name: 'Ovelle', exact: true }).waitFor()
+  assert.equal(await page.locator('.ov-launch').evaluate(view => view.getAnimations({ subtree: true }).length), 0)
   await page.getByRole('button', { name: 'Exit guest workspace' }).waitFor({ timeout: 15000 })
   assert.ok(await page.getByText('Local Harbor').count())
   await page.getByText('Bring your neighbors', { exact: true }).waitFor({ timeout: 5000 })

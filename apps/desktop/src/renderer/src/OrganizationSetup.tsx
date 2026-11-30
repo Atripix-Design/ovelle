@@ -11,7 +11,7 @@ type SetupAccess = { kind: 'ready' }
   | { kind: 'unavailable'; error: string; retry: () => void }
 
 type Props =
-  | { mode: 'setup'; access: SetupAccess; request: (input: unknown) => Promise<unknown>; guestAvailable: boolean; startGuest: () => Promise<void>; onCreated: (organization: { id: string; name: string; initialScope?: { programId: string; locationId: string } }, guest: boolean) => void; onBusyChange: (busy: boolean) => void }
+  | { mode: 'setup'; focusEnabled: boolean; access: SetupAccess; request: (input: unknown) => Promise<unknown>; guestAvailable: boolean; startGuest: () => Promise<void>; onCreated: (organization: { id: string; name: string; initialScope?: { programId: string; locationId: string } }, guest: boolean) => void; onBusyChange: (busy: boolean) => void }
   | { mode: 'preview'; onFinish: () => void }
 type Details = { name: string; contactEmail: string; timeZone: string; firstProgram: string; officeAddress: string; eventAddress: string }
 type Detail = Exclude<keyof Details, 'timeZone'>
@@ -46,6 +46,7 @@ export default function OrganizationSetup(props: Props) {
     name: '', contactEmail: '', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', firstProgram: '', officeAddress: '', eventAddress: '',
   }))
   const access = props.mode === 'setup' ? props.access : { kind: 'ready' } as const
+  const focusEnabled = props.mode === 'preview' || props.focusEnabled
   const [description, setDescription] = useState('')
   const [descriptionError, setDescriptionError] = useState('')
   const [banner, setBanner] = useState<string | null>(null)
@@ -158,10 +159,11 @@ export default function OrganizationSetup(props: Props) {
     return () => { active = false }
   }, [destination])
   useLayoutEffect(() => {
+    if (!focusEnabled) return
     heading.current?.focus({ preventScroll: step === 2 })
     // The event actions can be far down a narrow window. Open review at its phase indicator.
     if (step === 2) window.scrollTo({ top: 0, behavior: 'instant' })
-  }, [step])
+  }, [step, focusEnabled])
   useEffect(() => { if (failed) alert.current?.focus() }, [failed])
 
   async function create(guest = false) {

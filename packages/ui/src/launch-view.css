@@ -33,6 +33,19 @@
     user-select: none;
   }
 
+  .ov-launch__loading {
+    position: absolute;
+    inset-block-end: clamp(32px, 7dvh, 72px);
+    inset-inline: 0;
+    margin: 0;
+    text-align: center;
+    font: 600 1rem/1.5 Inter, sans-serif;
+    letter-spacing: .055em;
+    user-select: none;
+  }
+
+  .ov-launch__letter { display: inline-block; }
+
   .ov-launch__waves {
     position: absolute;
     inset: 3% -5% -1%;
@@ -50,25 +63,38 @@
     opacity: var(--ribbon-opacity);
   }
 
-  .ov-launch__ribbon[data-plane="back"] { --ribbon-opacity: .6; --ribbon-travel: 4%; }
-  .ov-launch__ribbon[data-plane="middle"] { --ribbon-opacity: .86; --ribbon-travel: 6%; }
-  .ov-launch__ribbon[data-plane="front"] { --ribbon-opacity: .98; --ribbon-travel: 8%; }
+  .ov-launch__ribbon[data-plane="back"] { --ribbon-opacity: .6; --ribbon-travel: 4%; --ribbon-delay: 0ms; }
+  .ov-launch__ribbon[data-plane="middle"] { --ribbon-opacity: .86; --ribbon-travel: 6%; --ribbon-delay: 105ms; }
+  .ov-launch__ribbon[data-plane="front"] { --ribbon-opacity: .98; --ribbon-travel: 8%; --ribbon-delay: 190ms; }
 
   @media (prefers-reduced-motion: no-preference) {
     .ov-launch:not([data-ovelle-reduced-motion]) .ov-launch__ribbon {
-      animation: ov-launch-swell 820ms cubic-bezier(.19, 1, .22, 1) both;
+      animation: ov-launch-swell 2100ms cubic-bezier(.23, 1, .32, 1) var(--ribbon-delay) both;
     }
     .ov-launch:not([data-ovelle-reduced-motion]) .ov-launch__title {
-      animation: ov-launch-wordmark 520ms cubic-bezier(.19, 1, .22, 1) both;
+      animation: ov-launch-wordmark 1220ms cubic-bezier(.23, 1, .32, 1) both;
+    }
+    .ov-launch:not([data-ovelle-reduced-motion]) .ov-launch__letter {
+      /* Each letter moves for 200 ms, then yields to the next one. */
+      animation: ov-launch-letter-hop 1600ms infinite;
+      animation-delay: calc(240ms + 200ms * var(--letter-index));
     }
   }
 
   @keyframes ov-launch-swell {
-    from { opacity: .16; transform: translate(-2%, var(--ribbon-travel)); }
+    from { opacity: .13; transform: translate(-3%, var(--ribbon-travel)); }
   }
 
   @keyframes ov-launch-wordmark {
-    from { opacity: .65; transform: translateY(calc(50% + 8px)); }
+    0% { opacity: .14; transform: translateY(86%) scale(.92) rotate(-2deg); }
+    58% { opacity: 1; transform: translateY(46%) scale(1.02) rotate(.35deg); }
+    100% { opacity: 1; transform: translateY(50%) scale(1) rotate(0deg); }
+  }
+
+  @keyframes ov-launch-letter-hop {
+    0% { transform: translateY(0); animation-timing-function: ease-out; }
+    5.6% { transform: translateY(-.45em); animation-timing-function: ease-in; }
+    12.5%, 100% { transform: translateY(0); }
   }
 
   @media (forced-colors: active) {
