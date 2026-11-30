@@ -169,7 +169,7 @@
   .home-hero { height:calc(100vw * 699 / 390); max-height:1000px; background:#f0faff; border-radius:32px; }
   .home-desktop-navigation,.home-demo-action,.home-feature-cards { display:none; }
   .home-coast { height:118%; object-position:58% top; }
-  .home-mobile-navigation { display:block; position:absolute; top:2.432%; left:3.846%; width:92.308%; z-index:5; }
+  .home-mobile-navigation { display:flex; gap:10px; position:absolute; top:2.432%; left:3.846%; width:92.308%; z-index:5; }
   .home-mobile-navigation .ov-brand { font-size:24px; }
   .home-mobile-navigation .ov-mobile-header { height:54px; }
   .home-hero-copy { top:14.735%; left:6.154%; width:87.692%; gap:14px; }

@@ -161,9 +161,19 @@ try {
     await page.locator('#questions').getByText(/Choose Continue as a guest during desktop setup/).waitFor();
     await guestQuestion.click();
     if (width < 768) {
-      await page.getByRole('button', { name: 'Menu', exact: true }).click();
+      const nav = page.locator('.home-mobile-navigation');
+      const panel = nav.locator('.ov-mobile-menu');
+      const toggle = nav.getByRole('button', { name: 'Menu', exact: true });
+      assert.equal(await panel.evaluate(node => node.inert), true);
+      await toggle.click();
+      const gap = await panel.evaluate(node => node.getBoundingClientRect().top - node.previousElementSibling.getBoundingClientRect().bottom);
+      assert.equal(gap, 10, 'The mobile header and open menu have a visible gap');
+      assert.equal(await panel.evaluate(node => node.inert), false);
+      assert.equal(await panel.evaluate(node => node.getAnimations().length), 0, 'Reduced motion opens the menu immediately');
       await page.keyboard.press('Escape');
-      assert.equal(await page.getByRole('button', { name: 'Menu', exact: true }).getAttribute('aria-expanded'), 'false');
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+      assert.equal(await toggle.evaluate(node => node === document.activeElement), true);
+      assert.equal(await panel.evaluate(node => node.inert), true);
       let attempts = 0;
       await page.route('**/api/download-email', async route => { attempts++; await new Promise(r => setTimeout(r, 150)); await route.fulfill({ status: attempts === 1 ? 503 : 200, json: attempts === 1 ? {error:'Unavailable'} : {sent:true} }); });
       await page.getByLabel('Email address').fill('invalid');
