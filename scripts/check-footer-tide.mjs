@@ -15,10 +15,18 @@ try {
     await route.fulfill({ json: { releases: [] } });
   });
   assert.equal((await page.goto(url, { waitUntil: 'domcontentloaded' })).status(), 200);
-  const footer = page.getByRole('contentinfo');
+  const footer = page.locator('.ov-site-footer');
   const motion = footer.getByRole('switch', { name: 'Wave motion' });
   await footer.getByRole('navigation', { name: 'Footer' }).waitFor();
-  assert.equal(await footer.getByRole('link').count(), 7);
+  const tagline = footer.getByText('More time for the people who show up.', { exact: true });
+  await tagline.waitFor();
+  assert.equal(await footer.getByText('For volunteer teams', { exact: true }).count(), 0);
+  assert.equal(await footer.getByText('Keep volunteers, opportunities, and follow-up together.', { exact: true }).count(), 0);
+  const production = await page.locator('.home').getAttribute('data-environment') === 'production';
+  const expectedLinks = ['Ovelle home', 'How it works', 'Volunteer features', 'Desktop download', 'Questions', 'Image credits', 'GitHub', 'Terms of Service', 'Privacy Policy'];
+  if (!production) expectedLinks.push('Account sign-in');
+  for (const name of expectedLinks) await footer.getByRole('link', { name, exact: true }).waitFor();
+  assert.equal(await footer.getByRole('link').count(), expectedLinks.length);
   assert.ok((await footer.boundingBox()).height >= 540);
   const canvas = footer.locator('canvas');
   assert.equal(await canvas.getAttribute('aria-hidden'), 'true');
@@ -41,10 +49,10 @@ try {
   await page.waitForFunction(() => document.activeElement?.id === 'workflow');
   assert.ok(Math.abs((await section.boundingBox()).y) < 2);
   assert.ok(await footer.getByRole('link', { name: 'Desktop download' }).getAttribute('href') === '#download');
-  assert.equal(await footer.getByRole('link', { name: 'Account sign-in' }).getAttribute('href'), '/account/sign-in');
+  if (!production) assert.equal(await footer.getByRole('link', { name: 'Account sign-in' }).getAttribute('href'), '/account/sign-in');
   releaseResponse();
   await releaseFinished;
-  assert.equal(await footer.getByRole('link').count(), 7);
+  assert.equal(await footer.getByRole('link').count(), expectedLinks.length);
   await motion.focus();
   await page.keyboard.press('Space');
   assert.equal(await motion.isChecked(), false);
@@ -65,18 +73,25 @@ try {
   await how.hover();
   await page.waitForTimeout(150);
   assert.equal(await frame(), still, 'system reduced motion suppresses link wakes');
-  for (const width of [320, 390, 768]) {
+  for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     await footer.scrollIntoViewIfNeeded();
+    assert.ok(await tagline.isVisible(), `Footer tagline is missing at ${width}px`);
     const dimensions = await footer.evaluate(node => ({
       width: node.clientWidth,
       scrollWidth: node.scrollWidth,
+      titleTops: Array.from(node.querySelectorAll('nav h2')).map(title => title.getBoundingClientRect().top),
+      navBottom: node.querySelector('nav').getBoundingClientRect().bottom,
+      tideTop: node.querySelector('canvas').getBoundingClientRect().top,
       links: Array.from(node.querySelectorAll('nav a')).map(link => link.getBoundingClientRect().height),
     }));
     assert.equal(dimensions.scrollWidth, dimensions.width, `Footer overflowed at ${width}px`);
     assert.ok(dimensions.links.every(height => height >= 44));
+    assert.ok(dimensions.titleTops.every(top => Math.abs(top - dimensions.titleTops[0]) < 1), `Footer headings don't align at ${width}px`);
+    assert.ok(dimensions.tideTop >= dimensions.navBottom + 12, `The wave overlaps navigation at ${width}px`);
+    if (width < 700) assert.ok(dimensions.tideTop <= dimensions.navBottom + 32, `The tide band leaves a large gap on mobile at ${width}px`);
   }
-  console.info('Footer passed independent release loading, keyboard focus and navigation, pause persistence, system reduced motion, and 320/390/768px reflow.');
+  console.info('Footer passed independent release loading, keyboard navigation, reduced motion, and aligned columns with a separate tide band at 320/390/768/1440px.');
 } finally {
   await browser.close();
 }

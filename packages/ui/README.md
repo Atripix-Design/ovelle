@@ -56,7 +56,7 @@ The path is relative to that stylesheet; adjust it for your project. In this mon
 | `StatusMessage` | `tone`, `title`, children |
 | `FAQRow` | `number`, `question`, `answer`, `open`, `onToggle` |
 | `FeatureCard` | `surface`, `icon`, `title`, children, `link` |
-| `DownloadCard` | `platform`, `title`, children, `action`, `unavailable` |
+| `DownloadCard` | `platform`, `title`, children, `action`, `unavailable`, `icon` |
 | `DownloadAction` | `href`, `download`, `label`, `detail`, `tone`, `unavailable`, `state` |
 | `SiteNavigationDesktop` | `brand`, `links`, `action`, `githubStarCount`, `githubStarsLoading` |
 | `SiteNavigationMobile` | `brand`, `links`, `action`, `githubStarCount`, `githubStarsLoading` |
@@ -113,6 +113,11 @@ Loading, success and validation are application state; components do not simulat
 ```
 
 Pass `unavailable` to both DownloadCard and its DownloadAction when the download is unavailable. Navigation links use normal anchors; desktop renderer navigation targets should match your app routing. Responsive composition uses Tailwind (for example separate `hidden md:flex` and `md:hidden` navigation instances), rather than assuming one desktop breakpoint for every app.
+
+`DownloadCard` uses a decorative Apple or Windows mark for the corresponding
+`platform`, including unavailable cards. It follows the active text color in
+either theme. Pass `icon` to replace it without changing the card's visible
+platform title or download action. See [platform mark sources](assets/platform-marks-NOTICES.md).
 
 ## Continuous glass
 
@@ -179,9 +184,9 @@ See [source captures and implementation evidence](../../docs/design-system/migra
 Use `SiteFooter` at the end of a marketing layout, outside the main landmark. Pass
 `homeHref` and the named `groups` of `{ label, href }` links owned by the app.
 `className`, `contentClassName`, and `tideClassName` style the section, content, and art.
-The surface is deliberately opaque. The existing Section label and Switch receive
-the provider or component material, frost and reduced-transparency settings.
-The decorative tide does no work offscreen and respects system reduced motion.
+The surface is deliberately opaque. The existing Switch receives the provider
+or component material, frost and reduced-transparency settings.
+The decorative tide sits below both navigation columns, does no work offscreen, and respects system reduced motion.
 The optional animation setting is saved in local storage and does not affect links.
 See the [native Penpot variant mapping](./penpot-manifest.json) and the
 [visual review](../../docs/design-system/migration/site-footer/README.md).
