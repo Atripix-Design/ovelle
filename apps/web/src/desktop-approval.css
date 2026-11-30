@@ -41,5 +41,15 @@
 .signin-intent button:disabled { opacity:.6; cursor:not-allowed; }
 @media (max-width:480px) { .signin-page .desktop-approval-card { margin-top:32px; padding:28px 20px; } .signin-page .desktop-approval-card h1 { font-size:27px; } }
 
-.desktop-approval[data-account-window] { padding-inline: 20px; }
-.desktop-approval[data-account-window] .desktop-approval-card { margin-top: clamp(24px, 6vh, 48px); }
+.desktop-approval[data-account-window] { padding:20px; }
+.desktop-approval[data-account-window] .desktop-approval-card { margin-top:18px; padding:22px 20px; }
+.desktop-approval[data-account-window] .desktop-approval-card h1 { margin-bottom:12px; font-size:26px; }
+.desktop-approval[data-account-window] .desktop-approval-card p { font-size:14px; line-height:1.45; }
+.desktop-approval[data-account-window] .signin-email { gap:10px; margin-top:16px; }
+.desktop-approval[data-account-window] .signin-intent { margin-top:12px; }
+.desktop-approval[data-account-window] .desktop-approval-actions { margin-top:12px; gap:8px; }
+.desktop-approval[data-account-window] .desktop-approval-actions + .desktop-approval-actions { margin-top:4px; }
+.desktop-approval[data-account-window] .desktop-approval-actions > .ov-button { width:auto; min-height:44px; height:auto; }
+.desktop-approval[data-account-window] .desktop-approval-actions > .ov-button > .ov-action-surface {
+  height:auto; min-height:36px; padding:6px 12px; white-space:normal;
+}
