@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, DeviceAwareDownloadCTA, EmailDownloadLink, FAQRow, FeatureCard, IconAction, LoadingBoundary, MobileWorkflow, OvelleProvider, PinnedWorkflow, SectionLabel, SiteFooter, SiteNavigationDesktop, SiteNavigationMobile, ovelleRepositoryUrl, programFeatures, websiteImages } from '@ovelle/ui';
+import { Button, DeviceAwareDownloadCTA, EmailDownloadLink, FAQRow, FeatureCard, IconAction, LoadingBoundary, MobileWorkflow, OvelleProvider, PinnedWorkflow, SectionLabel, SiteFooter, SiteNavigationDesktop, SiteNavigationMobile, ovelleRepositoryUrl, programFeatures, websiteImages, workspaceIcons } from '@ovelle/ui';
 import type { DesktopRelease, WorkflowStage, SiteFooterLink, SiteFooterLinkGroup } from '@ovelle/ui';
 import './home.css';
 import { useGitHubStars } from './useGitHubStars';
@@ -41,6 +41,17 @@ const footerResources = (desktop: boolean, additionalLinks: readonly SiteFooterL
   ...additionalLinks,
 ] });
 
+const excerptRail = [
+  ['Today', workspaceIcons.today], ['Volunteers', workspaceIcons.volunteers], ['Schedule', workspaceIcons.schedule],
+  ['Service hours', workspaceIcons.hours], ['Giving', workspaceIcons.giving], ['Administration', workspaceIcons.administration],
+] as const;
+const excerptTabs = ['Calendar', 'Opportunities', 'Group bookings', 'Day-of roster', 'Coverage'] as const;
+const exampleRoster = [
+  { name: 'Avery Chen', role: 'Trail lead', present: true },
+  { name: 'Jordan Lee', role: 'Cleanup crew', present: true },
+  { name: 'Morgan Reed', role: 'Supplies', present: false },
+] as const;
+
 export default function Home({ desktop = false, emailSender, loadReleases, additionalFooterLinks = [], initialSection }: { desktop?: boolean; emailSender?: (email: string) => Promise<void>; loadReleases?: () => Promise<DesktopRelease[]>; additionalFooterLinks?: readonly SiteFooterLink[]; initialSection?: string }) {
   useEffect(() => {
     if (initialSection) return scrollToSection(initialSection);
@@ -57,9 +68,34 @@ export default function Home({ desktop = false, emailSender, loadReleases, addit
       <SiteNavigationDesktop className="home-desktop-navigation" material="liquid-glass" brand="ovelle" links={links} githubStarCount={stars.count} githubStarsLoading={stars.loading} action={<Button material="liquid-glass" onClick={() => scrollToSection("download")}>Get Ovelle</Button>}/>
       <SiteNavigationMobile className="home-mobile-navigation" material="liquid-glass" brand="ovelle" links={links} githubStarCount={stars.count} githubStarsLoading={stars.loading}/>
       <div className="home-hero-copy"><h1>Better relationships.<br/>Less busywork.</h1><p>Bring your contacts, conversations, and next steps together with Ovelle.</p><div className="home-hero-actions"><Button onClick={() => scrollToSection("download")}>Get Ovelle</Button><Button material="liquid-glass" variant="secondary" onClick={() => scrollToSection("workflow")}>Learn more</Button></div></div>
-      <figure className="home-app-excerpt">
-        <img src={websiteImages.dayOfRoster} width={1860} height={1072} draggable={false}
-          alt="Ovelle’s day-of roster for Riverside cleanup, with two volunteers on site and one expected."/>
+      <figure className="home-app-excerpt" role="img"
+        aria-label="Ovelle’s day-of roster for Riverside cleanup, with two volunteers on site and one expected.">
+        <div className="home-app-depiction" inert aria-hidden="true">
+          <div className="home-app-chrome"><strong>Riverkeepers</strong><span>Sign out</span></div>
+          <div className="home-app-layout">
+            <div className="home-app-rail">
+              {excerptRail.map(([label, icon]) => <IconAction key={label} className="home-app-rail-action"
+                label={label} material="solid" tone="neutral" size="compact" aria-current={label === 'Schedule' ? 'page' : undefined}
+                icon={<span className="home-app-icon" style={{ maskImage: `url("${icon}")` }}/>}/>)}
+            </div>
+            <div className="home-app-main">
+              <h2>Schedule</h2>
+              <div className="home-app-tabs">
+                {excerptTabs.map(label => <span key={label} data-current={label === 'Day-of roster' || undefined}>{label}</span>)}
+              </div>
+              <details className="home-app-scope"><summary>Workspace scope</summary></details>
+              <ul className="home-app-roster">
+                {exampleRoster.map(({ name, role, present }) => <li className="home-app-row" key={name}>
+                  <div className="home-app-person"><strong>{name}</strong><span>{role} · ready</span></div>
+                  <span className="home-app-presence">{present ? 'on site' : 'expected'}</span>
+                  <Button className="home-app-row-action" material="solid" size="compact" variant="secondary">
+                    {present ? 'Check out' : 'Check in'}
+                  </Button>
+                </li>)}
+              </ul>
+            </div>
+          </div>
+        </div>
       </figure>
       <div className="home-demo-action"><IconAction material="liquid-glass" label="See Ovelle in action" onClick={() => scrollToSection('workflow')}/><Button material="liquid-glass" variant="secondary" onClick={() => scrollToSection("workflow")}>See Ovelle in action</Button></div>
     </section>
