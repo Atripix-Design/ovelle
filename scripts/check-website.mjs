@@ -49,34 +49,33 @@ try {
     await page.locator('.home img').evaluateAll(async nodes => { await Promise.all(nodes.map(n => { n.loading = 'eager'; return n.decode(); })); });
     assert.equal(await page.locator('.home img').evaluateAll(nodes => nodes.every(n => n.complete && n.naturalWidth > 0)), true, 'Source assets loaded');
     const hero = page.getByRole('region', { name: 'Meet Ovelle' });
-    const preview = hero.getByRole('region', { name: 'Riverside cleanup' });
-    assert.equal(await preview.evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(255, 255, 255)');
+    const preview = hero.locator('.home-app-excerpt');
+    const screenshot = preview.getByRole('img', { name: /day-of roster for Riverside cleanup/ });
+    await screenshot.waitFor();
+    assert.match(await screenshot.getAttribute('src'), /day-of-roster.*\.webp/);
+    assert.equal(await screenshot.getAttribute('draggable'), 'false');
+    assert.equal(await preview.getByRole('button').count(), 0, 'Screenshot has no focusable app controls');
+    assert.equal(await hero.getByText('Reset preview').count(), 0);
+    const art = await preview.evaluate(node => {
+      const style = getComputedStyle(node);
+      const bounds = node.getBoundingClientRect();
+      return {
+        presentation: style.transform,
+        selectable: style.userSelect,
+        target: node.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)),
+      };
+    });
+    assert.notEqual(art.presentation, 'none', 'App excerpt is angled');
+    assert.equal(art.selectable, 'none');
+    assert.equal(art.target, false, 'App excerpt does not receive pointer input');
+    assert.equal(await hero.evaluate(node => getComputedStyle(node, '::before').content), 'none', 'Hero photo has no haze overlay');
     const copy = await hero.locator('.home-hero-copy').boundingBox();
     const panel = await preview.boundingBox();
     const heroBox = await hero.boundingBox();
-    if (width >= 768) assert.ok(panel.x >= copy.x + copy.width, 'Only the right-hand demo is replaced');
-    else {
-      assert.ok(panel.y >= copy.y + copy.height, 'Demo remains below the mobile copy');
-      assert.ok(panel.y + panel.height <= heroBox.y + heroBox.height, 'Mobile demo is fully visible');
-    }
-
-    const tally = preview.getByRole('status');
-    const ring = preview.locator('.home-event-ring-fill');
-    assert.equal(await ring.evaluate(node => getComputedStyle(node).transitionDuration), '0s', 'Reduced motion disables the ring animation');
-    await tally.getByText('1 of 3 volunteers on site', { exact: true }).waitFor({ state: 'attached' });
-    await preview.getByRole('button', { name: 'Check in Jordan Lee' }).focus();
-    await page.keyboard.press('Enter');
-    await tally.getByText('2 of 3 volunteers on site', { exact: true }).waitFor({ state: 'attached' });
-    const checkedIn = preview.getByRole('button', { name: 'Check out Jordan Lee' });
-    assert.equal(await checkedIn.evaluate(node => node === document.activeElement), true, 'Row keeps keyboard focus on check-in');
-    await page.keyboard.press('Space');
-    await tally.getByText('1 of 3 volunteers on site', { exact: true }).waitFor({ state: 'attached' });
-    await preview.getByRole('listitem').filter({ hasText: 'Jordan Lee' }).getByText('Departed').waitFor();
-    await preview.getByRole('button', { name: 'Check in Morgan Reed' }).click();
-    await tally.getByText('2 of 3 volunteers on site', { exact: true }).waitFor({ state: 'attached' });
-    await preview.getByRole('button', { name: 'Reset preview' }).click();
-    await tally.getByText('1 of 3 volunteers on site', { exact: true }).waitFor({ state: 'attached' });
-    assert.equal(await preview.getByRole('button', { name: /^Check in/ }).count(), 2);
+    if (width >= 768) assert.ok(panel.x >= copy.x + copy.width, 'The app crop stays to the right of the hero copy');
+    else assert.ok(panel.y >= copy.y + copy.height, 'The app crop stays below the mobile copy');
+    assert.ok(panel.x >= heroBox.x && panel.x + panel.width <= heroBox.x + heroBox.width, 'The angled crop stays inside its horizontal bounds');
+    assert.ok(panel.y + panel.height <= heroBox.y + heroBox.height, 'The angled crop stays fully visible');
     assert.match(await hero.locator('.home-coast').getAttribute('src'), /coast-pexels/);
     assert.match(await page.locator('.home-program-photo > img').getAttribute('src'), /cleanup-pexels/);
     assert.match(await page.locator('.home-companion-photo > img').getAttribute('src'), /team-pexels/);
@@ -120,10 +119,6 @@ try {
   }
   const page = await browser.newPage({viewport:{width:1440,height:900},reducedMotion:'no-preference'});
   await page.goto(base);
-  const ring = page.locator('.home-event-ring-fill');
-  assert.equal(await ring.evaluate(node => getComputedStyle(node).transitionProperty.includes('stroke-dashoffset')), true);
-  await page.getByRole('button', { name: 'Check in Jordan Lee' }).click();
-  await page.waitForFunction(() => parseFloat(getComputedStyle(document.querySelector('.home-event-ring-fill')).strokeDashoffset) < 34);
   const pinned=page.locator('.ov-pinned-workflow[data-pinned]'); await pinned.waitFor();
   const top=(await pinned.boundingBox()).y;
   for(const [progress,stage] of [[.1,'find'],[.5,'enrich'],[.9,'follow-up'],[.1,'find']]) {
@@ -136,5 +131,5 @@ try {
   await page.emulateMedia({reducedMotion:'reduce'}); await page.waitForTimeout(80);
   assert.equal(await page.locator('.ov-pinned-workflow .ov-workflow-section').count(),3);
   await page.close();
-  console.log('ovelle website responsive layout, event check-in/out, photo credits, retry/validation/duplicate-send states and reversible natural scroll verified');
+  console.log('ovelle website responsive layout, read-only app excerpt, photo credits, retry/validation/duplicate-send states and reversible natural scroll verified');
 } finally { await browser.close(); }

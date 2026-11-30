@@ -1,10 +1,12 @@
 # Homepage event showcase
 
-Only the hero's demo panel changes. It stays beside the original copy on desktop and below it on mobile. The surrounding homepage also separately replaces its generated photography with the three previously selected Pexels photos. The source links are on `/image-credits`.
+The homepage shows a read-only crop of Ovelle’s Electron **Schedule → Day-of roster** screen for the Riverside cleanup. It stays to the right of the original desktop copy and sits below it on mobile. The crop comes from the built renderer with a fixture shift and three example volunteers, after checking one of them in. It preserves the actual app navigation, headings, and row states. The capture fixes the width of its action labels so they stay on one line, without changing the application or recreating its controls for the website.
 
-The white example focuses on **Riverside cleanup**, an example occurrence opened through the real Electron **Schedule → Day-of roster** flow. The source captures were made from the built renderer with invented data. The public site keeps the real row actions and attendance transitions and makes the on-site count visible in the event header. The count is a presentation adaptation, not a screenshot of a desktop toolbar. In the example, check-in, checkout and reset update in-memory sample state only. The website makes no roster requests and never modifies volunteer records. The ring moves only in response to an action, with no animation under reduced motion. The ImageGen study uses the renderer screens as references and is not served as site photography.
+The homepage ships the frame as a small lossless WebP. The image has a screen-reader description but no active controls, pointer targets, text selection, or drag behavior. CSS sets the slight inward tilt and keeps the photo unobscured. The angle follows the tilted real app window on [Things](https://culturedcode.com/things/), with native chrome kept visible as on [Sketch](https://www.sketch.com/) and a focused working screen as on [Linear](https://linear.app/). The earlier ImageGen study is not served by the site.
 
-## Ten interaction references and two choices from each
+## Interaction research for the earlier study
+
+The following references informed the choice to show the day-of roster and illustrate attendance. The homepage no longer implements simulated check-in actions.
 
 | Source | What we adapted |
 | --- | --- |
