@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { Button, SectionLabel, workflowContent } from '@ovelle/ui';
+import { Button, workflowContent } from '@ovelle/ui';
 import type { PinnedWalkthroughState, WorkflowStage } from '@ovelle/ui';
 import { WorkflowExcerpt } from './WorkflowExcerpt';
 import { underlineTransform, useUnderlineEdges, walkthroughMotion } from './walkthroughMotion';
@@ -35,7 +35,6 @@ export function HomeWalkthrough({ stage, scrollProgress, selectStage, onExplore 
         {stages.map((key, index) => {
           const data = workflowContent[key];
           return <div className="ov-workflow-copy" key={key} inert={active !== index} style={{ opacity: motion.fade[index] }}>
-            <SectionLabel material="liquid-glass">{data.marker}</SectionLabel>
             <h3>{data.title}</h3>
             <p>{data.body}</p>
             <Button material="liquid-glass" onClick={onExplore}>{data.action}</Button>
