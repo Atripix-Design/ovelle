@@ -41,7 +41,7 @@ try {
       await page.setViewportSize({ width, height: 900 });
       const mobile = page.locator('[data-specimen="Site navigation / Mobile"] .preview-live nav');
       const trigger = mobile.getByRole('button', { name: 'Menu', exact: true });
-      assert.equal(await mobile.locator('.ov-github-link').count(), 0);
+      assert.equal(await mobile.getByRole('link', { name: /GitHub/ }).count(), 0);
       await trigger.click();
       const link = mobile.getByRole('link', { name: /GitHub/ });
       await mobile.press('End'); assert.equal(await link.evaluate(n => n === document.activeElement), true);

@@ -179,6 +179,8 @@ All visual compositions inherit Light/Dark and the provider's reduced-motion pre
 
 See [source captures and implementation evidence](../../docs/design-system/migration/website-2026-10-11/README.md). Source motion uses the authored 120/220/350/400ms transitions and FAQ spring; OS/provider reduced motion removes interpolation. Run `check:figma`, `check:loading` and `check:website` in both consumers, plus `check:electron-downloads` against the built native app. The fidelity inventory now checks 31 families and independent email/mobile state dimensions. Figma and React remain separately maintained; Code Connect publishing requires an eligible Figma plan/seat.
 
+The homepage uses the optional `PinnedWorkflow.renderWalkthrough` slot to compose its app examples. The slot receives the selected stage, an explicit stage selection handler, and normalized scroll progress while the section is pinned. In ordinary flow it receives the selected stage without scroll progress, so the example can change immediately for small screens and reduced motion. The default specimen retains its original stage controls.
+
 ### Site footer
 
 Use `SiteFooter` at the end of a marketing layout, outside the main landmark. Pass
@@ -188,5 +190,6 @@ The surface is deliberately opaque. The existing Switch receives the provider
 or component material, frost and reduced-transparency settings.
 The decorative tide sits below both navigation columns, does no work offscreen, and respects system reduced motion.
 The optional animation setting is saved in local storage and does not affect links.
+Pass `tideMotion="static"` to keep the tide art still and omit the motion control.
 See the [native Penpot variant mapping](./penpot-manifest.json) and the
 [visual review](../../docs/design-system/migration/site-footer/README.md).

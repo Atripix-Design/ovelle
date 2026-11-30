@@ -22,26 +22,25 @@ try {
   await tagline.waitFor();
   assert.equal(await footer.getByText('For volunteer teams', { exact: true }).count(), 0);
   assert.equal(await footer.getByText('Keep volunteers, opportunities, and follow-up together.', { exact: true }).count(), 0);
-  const production = await page.locator('.home').getAttribute('data-environment') === 'production';
   const expectedLinks = ['Ovelle home', 'How it works', 'Volunteer features', 'Desktop download', 'Questions', 'Image credits', 'GitHub', 'Terms of Service', 'Privacy Policy'];
-  if (!production) expectedLinks.push('Account sign-in');
   for (const name of expectedLinks) await footer.getByRole('link', { name, exact: true }).waitFor();
   assert.equal(await footer.getByRole('link').count(), expectedLinks.length);
+  assert.equal(await footer.getByRole('link', { name: 'Account sign-in' }).count(), 0);
+  assert.equal(await motion.count(), 0);
   assert.ok((await footer.boundingBox()).height >= 540);
   const canvas = footer.locator('canvas');
   assert.equal(await canvas.getAttribute('aria-hidden'), 'true');
   assert.equal(await canvas.evaluate(node => getComputedStyle(node).pointerEvents), 'none');
   await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  await page.waitForFunction(() => document.querySelector('.ov-footer-tide').width > 300);
   const frame = () => canvas.evaluate(node => node.toDataURL());
-  const untilChanged = async previous => {
-    for (let index = 0; index < 25; index++) {
-      if (await frame() !== previous) return;
-      await page.waitForTimeout(24);
-    }
-    assert.fail('Visible motion did not advance');
-  };
-  await untilChanged(await frame());
   const how = footer.getByRole('link', { name: 'How it works' });
+  const still = await frame();
+  await how.hover();
+  await footer.dispatchEvent('pointermove', { pointerType: 'mouse', clientX: 600, clientY: 800 });
+  await footer.dispatchEvent('pointerdown', { pointerType: 'touch', clientX: 600, clientY: 800 });
+  await page.waitForTimeout(175);
+  assert.equal(await frame(), still, 'The home footer stays still while visible and during pointer interactions');
   await how.focus();
   assert.equal(await how.evaluate(node => getComputedStyle(node).outlineStyle), 'solid');
   const section = page.locator('#workflow');
@@ -49,30 +48,11 @@ try {
   await page.waitForFunction(() => document.activeElement?.id === 'workflow');
   assert.ok(Math.abs((await section.boundingBox()).y) < 2);
   assert.ok(await footer.getByRole('link', { name: 'Desktop download' }).getAttribute('href') === '#download');
-  if (!production) assert.equal(await footer.getByRole('link', { name: 'Account sign-in' }).getAttribute('href'), '/account/sign-in');
   releaseResponse();
   await releaseFinished;
   assert.equal(await footer.getByRole('link').count(), expectedLinks.length);
-  await motion.focus();
-  await page.keyboard.press('Space');
-  assert.equal(await motion.isChecked(), false);
-  await page.waitForTimeout(100);
-  const pausedFrame = await frame();
-  await canvas.dispatchEvent('pointermove', { pointerType: 'mouse', clientX: 600, clientY: 800, bubbles: true });
-  await page.waitForTimeout(140);
-  assert.equal(await frame(), pausedFrame);
-  await page.reload();
-  assert.equal(await motion.isChecked(), false, 'pause survives a reload');
-  await motion.click();
-  await untilChanged(await frame());
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await footer.getByText('Wave motion off', { exact: false }).waitFor();
   assert.equal(await motion.count(), 0);
-  await page.waitForTimeout(100);
-  const still = await frame();
-  await how.hover();
-  await page.waitForTimeout(150);
-  assert.equal(await frame(), still, 'system reduced motion suppresses link wakes');
   for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     await footer.scrollIntoViewIfNeeded();
@@ -91,7 +71,26 @@ try {
     assert.ok(dimensions.tideTop >= dimensions.navBottom + 12, `The wave overlaps navigation at ${width}px`);
     if (width < 700) assert.ok(dimensions.tideTop <= dimensions.navBottom + 32, `The tide band leaves a large gap on mobile at ${width}px`);
   }
-  console.info('Footer passed independent release loading, keyboard navigation, reduced motion, and aligned columns with a separate tide band at 320/390/768/1440px.');
+  console.info('Footer passed independent release loading, keyboard navigation, static tide artwork, and aligned columns at 320/390/768/1440px.');
+
+  // The component catalog still exercises the reusable animated variant.
+  const catalog = await browser.newPage({ viewport: { width: 1440, height: 1080 } });
+  await catalog.goto(new URL('/components', url).href);
+  const specimen = catalog.locator('.ov-site-footer');
+  const animatedTide = specimen.locator('canvas');
+  const toggle = specimen.getByRole('switch', { name: 'Wave motion' });
+  await animatedTide.scrollIntoViewIfNeeded();
+  const originalFrame = await animatedTide.evaluate(node => node.toDataURL());
+  await catalog.waitForFunction(frame => document.querySelector('.ov-footer-tide').toDataURL() !== frame, originalFrame);
+  await toggle.focus();
+  await catalog.keyboard.press('Space');
+  assert.equal(await toggle.isChecked(), false);
+  await catalog.reload();
+  assert.equal(await toggle.isChecked(), false, 'The catalog retains the saved preference');
+  await catalog.emulateMedia({ reducedMotion: 'reduce' });
+  await specimen.getByText('Wave motion off · device setting', { exact: true }).waitFor();
+  assert.equal(await toggle.count(), 0);
+  console.info('The component catalog retains animated tide and its reduced-motion controls.');
 } finally {
   await browser.close();
 }

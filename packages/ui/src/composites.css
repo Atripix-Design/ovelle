@@ -51,7 +51,31 @@
   .ov-mobile-header { display:flex; align-items:center; justify-content:space-between; gap:8px; height:64px; padding:0 10px 0 20px; border:1px solid var(--ov-border-default); border-radius:999px; }
   .ov-mobile-toggle { appearance:none; border:0; display:flex; align-items:center; justify-content:center; gap:8px; width:92px; height:44px; border-radius:999px; background:var(--ov-surface-selected); color:var(--ov-text-brand); font:500 12px/18px Inter,sans-serif; cursor:pointer; }
   .ov-site-navigation-mobile[data-menu-open] .ov-mobile-toggle { background:var(--ov-action-brand); color:var(--ov-text-on-brand); }
-  .ov-mobile-menu { display:flex; flex-direction:column; align-items:stretch; gap:8px; padding:16px 12px 12px; border:1px solid var(--ov-border-default); border-radius:20px; }
+  .ov-mobile-menu {
+    display:none;
+    flex-direction:column; align-items:stretch; gap:8px; padding:16px 12px 12px;
+    border:1px solid var(--ov-border-default); border-radius:20px;
+  }
+  .ov-site-navigation-mobile[data-menu-open] > .ov-mobile-menu { display:flex; }
+  @supports (transition-behavior:allow-discrete) {
+    .ov-site-navigation-mobile > .ov-mobile-menu {
+      opacity:0;
+      transform:translateY(-6px);
+      transition:opacity 130ms cubic-bezier(.23,1,.32,1), transform 130ms cubic-bezier(.23,1,.32,1), display 130ms allow-discrete;
+    }
+    .ov-site-navigation-mobile[data-menu-open] > .ov-mobile-menu {
+      opacity:1;
+      transform:none;
+      transition-duration:180ms;
+    }
+    @starting-style {
+      .ov-site-navigation-mobile[data-menu-open] > .ov-mobile-menu { opacity:0; transform:translateY(-6px); }
+    }
+    [data-ovelle-reduced-motion] .ov-site-navigation-mobile > .ov-mobile-menu { transition:none; }
+    @media (prefers-reduced-motion:reduce) {
+      .ov-site-navigation-mobile > .ov-mobile-menu { transition:none; }
+    }
+  }
   .ov-mobile-menu-title { font-size:12px; line-height:18px; font-weight:500; color:var(--ov-text-secondary); }
   .ov-mobile-menu .ov-navigation-item { display:flex; flex-direction:row; justify-content:flex-start; gap:12px; width:100%; height:64px; padding:0 12px; }
   .ov-mobile-menu .ov-navigation-item::after { display:none; }
