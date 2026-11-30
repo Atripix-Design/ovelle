@@ -12,8 +12,7 @@ const app=await _electron.launch({executablePath:require('electron'),args:[fileU
 try {
   const page=await app.firstWindow()
   await page.waitForFunction(()=>Boolean(window.ovelleWorkflow))
-  await app.evaluate(({shell})=>{
-    const realFetch=globalThis.fetch
+  await app.evaluate(({app})=>{
     globalThis.workflowCalls=[]
     globalThis.fetch=async(url,init)=>{
       globalThis.workflowCalls.push({url:String(url),headers:init?.headers,body:init?.body})
@@ -26,14 +25,36 @@ try {
       if(String(url).endsWith('/native/auth/logout'))return new Response(null,{status:204})
       return new Response(null,{status:404})
     }
-    shell.openExternal=async(url)=>{
-      const state=new URLSearchParams(new URL(url).hash.slice(1)).get('state')
-      const response=await realFetch(`${globalThis.workflowPending.callbackUri}?code=${'c'.repeat(43)}&state=${state}`)
-      if(!response.ok)throw new Error('fixture callback failed')
-    }
+    app.on('browser-window-created', (_event, win) => {
+      if (!win.getParentWindow()) return
+      win.webContents.session.protocol.handle('https', request => {
+        const url = new URL(request.url)
+        if (url.origin !== 'https://dev.ovelle.org' || url.pathname !== '/desktop/authorize') return new Response(null, { status: 404 })
+        const pending = globalThis.workflowPending
+        const callback = `${pending.callbackUri}?code=${'c'.repeat(43)}&state=${pending.state}`
+        return new Response(`<a href="${callback}">Approve device</a>`, { headers: { 'Content-Type': 'text/html' } })
+      })
+    })
   })
   assert.deepEqual(await page.evaluate(()=>window.ovelleWorkflow.status()),{signedIn:false,persistent:false,guest:false,guestAvailable:false})
-  const signedIn=await page.evaluate(()=>window.ovelleWorkflow.signIn())
+  const cancellation = page.evaluate(() => window.ovelleWorkflow.signIn())
+  const cancelled = assert.rejects(cancellation, /Desktop sign-in unavailable/)
+  const cancelledPopup = await app.waitForEvent('window')
+  await cancelledPopup.getByRole('link', { name: 'Approve device' }).waitFor()
+  const cancelledWindow = await app.browserWindow(cancelledPopup)
+  await cancelledWindow.evaluate(win => win.close())
+  await cancelled
+  const popupOpened = app.waitForEvent('window')
+  const signIn = page.evaluate(() => window.ovelleWorkflow.signIn('create'))
+  const auth = await popupOpened
+  await auth.getByRole('link', { name: 'Approve device' }).waitFor()
+  assert.equal(new URL(auth.url()).search, '?window=create')
+  assert.equal(await auth.evaluate(() => [typeof window.ovelleWorkflow, typeof require].join(',')), 'undefined,undefined')
+  const childWindow = await app.browserWindow(auth)
+  const shape = await childWindow.evaluate(win => ({ modal: win.isModal(), bounds: win.getBounds() }))
+  assert.ok(shape.modal && shape.bounds.width < shape.bounds.height)
+  await auth.getByRole('link', { name: 'Approve device' }).click({ noWaitAfter: true })
+  const signedIn = await signIn
   assert.equal(signedIn.signedIn,true);assert.equal(typeof signedIn.persistent,'boolean')
   const result=await page.evaluate(()=>window.ovelleWorkflow.request({operation:'organizations'}))
   assert.deepEqual(result,{organizations:[{id:'fixture-org'}],nextCursor:null})
@@ -46,5 +67,5 @@ try {
   await assert.rejects(page.evaluate(()=>window.ovelleWorkflow.status()),/Untrusted workflow request/)
   await assert.rejects(page.evaluate(()=>window.ovelleWorkflow.enterGuest()),/Untrusted workflow request/)
   await assert.rejects(page.evaluate(()=>window.ovelleWorkflow.request({operation:'organizations'})),/Untrusted workflow request/)
-  console.log('Electron workflow IPC: fixture handoff, bearer isolation, allowlist and navigation revocation passed.')
+  console.log('Electron workflow IPC: native modal close and retry, fixture PKCE exchange, bearer isolation and navigation revocation passed.')
 } finally {await app.close();await rm(userData,{recursive:true,force:true})}

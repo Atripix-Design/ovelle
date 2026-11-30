@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@ovelle/ui'
+import { approvalWindowIntent } from '../../shared/desktop-approval'
 import './desktop-approval.css'
 
 type Ready = { kind: 'ready'; name: string; email: string; assurance: 'authenticated' | 'passkey' | 'enrollment'; csrf: string }
@@ -17,6 +18,7 @@ async function account(): Promise<Ready> {
   return { kind: 'ready', name: displayName, email, assurance, csrf: data.csrfToken }
 }
 export default function AccountLanding() {
+  const embedded = approvalWindowIntent(window.location.search) !== null
   const [view, setView] = useState<View>({ kind: 'loading' }), [busy, setBusy] = useState(false), [error, setError] = useState('')
   useEffect(() => {
     let active = true
@@ -53,5 +55,5 @@ export default function AccountLanding() {
       window.location.assign('/account/sign-in')
     } catch { setError('Browser sign-out could not be confirmed. Check your connection and try again.'); setBusy(false) }
   }
-  return <main className="desktop-approval signin-page"><div className="desktop-approval-brand">ovelle</div><section className="desktop-approval-card"><h1>Ovelle account</h1>{view.kind === 'loading' && <p role="status">Checking your account…</p>}{view.kind === 'unavailable' && <p role="alert">Your account session is unavailable. <a href="/account/sign-in">Sign in again</a>.</p>}{view.kind === 'ready' && <><p>You are signed in as <strong>{view.name}</strong> ({view.email}).</p>{view.assurance === 'passkey' ? <p role="status">Passkey verified. Return to your device approval tab and select Check sign-in, then approve your device.</p> : <><p>Creating an organization requires a verified passkey. Set up your first passkey or verify one you already use.</p><div className="desktop-approval-actions"><Button disabled={busy} onClick={() => void ceremony('register')}>Set up first passkey</Button><Button variant="secondary" disabled={busy} onClick={() => void ceremony('step-up')}>Use existing passkey</Button></div><p>After verification, return to your device approval tab and select Check sign-in.</p></>}<p>Browser sign-out does not sign out an already connected desktop session.</p><Button variant="secondary" disabled={busy} onClick={() => void signOut()}>Sign out of browser</Button>{error && <p role="alert">{error}</p>}</>}</section></main>
+  return <main className="desktop-approval signin-page" data-account-window={embedded || undefined}><div className="desktop-approval-brand">ovelle</div><section className="desktop-approval-card"><h1>Ovelle account</h1>{embedded && <p><a href={'/desktop/authorize' + window.location.search}>Back to device approval</a></p>}{view.kind === 'loading' && <p role="status">Checking your account…</p>}{view.kind === 'unavailable' && <p role="alert">Your account session is unavailable. <a href="/account/sign-in">Sign in again</a>.</p>}{view.kind === 'ready' && <><p>You are signed in as <strong>{view.name}</strong> ({view.email}).</p>{view.assurance === 'passkey' ? <p role="status">Passkey verified. Return to your device approval tab and select Check sign-in, then approve your device.</p> : <><p>Creating an organization requires a verified passkey. Set up your first passkey or verify one you already use.</p><div className="desktop-approval-actions"><Button disabled={busy} onClick={() => void ceremony('register')}>Set up first passkey</Button><Button variant="secondary" disabled={busy} onClick={() => void ceremony('step-up')}>Use existing passkey</Button></div><p>After verification, return to your device approval tab and select Check sign-in.</p></>}<p>Browser sign-out does not sign out an already connected desktop session.</p><Button variant="secondary" disabled={busy} onClick={() => void signOut()}>Sign out of browser</Button>{error && <p role="alert">{error}</p>}</>}</section></main>
 }

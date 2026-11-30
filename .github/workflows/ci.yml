@@ -158,6 +158,7 @@ jobs:
       - run: npm run build -w @ovelle/ui
       - run: npm run build -w @ovelle/desktop
       - run: xvfb-run -a npm run check:guest-onboarding
+      - run: xvfb-run -a npm run check:fbla-demo
       - run: npm run check:desktop-approval
       - run: npm run check:desktop-approval-page
       - run: npm run check:account-sign-in

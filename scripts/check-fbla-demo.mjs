@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { access, mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { _electron } from 'playwright'
+
+const require = createRequire(import.meta.url)
+const userData = await mkdtemp(join(tmpdir(), 'ovelle-fbla-e2e-'))
+const app = await _electron.launch({
+  executablePath: require('electron'),
+  args: [fileURLToPath(new URL('../apps/desktop/out/main/index.js', import.meta.url)),
+    `--user-data-dir=${userData}`, '--disable-dev-shm-usage'],
+})
+try {
+  const page = await app.firstWindow()
+  const toggle = page.getByRole('button', { name: 'FBLA Demo', exact: true })
+  const setup = page.locator('.fbla-setup')
+  await app.evaluate(() => { globalThis.fetch = async () => { throw new Error('FBLA demo must run offline') } })
+  await page.getByRole('heading', { name: 'Create your organization' }).waitFor()
+  await page.getByLabel('Organization name').fill('Keep this draft')
+
+  for (const [width, height] of [[1100, 760], [640, 480]]) {
+    await page.setViewportSize({ width, height })
+    const { x, y, width: buttonWidth, height: buttonHeight } = await toggle.boundingBox()
+    assert.ok(x < 16 && height - (y + buttonHeight) < 16)
+    assert.ok(buttonWidth > 90 && x + buttonWidth < width)
+  }
+
+  await toggle.click()
+  const pointer = setup.locator('.ov-demo-pointer')
+  const name = setup.getByLabel('Organization name')
+  await pointer.waitFor()
+  await page.waitForFunction(() => document.querySelector('.fbla-setup #demo-setup-name').value.length > 0)
+  await name.click()
+  await pointer.waitFor({ state: 'detached' })
+  await name.fill('Manual input after cancelling')
+  await page.waitForTimeout(600)
+  assert.equal(await name.inputValue(), 'Manual input after cancelling')
+  assert.equal(await setup.getByText('Step 1 of 3 / Organization').count(), 1)
+  await page.getByRole('button', { name: 'Exit FBLA Demo' }).click()
+  assert.equal(await page.getByLabel('Organization name').inputValue(), 'Keep this draft')
+  await page.setViewportSize({ width: 1100, height: 760 })
+
+  const authOpened = app.waitForEvent('window', { timeout: 25_000 })
+  await toggle.click()
+  await setup.getByText('Step 2 of 3 / Event').waitFor()
+  assert.equal(await setup.getByLabel('Organization name').count(), 0)
+  await setup.getByText('Step 3 of 3 / Account').waitFor()
+  const auth = await authOpened
+  await auth.getByRole('heading', { name: 'Sign in to the FBLA demo' }).waitFor()
+  const nativeWindow = await app.browserWindow(auth)
+  const layout = await nativeWindow.evaluate(win => ({ bounds: win.getBounds(), parent: win.getParentWindow().getBounds(), modal: win.isModal() }))
+  assert.ok(layout.modal && layout.bounds.height > layout.bounds.width && layout.bounds.width <= 460)
+  assert.ok(Math.abs(layout.bounds.x + layout.bounds.width / 2 - (layout.parent.x + layout.parent.width / 2)) < 3)
+  assert.equal(await auth.evaluate(() => typeof window.ovelleWorkflow), 'undefined')
+  const username = auth.getByLabel('Demo username')
+  await username.click()
+  await auth.locator('.ov-demo-pointer').waitFor({ state: 'detached' })
+  await username.fill('somebody-else')
+  await auth.getByRole('button', { name: 'Open demo workspace' }).click()
+  await auth.getByText('Enter the FBLA demo username to continue.').waitFor()
+  await username.fill('fbla-demo')
+  await auth.getByRole('button', { name: 'Open demo workspace' }).click()
+  const workspace = page.locator('[data-fbla-demo]')
+  await workspace.getByRole('heading', { name: 'Today' }).waitFor()
+  await workspace.getByRole('button', { name: 'Community Pantry Distribution' }).waitFor()
+  await workspace.getByRole('button', { name: 'Fresh Produce Sort' }).waitFor()
+  await workspace.getByRole('button', { name: 'Neighborhood Delivery' }).waitFor()
+  await workspace.getByRole('button', { name: '2 submissions to review' }).waitFor()
+  await workspace.getByRole('button', { name: 'Open directory' }).click()
+  const directory = workspace.getByRole('list', { name: 'Volunteer directory' })
+  for (const person of ['Amara Brooks', 'Mateo Rivera', 'Priya Shah', 'Jordan Ellis', 'Sofia Nguyen', 'Noah Williams']) {
+    await directory.getByText(person, { exact: true }).waitFor()
+  }
+  await workspace.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Service hours' }).click()
+  await workspace.getByRole('button', { name: /Mateo Rivera.*Pantry Packing/ }).waitFor()
+  await page.getByRole('button', { name: 'Exit FBLA Demo' }).click()
+  assert.equal(await page.getByLabel('Organization name').inputValue(), 'Keep this draft')
+  await assert.rejects(page.evaluate(() => window.ovelleDemo.request({ operation: 'organizations' })), /FBLA demo is closed/)
+  const realStatus = await page.evaluate(() => window.ovelleWorkflow.status())
+  assert.equal(realStatus.signedIn, false)
+  assert.equal(realStatus.guestAvailable, false)
+  await assert.rejects(access(join(userData, 'guest-workspace.sqlite')), { code: 'ENOENT' })
+  console.log('FBLA demo passed in Electron: paced setup, click cancellation, centered username dialog, populated views, and offline data isolation.')
+} finally {
+  await app.close()
+  await rm(userData, { recursive: true, force: true })
+}

@@ -1,3 +1,4 @@
+import type { ApprovalOpener } from './handoff.js'
 type Spec = {path:string; method:'GET'|'POST'|'PATCH'; query?:string[]; optionalQuery?:string[]; body?:string[]; optionalBody?:string[]}
 const scoped=['programId','locationId']
 const identity=[...scoped,'occurrenceId','roleId','personId']
@@ -56,7 +57,7 @@ type SessionVault={load:()=>Promise<NativeSession|null>;save:(session:NativeSess
 
 /** The bearer stays in main and optional OS-protected storage. The renderer
  * cannot select an origin, path, credentials or headers. */
-export function createWorkflowService(options:{origin:string;openApproval:(url:string)=>Promise<void>;fetcher?:typeof fetch;vault?:SessionVault;handoff:(options:{origin:string;openApproval:(url:string)=>Promise<void>;fetcher?:typeof fetch})=>Promise<NativeSession>}) {
+export function createWorkflowService(options:{origin:string;openApproval:ApprovalOpener;fetcher?:typeof fetch;vault?:SessionVault;handoff:(options:{origin:string;openApproval:ApprovalOpener;fetcher?:typeof fetch})=>Promise<NativeSession>}) {
   if(options.origin!=='https://dev.ovelle.org')throw unavailable()
   const fetcher:typeof fetch=(input,init)=>(options.fetcher ?? fetch)(input,init), handoff=options.handoff
   let session:NativeSession|null=null,candidate:NativeSession|null=null,generation=0,pending:Promise<void>|null=null,signingOut:Promise<{revoked:boolean;localCleared:boolean}>|null=null,persistent=false
@@ -96,7 +97,7 @@ export function createWorkflowService(options:{origin:string;openApproval:(url:s
     await retryCandidate()
   })()
   function active(){if(session && session.expiresAt<=Date.now()){session=null;persistent=false;if(options.vault)void enqueue(()=>options.vault!.clear()).catch(()=>false)}return session}
-  async function signIn():Promise<void>{
+  async function signIn(openApproval = options.openApproval):Promise<void>{
     const invoked=generation
     await ready;if(signingOut)await signingOut
     if(invoked!==generation)throw unavailable()
@@ -107,7 +108,7 @@ export function createWorkflowService(options:{origin:string;openApproval:(url:s
     if(pending)return pending
     const started=generation
     const task=(async()=>{
-      const next=await handoff({origin:options.origin,openApproval:options.openApproval,fetcher})
+      const next=await handoff({origin:options.origin,openApproval,fetcher})
       if(started!==generation){await revoke(next);throw unavailable()}
       session=next;candidate=null
       const stored=options.vault?await enqueue(async()=>{

@@ -5,8 +5,8 @@ const startupLimitMs = 12_000
 
 type LaunchPhase = 'minimum' | 'waiting' | 'fading' | 'finished'
 
-export function useDesktopLaunch(ready: boolean, reduceMotion: boolean | undefined) {
-  const [phase, setPhase] = useState<LaunchPhase>('minimum')
+export function useDesktopLaunch(ready: boolean, reduceMotion: boolean | undefined, skip = false) {
+  const [phase, setPhase] = useState<LaunchPhase>(skip ? 'finished' : 'minimum')
   const overlay = useRef<HTMLDivElement>(null)
   const holding = phase === 'minimum' || phase === 'waiting'
 

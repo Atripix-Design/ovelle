@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@ovelle/ui'
-import { prepareDesktopApproval, type ApprovalStatus } from '../../shared/desktop-approval'
+import { approvalWindowIntent, prepareDesktopApproval, type ApprovalStatus } from '../../shared/desktop-approval'
 import { AccountSignInForm } from './AccountSignInPage'
 import './desktop-approval.css'
 
 // Initialize once outside React: Strict Mode can mount twice, but the fragment is
 // erased immediately and the one-use handoff must survive that second mount.
+const windowIntent = approvalWindowIntent(window.location.search)
+const embedded = windowIntent !== null
+const initialIntent = windowIntent === 'create' ? 'sign-up' : 'sign-in'
 let controller: ReturnType<typeof prepareDesktopApproval> | null = null
 if (window.location.pathname === '/desktop/authorize') {
   try {
@@ -25,7 +28,7 @@ type View = ApprovalStatus | { kind: 'loading' | 'error' | 'cancelled' | 'sendin
 export default function DesktopApprovalPage() {
   const [view, setView] = useState<View>({ kind: controller ? 'loading' : 'error' })
   const [busy, setBusy] = useState(false)
-  const [intent, setIntent] = useState<'sign-in' | 'sign-up'>('sign-in')
+  const [intent, setIntent] = useState(initialIntent)
   useEffect(() => {
     let active = true
     if (controller) controller.load().then(value => { if (active) setView(value) }).catch(() => { if (active) setView({ kind: 'error' }) })
@@ -47,14 +50,25 @@ export default function DesktopApprovalPage() {
     setBusy(true); setView({ kind: 'sending' })
     try { await controller.approve() } catch { setView({ kind: 'error' }); setBusy(false) }
   }
-  const cancel = () => { controller?.cancel(); setView({ kind: 'cancelled' }) }
-  return <main className="desktop-approval signin-page">
+  const cancel = () => {
+    controller?.cancel()
+    setView({ kind: 'cancelled' })
+    if (embedded) window.open('/desktop/cancel', '_blank', 'noopener')
+  }
+  const openAccountSecurity = () => {
+    controller?.persist()
+    window.location.assign('/account' + window.location.search)
+  }
+  return <main className="desktop-approval signin-page" data-account-window={embedded || undefined}>
     <div className="desktop-approval-brand">ovelle</div>
     <section className="desktop-approval-card" aria-labelledby="approval-title">
       <h1 id="approval-title">{view.kind === 'signInRequired' ? intent === 'sign-up' ? 'Create your Ovelle account' : 'Sign in to Ovelle' : 'Connect Ovelle on this device'}</h1>
       {view.kind === 'loading' && <p role="status">Checking your account…</p>}
-      {view.kind === 'signInRequired' && <><p>{intent === 'sign-in' ? 'Sign in' : 'Create an account'} to connect to the Ovelle app on this device. You’ll review this request before connecting.</p><AccountSignInForm beforeRedirect={() => controller?.persist()} onIntentChange={setIntent} onAuthenticated={() => void retrySession()}/><div className="desktop-approval-actions"><Button variant="secondary" disabled={busy} onClick={cancel}>Cancel</Button></div></>}
-      {view.kind === 'ready' && <><p>Only approve this request if you started sign-in from the Ovelle app on this device.</p><div className="desktop-approval-account"><span>Signed in as</span><strong>{view.account.displayName}</strong><span>{view.account.email}</span></div><p>The app will receive access as this account. Creating an organization requires passkey verification first. <a href="/account" target="_blank" rel="noopener noreferrer">Open account security in a new tab</a>, then check sign-in again.</p><div className="desktop-approval-actions"><Button disabled={busy} onClick={approve}>Approve device</Button><Button variant="secondary" disabled={busy} onClick={retrySession}>Check sign-in again</Button><Button variant="secondary" disabled={busy} onClick={cancel}>Cancel</Button></div></>}
+      {view.kind === 'signInRequired' && <><p>{intent === 'sign-in' ? 'Sign in' : 'Create an account'} to connect to the Ovelle app on this device. You’ll review this request before connecting.</p><AccountSignInForm embedded={embedded} initialIntent={initialIntent} beforeRedirect={() => controller?.persist()} onIntentChange={setIntent} onAuthenticated={() => void retrySession()}/>
+        {embedded && <div className="desktop-approval-actions"><Button variant="secondary" onClick={() => window.open('/desktop/provider-browser', '_blank', 'noopener')}>Continue with a provider in your browser</Button></div>}
+        <div className="desktop-approval-actions"><Button variant="secondary" disabled={busy} onClick={cancel}>Cancel</Button></div></>}
+      {view.kind === 'ready' && <><p>Only approve this request if you started sign-in from the Ovelle app on this device.</p><div className="desktop-approval-account"><span>Signed in as</span><strong>{view.account.displayName}</strong><span>{view.account.email}</span></div><p>The app will receive access as this account. Creating an organization requires passkey verification first. {embedded ? <button type="button" className="signin-mode" onClick={openAccountSecurity}>Open account security</button>
+        : <a href="/account" target="_blank" rel="noopener noreferrer">Open account security in a new tab</a>}, then check sign-in again.</p><div className="desktop-approval-actions"><Button disabled={busy} onClick={approve}>Approve device</Button><Button variant="secondary" disabled={busy} onClick={retrySession}>Check sign-in again</Button><Button variant="secondary" disabled={busy} onClick={cancel}>Cancel</Button></div></>}
       {view.kind === 'sending' && <p role="status">Connecting to the app…</p>}
       {view.kind === 'error' && <><p role="alert">This request is unavailable or could not be confirmed. Start sign-in again from the Ovelle app.</p><p>Do not approve an unexpected request.</p></>}
       {view.kind === 'cancelled' && <p role="status">Request cancelled. You can close this page.</p>}

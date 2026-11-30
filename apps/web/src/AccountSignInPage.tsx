@@ -39,11 +39,14 @@ function ProviderMark({ provider }: { provider: 'google' | 'microsoft' }) {
   return <svg aria-hidden="true" viewBox="0 0 48 48"><path fill="#ea4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.91 2.38 30.53 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.73 9.5 24 9.5z"/><path fill="#4285f4" d="M46.98 24.55c0-1.57-.15-3.09-.4-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#fbbc05" d="M10.53 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.14.78-4.59l-7.98-6.19A23.9 23.9 0 0 0 0 24c0 3.87.93 7.53 2.55 10.78l7.98-6.19z"/><path fill="#34a853" d="M24 48c6.48 0 11.92-2.13 15.89-5.8l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.27 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
 }
 
-export function AccountSignInForm({ beforeRedirect, onIntentChange, onAuthenticated }: { beforeRedirect?: () => void; onIntentChange?: (intent: 'sign-in' | 'sign-up') => void; onAuthenticated?: () => void }) {
+export function AccountSignInForm({ beforeRedirect, onIntentChange, onAuthenticated, embedded = false, initialIntent = 'sign-in' }: {
+  beforeRedirect?: () => void; onIntentChange?: (intent: 'sign-in' | 'sign-up') => void; onAuthenticated?: () => void
+  embedded?: boolean; initialIntent?: 'sign-in' | 'sign-up'
+}) {
   const [config, setConfig] = useState<Prelogin | null>(null), [token, setToken] = useState('')
   const [error, setError] = useState(''), [busy, setBusy] = useState(false)
   const [mode, setMode] = useState<'social' | 'saml'>('social'), [workEmail, setWorkEmail] = useState('')
-  const [intent, setIntent] = useState<'sign-in' | 'sign-up'>('sign-in')
+  const [intent, setIntent] = useState(initialIntent)
   const target = useRef<HTMLDivElement>(null), widget = useRef<string | null>(null)
   useEffect(() => {
     let active = true
@@ -65,7 +68,7 @@ export function AccountSignInForm({ beforeRedirect, onIntentChange, onAuthentica
     return () => { active = false; window.removeEventListener('pageshow', restore) }
   }, [])
   useEffect(() => {
-    if (!config) return
+    if (!config || embedded) return
     let active = true
     const render = () => {
       if (!active || !target.current || !window.turnstile || widget.current) return
@@ -78,7 +81,7 @@ export function AccountSignInForm({ beforeRedirect, onIntentChange, onAuthentica
     script.addEventListener('error', failed)
     if (window.turnstile) render()
     return () => { active = false; script.removeEventListener('load', render); script.removeEventListener('error', failed); if (widget.current && window.turnstile) window.turnstile.remove(widget.current); widget.current = null }
-  }, [config, mode])
+  }, [config, mode, embedded])
   const start = async (provider: 'google' | 'microsoft' | 'saml') => {
     if (!config || !token || busy) return
     if (provider === 'saml' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(workEmail.trim())) return
@@ -103,7 +106,7 @@ export function AccountSignInForm({ beforeRedirect, onIntentChange, onAuthentica
   const switchMode = (next: 'social' | 'saml') => { setToken(''); setError(''); setMode(next) }
   const refreshPrelogin = async () => { const next = await prelogin(); initial = Promise.resolve(next); setConfig(next) }
   const changeIntent = () => { const next = intent === 'sign-in' ? 'sign-up' : 'sign-in'; setIntent(next); onIntentChange?.(next) }
-  return <>{error && <p role="alert">{error}</p>}{mode === 'saml' && <Field wrapperClassName="signin-sso-field" label="Work email" type="email" hint="Use the email address provided by your organization." autoComplete="email" maxLength={254} value={workEmail} onChange={event => setWorkEmail(event.target.value)} disabled={busy}/>}{!config && !error && <p role="status">Preparing sign-in…</p>}{mode === 'social' ? <div className="signin-providers">{(['google', 'microsoft'] as const).map(provider => <Button key={provider} className="signin-provider" variant="secondary" tone="neutral" disabled={!config || !token || busy} onClick={() => void start(provider)}><span className="signin-provider-content"><ProviderMark provider={provider}/><span>Continue with {provider === 'google' ? 'Google' : 'Microsoft'}</span></span></Button>)}</div> : <div className="signin-providers"><Button className="signin-provider" disabled={!config || !token || busy || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(workEmail.trim())} onClick={() => void start('saml')}>Continue with SSO</Button></div>}<div className="signin-verification" ref={target} aria-label="Security verification" />{mode === 'social' && config?.passwordEnabled && <PasswordSignIn key={intent} config={config} intent={intent} beforeRedirect={beforeRedirect} refreshPrelogin={refreshPrelogin} onBusyChange={setBusy} parentBusy={busy} onAuthenticated={onAuthenticated ?? (() => window.location.assign('/account'))}/>}<button className="signin-mode" type="button" disabled={busy} onClick={() => switchMode(mode === 'social' ? 'saml' : 'social')}>{mode === 'social' ? 'Continue with organization SSO' : 'Back to sign-in options'}</button><p className="signin-intent">{intent === 'sign-in' ? 'New to Ovelle? ' : 'Already have an account? '}<button type="button" disabled={busy} onClick={changeIntent}>{intent === 'sign-in' ? 'Sign up' : 'Sign in'}</button></p></>
+  return <>{error && <p role="alert">{error}</p>}{mode === 'saml' && <Field wrapperClassName="signin-sso-field" label="Work email" type="email" hint="Use the email address provided by your organization." autoComplete="email" maxLength={254} value={workEmail} onChange={event => setWorkEmail(event.target.value)} disabled={busy}/>}{!config && !error && <p role="status">Preparing sign-in…</p>}{!embedded && (mode === 'social' ? <div className="signin-providers">{(['google', 'microsoft'] as const).map(provider => <Button key={provider} className="signin-provider" variant="secondary" tone="neutral" disabled={!config || !token || busy} onClick={() => void start(provider)}><span className="signin-provider-content"><ProviderMark provider={provider}/><span>Continue with {provider === 'google' ? 'Google' : 'Microsoft'}</span></span></Button>)}</div> : <div className="signin-providers"><Button className="signin-provider" disabled={!config || !token || busy || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(workEmail.trim())} onClick={() => void start('saml')}>Continue with SSO</Button></div>)}{!embedded && <div className="signin-verification" ref={target} aria-label="Security verification" />}{mode === 'social' && config?.passwordEnabled && <PasswordSignIn key={intent} config={config} intent={intent} beforeRedirect={beforeRedirect} refreshPrelogin={refreshPrelogin} onBusyChange={setBusy} parentBusy={busy} onAuthenticated={onAuthenticated ?? (() => window.location.assign('/account'))}/>}{!embedded && <button className="signin-mode" type="button" disabled={busy} onClick={() => switchMode(mode === 'social' ? 'saml' : 'social')}>{mode === 'social' ? 'Continue with organization SSO' : 'Back to sign-in options'}</button>}{(!embedded || config?.passwordEnabled) && <p className="signin-intent">{intent === 'sign-in' ? 'New to Ovelle? ' : 'Already have an account? '}<button type="button" disabled={busy} onClick={changeIntent}>{intent === 'sign-in' ? 'Sign up' : 'Sign in'}</button></p>}</>
 }
 
 export default function AccountSignInPage() {

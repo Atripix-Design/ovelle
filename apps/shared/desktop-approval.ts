@@ -3,6 +3,11 @@ import { clearDesktopHandoff, readDesktopHandoff, saveDesktopHandoff } from './d
 const secretPattern=/^[A-Za-z0-9_-]{43}$/
 const unavailable=()=>new Error('Desktop approval unavailable. Start sign-in again.')
 export type ApprovalAccount={displayName:string;email:string}
+export function approvalWindowIntent(search: string) {
+  if (search === '?window=create') return 'create'
+  if (search === '?window=sign-in') return 'sign-in'
+  return null
+}
 export type ApprovalStatus={kind:'signInRequired'}|{kind:'ready';account:ApprovalAccount}
 
 /** The page creates one controller per handoff. Approval only occurs when its
@@ -18,7 +23,7 @@ export function prepareDesktopApproval(options:{
   const fragment=page.hash.slice(1)
   page.hash=''
   options.clearFragment(page.href)
-  if(!['https://dev.ovelle.org','https://ovelle.org'].includes(page.origin) || page.pathname!=='/desktop/authorize' || page.search)throw unavailable()
+  if(!['https://dev.ovelle.org','https://ovelle.org'].includes(page.origin) || page.pathname!=='/desktop/authorize' || (page.search && !approvalWindowIntent(page.search)))throw unavailable()
   const fields=new URLSearchParams(fragment)
   const resumed=!fragment && options.storage ? readDesktopHandoff(options.storage) : null
   if(fragment && options.storage)clearDesktopHandoff(options.storage)

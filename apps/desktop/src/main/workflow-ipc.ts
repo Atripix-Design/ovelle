@@ -1,11 +1,13 @@
-import { app, BrowserWindow, ipcMain, safeStorage, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, safeStorage } from 'electron'
 import { access, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { workflowChannels } from '../contracts/workflow.js'
+import { demoAuthQuery, workflowChannels } from '../contracts/workflow.js'
 import { openGuestRuntime } from '../local-workflow/runtime'
 import { desktopHandoff } from './handoff.js'
 import { createWorkflowService } from './workflow-service.js'
 import { createSessionVault } from './session-vault.js'
+import { openAccountApproval } from './auth-window.js'
+import { registerDemoHandlers } from './demo-workspace.js'
 
 /** Only the packaged renderer's current main frame may invoke native workflows. */
 
@@ -15,7 +17,7 @@ export function registerWorkflowHandlers(rendererURL: string, origin: string, mi
   let remote: ReturnType<typeof createWorkflowService> | null = null
   function remoteService() {
     if (!origin) return null
-    remote ??= createWorkflowService({ origin, handoff: desktopHandoff, openApproval: url => shell.openExternal(url), vault: createSessionVault(app.getPath('userData'), safeStorage, process.platform) })
+    remote ??= createWorkflowService({ origin, handoff: desktopHandoff, openApproval: async () => { throw new Error('Ovelle Account window is unavailable') }, vault: createSessionVault(app.getPath('userData'), safeStorage, process.platform) })
     return remote
   }
   const marker = join(app.getPath('userData'), 'guest-mode')
@@ -78,18 +80,22 @@ export function registerWorkflowHandlers(rendererURL: string, origin: string, mi
   })()
   const trusted = (event: Electron.IpcMainInvokeEvent) => {
     const window = BrowserWindow.fromWebContents(event.sender)
-    if (!window || event.senderFrame !== event.sender.mainFrame || event.senderFrame.url.split(/[?#]/)[0] !== rendererURL.split(/[?#]/)[0]) throw new Error('Untrusted workflow request')
+    if (!window || !event.senderFrame || event.senderFrame !== event.sender.mainFrame || event.senderFrame.url.split(/[?#]/)[0] !== rendererURL.split(/[?#]/)[0] ||
+      new URL(event.senderFrame.url).searchParams.has(demoAuthQuery)) throw new Error('Untrusted workflow request')
+    return window
   }
+  const demoActive = registerDemoHandlers(rendererURL, migrations, trusted)
   ipcMain.handle(workflowChannels.enterGuest, async event => {
     trusted(event); await ready; await track(() => startGuest())
     await writeFile(marker, 'local\n', { mode: 0o600 })
     return { signedIn: true, guest: true }
   })
-  ipcMain.handle(workflowChannels.signIn, async event => {
-    trusted(event); await ready
+  ipcMain.handle(workflowChannels.signIn, async (event, intent: unknown) => {
+    const parent = trusted(event); await ready
+    if (intent !== undefined && intent !== 'create') throw new Error('Invalid sign-in request')
     const account = remoteService()
     if (!account) throw new Error('Account sign-in is unavailable in this build')
-    await track(() => account.signIn())
+    await track(() => account.signIn((url, attempt) => openAccountApproval(parent, url, attempt, intent === 'create' ? 'create' : 'sign-in')))
     switching = true
     try {
       if (renewal) await renewal
@@ -135,5 +141,5 @@ export function registerWorkflowHandlers(rendererURL: string, origin: string, mi
     try { return await request } finally { guestRequests.delete(request) }
   })
 
-  return () => pending > 0 || switching || !!transition || !!renewal || guestRequests.size > 0
+  return () => demoActive() || pending > 0 || switching || !!transition || !!renewal || guestRequests.size > 0
 }

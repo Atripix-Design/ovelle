@@ -2,11 +2,33 @@
 
 Design source is the Penpot page **10 Onboarding — Community Loop** in Ovelle Website — Manual Design Workspace. [Open the first board](https://design.penpot.app/?screen=viewer&file-id=51f2d744-23b9-8138-8008-f3bdd65662b2&page-id=cb37fa3a-905d-809a-8009-024a1ada5579&section=interactions&frame-id=cb37fa3a-905d-809a-8009-024a4a306892).
 
-- The flow is available before sign-in and after a signed-in user has a successful empty-organization lookup. Returning users take their existing workspace path. Account authentication remains in the browser; guest data stays on the device.
+- The flow is available before sign-in and after a signed-in user has a successful empty-organization lookup. Returning users take their existing workspace path. Account authentication opens in the compact Ovelle Account window. Email verification can continue there using the link from the message. Federated sign-in opens the system browser when selected. Guest data stays on the device.
 - Step 1 collects organization name, contact email and home office address. Step 2 optionally captures a program title, separate event address, description and cover, with a live preview. The device supplies the IANA time zone without displaying it on step 3. The final step offers account creation or a local guest workspace. An event is stored as an unscheduled draft until dates are supplied.
 - Pressing Continue shows an inline, associated message and focuses the first invalid field. Back preserves entered data. The organization email can differ from the sign-in email. For address suggestions, Arrow keys select a result, Enter fills the entire address, and Escape dismisses the list. The form still accepts manual entry if no result appears or the service fails. Only the debounced address query goes to the public Photon service. The public endpoint is best-effort and may limit traffic. No device coordinates, email, organization name, or session token are sent.
 - A lost create response locks the reviewed values and reuses the same command key. A confirmed create followed by a failed list read offers a list refresh, not another create. Backend passkey enforcement and the idempotency receipt remain authoritative.
 - The first two steps keep the tide in the right half. On the account step the same three wave ribbons sweep left below a translucent workspace sheet. Its action dock uses the live guest and account controls. The account step follows the approved image reference; the existing Penpot account board depicts the previous composition. The art is decorative; the event preview moves below the form in the narrow layout. The renderer reuses the shared Field and Button implementations. Penpot holds linked field, button and icon instances with onboarding-specific layout and material overrides. No public component API or canonical source reference was replaced.
+
+## FBLA demo
+
+The fixed bottom-left button starts a separate run through Organization, Event,
+and Account. The pointer follows the visible controls and types sample values.
+Clicking a control or using the keyboard stops the automation and lets the
+presenter continue manually. The centered demo sign-in accepts `fbla-demo`.
+Exit from the corner button or with Escape to return to the prior screen.
+
+The demo uses a fresh in-memory SQLite workspace and the existing local workflow
+commands. The dashboard reads its sample records through the same workspace
+views as guest mode. The demo username is recognized only by the local demo
+window. The real Ovelle Account window keeps the existing hosted approval and
+PKCE exchange. The demo pointer is decorative and uses the shared theme colors.
+Its position stays static between targets when reduced motion is enabled.
+
+The [launcher board](https://design.penpot.app/?screen=viewer&file-id=51f2d744-23b9-8138-8008-f3bdd65662b2&page-id=cb37fa3a-905d-809a-8009-024a1ada5579&frame-id=1fd7f453-7e21-80c5-8009-06d6795c47b5)
+uses the linked glass Button on the existing onboarding composition. The
+[account-window board](https://design.penpot.app/?screen=viewer&file-id=51f2d744-23b9-8138-8008-f3bdd65662b2&page-id=cb37fa3a-905d-809a-8009-024a1ada5579&frame-id=1fd7f453-7e21-80c5-8009-06d679a676a9)
+uses linked Field, Button, and Pressed pointer instances. The boards show
+static states. Typing, cancellation, native window placement, and the workspace
+handoff are implemented in Electron.
 
 ## UX review
 

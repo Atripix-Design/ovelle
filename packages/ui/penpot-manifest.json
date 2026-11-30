@@ -328,6 +328,38 @@
           "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ece251d18"
         }
       ]
+    },
+    {
+      "name": "Ovelle / Demo pointer",
+      "export": "DemoPointer",
+      "source": "src/demo-pointer.tsx",
+      "type": "VARIANT_CONTAINER",
+      "containerId": "1fd7f453-7e21-80c5-8009-06d5f6c1e988",
+      "page": {
+        "name": "05 Components",
+        "id": "2afdd151-2efd-80d3-8008-f3bd24d32ed7"
+      },
+      "propertyMapping": {
+        "State": "Tracking and Pressed map to the pressed prop.",
+        "Motion": "The runtime animates position between targets and suppresses travel with reduced motion.",
+        "Material": "Solid decorative artwork. The runtime uses shared brand and contrast colors."
+      },
+      "variants": [
+        {
+          "properties": {
+            "State": "Tracking"
+          },
+          "mainInstanceId": "1fd7f453-7e21-80c5-8009-06d5f55a381c",
+          "componentId": "1fd7f453-7e21-80c5-8009-06d5f6023689"
+        },
+        {
+          "properties": {
+            "State": "Pressed"
+          },
+          "mainInstanceId": "1fd7f453-7e21-80c5-8009-06d5f6119e77",
+          "componentId": "1fd7f453-7e21-80c5-8009-06d5f6ab16df"
+        }
+      ]
     }
   ]
 }

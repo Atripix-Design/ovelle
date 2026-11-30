@@ -226,3 +226,11 @@ focus, disabled, selected-file and error states. It does not upload on its own;
 network progress, success and cancellation belong to the caller's workflow.
 
 `WorkspaceFolio` presents an onboarding draft in a sloped glass sheet with a separate action area. Pass `organizationName`, optional `eventTitle` (omitting it displays “Add later”), and shared buttons via `actions`. The schedule illustration is decorative. The caller owns navigation, submission, and pending states. The frame accepts `className` and the shared material, frost and transparency settings.
+
+### DemoPointer
+
+`DemoPointer` is a decorative arrow for guided walkthroughs. Pass a viewport
+`point` in CSS pixels and set `pressed` during a simulated click. It accepts
+`className`, follows the active brand colors and never intercepts pointer events.
+Use `reduceMotion` to suppress position animation. The arrow uses a solid fill
+for contrast, so glass and transparency variants do not apply.

@@ -73,3 +73,36 @@
   @supports not (backdrop-filter: blur(1px)) { .ov-skeleton .ov-skeleton-map { fill: var(--ov-surface-subtle) !important; } }
   @media (forced-colors: active) { .ov-skeleton, .ov-skeleton-map { background: Canvas; fill: GrayText; border: 1px solid GrayText; } }
 }
+
+@layer components {
+  .ov-demo-pointer {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 30;
+    pointer-events: none;
+    transform: translate3d(var(--ov-pointer-x), var(--ov-pointer-y), 0);
+    transition: transform 440ms cubic-bezier(.25, .76, .3, 1);
+  }
+  .ov-demo-pointer svg {
+    display: block;
+    filter: drop-shadow(0 2px 4px rgb(12 30 50 / 32%));
+  }
+  .ov-demo-pointer__pulse {
+    position: absolute;
+    inset: -13px auto auto -13px;
+    width: 28px;
+    height: 28px;
+    border: 2px solid var(--ov-action-brand);
+    border-radius: 50%;
+    opacity: 0;
+    transform: scale(.55);
+    transition: opacity 170ms ease, transform 240ms ease-out;
+  }
+  .ov-demo-pointer[data-pressed] .ov-demo-pointer__pulse { opacity: .72; transform: scale(1.1); }
+  .ov-demo-pointer[data-reduce-motion],
+  .ov-demo-pointer[data-reduce-motion] .ov-demo-pointer__pulse { transition: none; }
+  @media (prefers-reduced-motion: reduce) {
+    .ov-demo-pointer, .ov-demo-pointer__pulse { transition: none; }
+  }
+}

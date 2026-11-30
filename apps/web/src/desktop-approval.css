@@ -40,3 +40,6 @@
 .signin-intent button:focus-visible { outline:2px solid #00598a; outline-offset:2px; }
 .signin-intent button:disabled { opacity:.6; cursor:not-allowed; }
 @media (max-width:480px) { .signin-page .desktop-approval-card { margin-top:32px; padding:28px 20px; } .signin-page .desktop-approval-card h1 { font-size:27px; } }
+
+.desktop-approval[data-account-window] { padding-inline: 20px; }
+.desktop-approval[data-account-window] .desktop-approval-card { margin-top: clamp(24px, 6vh, 48px); }

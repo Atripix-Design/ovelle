@@ -17,7 +17,7 @@ declare const __OVELLE_ONBOARDING_PREVIEW__: boolean;
 
 type Bridge = {
   status: () => Promise<{ signedIn: boolean; guest?: boolean; guestAvailable?: boolean }>;
-  signIn: () => Promise<{ signedIn: boolean }>;
+  signIn: (intent?: 'create') => Promise<{ signedIn: boolean }>;
   enterGuest: () => Promise<{ signedIn: boolean; guest: boolean }>;
   signOut: () => Promise<{ revoked: boolean; localCleared: boolean }>;
   request: (input: unknown) => Promise<unknown>;
@@ -128,8 +128,13 @@ const emptyWorkspaceTitle: Partial<Record<WorkspaceView, string>> = {
 };
 
 /** Live data is always fetched through the fixed, main-process native bridge. */
-export default function LiveWorkspace() {
-  const api = window.ovelleWorkflow;
+export default function LiveWorkspace({ demo }: {
+  demo?: { request: Bridge['request']; scope: { organizationId: string; programId: string; locationId: string } }
+} = {}) {
+  const demoMode = !!demo;
+  const api = demoMode ? null : window.ovelleWorkflow;
+  const workflowRequest = demo?.request ?? api?.request;
+  const demoHeading = useRef<HTMLHeadingElement>(null);
   const { glassFrost, reduceTransparency, reduceMotion } = useOvelleSettings();
   const [entryDraftOpen, setEntryDraftOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -138,8 +143,8 @@ export default function LiveWorkspace() {
     setPreviewOpen(false);
     requestAnimationFrame(() => previewButton.current?.focus());
   };
-  const [bridgeAvailable, setBridgeAvailable] = useState<boolean | null>(null);
-  const [signedIn, setSignedIn] = useState(false),
+  const [bridgeAvailable, setBridgeAvailable] = useState<boolean | null>(demoMode || null);
+  const [signedIn, setSignedIn] = useState(demoMode),
     [mutating, setMutating] = useState(false),
     [loading, setLoading] = useState(false),
     [error, setError] = useState("");
@@ -152,7 +157,7 @@ export default function LiveWorkspace() {
   const [organizationState, setOrganizationState] = useState<"loading" | "ready" | "error">("loading");
   const startupReady = !api || bridgeAvailable === false ||
     (bridgeAvailable === true && (!signedIn || organizationState !== "loading"));
-  const { phase: launchPhase, holding: holdingLaunch, overlay: launchOverlay } = useDesktopLaunch(startupReady, reduceMotion);
+  const { phase: launchPhase, holding: holdingLaunch, overlay: launchOverlay } = useDesktopLaunch(startupReady, reduceMotion, demoMode);
   const [organizationRevision, setOrganizationRevision] = useState(0);
   const [organizations, setOrganizations] = useState<Named[]>([]),
     [programs, setPrograms] = useState<Named[]>([]),
@@ -160,7 +165,7 @@ export default function LiveWorkspace() {
   const [org, setOrg] = useState(""),
     [program, setProgram] = useState(""),
     [location, setLocation] = useState("");
-  const initialScope = useRef<{ organizationId: string; programId: string; locationId: string } | null>(null);
+  const initialScope = useRef<{ organizationId: string; programId: string; locationId: string } | null>(demo?.scope ?? null);
   const [onboardingEvent, setOnboardingEvent] = useState<{ id: string; title: string; address: string; description: string; banner: string | null } | null>(null);
   const [screen, setScreen] = useState<WorkspaceView>("today"),
     [shift, setShift] = useState(""),
@@ -171,7 +176,7 @@ export default function LiveWorkspace() {
   const [addingShift, setAddingShift] = useState(false);
   const [scheduleView, setScheduleView] = useState<"week" | "agenda">("week");
   const [week, setWeek] = useState(() => startOfWeek());
-  const [todayWork, setTodayWork] = useState<{ shift: Shift | undefined; pending: boolean; incomplete: boolean } | null>(null);
+  const [todayWork, setTodayWork] = useState<{ shifts: Shift[]; volunteers: Volunteer[]; pending: number; incomplete: boolean } | null>(null);
   const [shifts, setShifts] = useState<Shift[]>([]),
     [cases, setCases] = useState<Case[]>([]),
     [roster, setRoster] = useState<RosterPerson[]>([]),
@@ -204,7 +209,7 @@ export default function LiveWorkspace() {
   const [confirmation, setConfirmation] = useState<
     "approve" | "clarify" | null
   >(null);
-  const request = <T,>(input: unknown) => api!.request(input) as Promise<T>;
+  const request = <T,>(input: unknown) => workflowRequest!(input) as Promise<T>;
   useEffect(() => {
     let active = true;
     if (api)
@@ -220,7 +225,7 @@ export default function LiveWorkspace() {
   }, [api]);
   useEffect(() => {
     let active = true;
-    if (!api || !signedIn) return;
+    if (!workflowRequest || !signedIn) return;
     setError("");
     setOrganizationState("loading");
     setOrganizations([]);
@@ -242,12 +247,12 @@ export default function LiveWorkspace() {
     return () => {
       active = false;
     };
-  }, [api, signedIn, organizationRevision]);
+  }, [workflowRequest, signedIn, organizationRevision]);
   useEffect(() => {
     let active = true;
     setDecisionId(undefined);
     setConfirmation(null);
-    if (!api || !selected || !org || !program || !location) return;
+    if (!workflowRequest || !selected || !org || !program || !location) return;
     request<{ decisions: { id: string }[]; nextCursor: string | null }>({
       operation: "hoursHistory",
       organizationId: org,
@@ -271,14 +276,14 @@ export default function LiveWorkspace() {
     return () => {
       active = false;
     };
-  }, [api, selected, org, program, location]);
+  }, [workflowRequest, selected, org, program, location]);
   useEffect(() => {
     let active = true;
     setCriteria(null);
     setEvidenceCriterion(null);
     setCriteriaComplete(false);
     setReadinessDecision(null);
-    if (!api || !selectedCase || !org || !program || !location) return;
+    if (!workflowRequest || !selectedCase || !org || !program || !location) return;
     request<{ criteria: Criterion[]; truncated: boolean }>({
       operation: "criterionEvidence",
       organizationId: org,
@@ -300,15 +305,15 @@ export default function LiveWorkspace() {
     return () => {
       active = false;
     };
-  }, [api, selectedCase, org, program, location]);
+  }, [workflowRequest, selectedCase, org, program, location]);
   useEffect(() => {
     let active = true;
-    if (org && initialScope.current?.organizationId !== org) initialScope.current = storedScope(org);
+    if (!demoMode && org && initialScope.current?.organizationId !== org) initialScope.current = storedScope(org);
     setPrograms([]);
     setLocations([]);
     setProgram("");
     setLocation("");
-    if (!api || !org) return;
+    if (!workflowRequest || !org) return;
     request<{ programs: Named[] }>({
       operation: "programs",
       organizationId: org,
@@ -327,12 +332,12 @@ export default function LiveWorkspace() {
     return () => {
       active = false;
     };
-  }, [api, org, scopeRevision]);
+  }, [workflowRequest, org, scopeRevision]);
   useEffect(() => {
     let active = true;
     setLocations([]);
     setLocation("");
-    if (!api || !org || !program) return;
+    if (!workflowRequest || !org || !program) return;
     request<{ locations: Named[] }>({
       operation: "locations",
       organizationId: org,
@@ -343,7 +348,7 @@ export default function LiveWorkspace() {
           setLocations(data.locations);
           const preferred = initialScope.current?.organizationId === org && initialScope.current.programId === program ? initialScope.current.locationId : '';
           const chosen = data.locations.some(item => item.id === preferred) ? preferred : data.locations.length === 1 ? data.locations[0].id : '';
-          if (chosen) { setLocation(chosen); rememberScope(org, program, chosen); }
+          if (chosen) { setLocation(chosen); if (!demoMode) rememberScope(org, program, chosen); }
           initialScope.current = null;
         }
       })
@@ -353,16 +358,16 @@ export default function LiveWorkspace() {
     return () => {
       active = false;
     };
-  }, [api, org, program]);
+  }, [workflowRequest, org, program]);
   useEffect(() => {
     let active = true;
     setOnboardingEvent(null);
-    if (!api || !org || !program || !location) return;
+    if (!workflowRequest || !org || !program || !location) return;
     request<{ events: { id: string; title: string; address: string; description: string; banner: string | null }[] }>({ operation: 'eventDrafts', organizationId: org, programId: program, locationId: location })
       .then(value => { if (active) setOnboardingEvent(value.events[0] ?? null); })
       .catch(error => { if (active) setError(message(error)); });
     return () => { active = false; };
-  }, [api, org, program, location, revision]);
+  }, [workflowRequest, org, program, location, revision]);
   useEffect(() => {
     let active = true;
     setLoading(false);
@@ -380,7 +385,7 @@ export default function LiveWorkspace() {
     setSelectedCase(null);
     if (
       !["schedule", "opportunities", "directory", "readiness", "roster", "coverage", "hours"].includes(screen) ||
-      !api ||
+      !workflowRequest ||
       !org ||
       !program ||
       !location ||
@@ -432,29 +437,33 @@ export default function LiveWorkspace() {
     return () => {
       active = false;
     };
-  }, [api, org, program, location, screen, shift, revision, scheduleView, week]);
+  }, [workflowRequest, org, program, location, screen, shift, revision, scheduleView, week]);
   useEffect(() => {
     setTodayWork(null);
-    if (!api || screen !== "today" || !org || !program || !location) return;
+    if (!workflowRequest || screen !== "today" || !org || !program || !location) return;
     let active = true;
     const scope = { organizationId: org, programId: program, locationId: location };
     const now = Date.now();
     void Promise.allSettled([
       request<{ occurrences: Shift[] }>({ operation: "schedule", ...scope, from: now, until: now + 90 * 86400000 }),
       request<{ submissions: Hours[] }>({ operation: "hours", ...scope }),
-    ]).then(([schedule, submissions]) => {
+      demoMode ? request<{ volunteers: Volunteer[] }>({ operation: "volunteers", ...scope }) : null,
+    ]).then(([schedule, submissions, people]) => {
       if (!active) return;
       const upcoming = schedule.status === "fulfilled"
-        ? schedule.value.occurrences.find(item => item.status === "published" && item.endsAt >= now)
-        : undefined;
-      const pending = submissions.status === "fulfilled" && submissions.value.submissions.some(item => item.state === "pending");
-      setTodayWork({ shift: upcoming, pending, incomplete: schedule.status === "rejected" || submissions.status === "rejected" });
+        ? schedule.value.occurrences.filter(item => item.status === "published" && item.endsAt >= now)
+        : [];
+      const pending = submissions.status === "fulfilled" ? submissions.value.submissions.filter(item => item.state === "pending").length : 0;
+      setTodayWork({
+        shifts: upcoming, pending, volunteers: people.status === "fulfilled" ? people.value?.volunteers ?? [] : [],
+        incomplete: schedule.status === "rejected" || submissions.status === "rejected" || people.status === "rejected",
+      });
     });
     return () => { active = false; };
-  }, [api, screen, org, program, location, revision]);
+  }, [workflowRequest, screen, org, program, location, revision, demoMode]);
 
   const createLocation = async () => {
-    if (!api || !org || !locationName.trim() || locationInFlight.current) return;
+    if (!workflowRequest || !org || !locationName.trim() || locationInFlight.current) return;
     locationInFlight.current = true;
     // A lost response may have committed. Keep the same command for retries.
     const command = locationCommand.current ?? { organizationId: org, name: locationName.trim(), key: crypto.randomUUID() };
@@ -474,15 +483,15 @@ export default function LiveWorkspace() {
       setError("Location creation could not be confirmed. Retry the same request to avoid a duplicate.");
     } finally { locationInFlight.current = false; setMutating(false); }
   };
-  const signIn = async () => {
+  const signIn = async (intent?: 'create') => {
     if (!api) return;
     setMutating(true);
     setError("");
     try {
       setEntryDraftOpen(true);
-      const result = await api.signIn();
+      const result = await api.signIn(intent);
       if (result.signedIn) { setGuest(false); setSignedIn(true); }
-      else setError("Browser approval wasn’t completed. You can try again.");
+      else setError("Account sign-in wasn’t completed. You can try again.");
     } catch (e) {
       setError(message(e));
     } finally {
@@ -513,11 +522,11 @@ export default function LiveWorkspace() {
     }
   };
   const action = async (operation: string, fields: Record<string, unknown>) => {
-    if (!api) return;
+    if (!workflowRequest) return;
     setMutating(true);
     setError("");
     try {
-      await api.request({
+      await workflowRequest({
         operation,
         organizationId: org,
         programId: program,
@@ -554,9 +563,16 @@ export default function LiveWorkspace() {
     navigate(destination);
   };
 
+  useEffect(() => {
+    if (demoMode && hasWorkspace) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      demoHeading.current?.focus({ preventScroll: true });
+    }
+  }, [demoMode, hasWorkspace]);
+  const nextShift = todayWork?.shifts[0];
   const handoffInProgress = launchPhase === "fading";
   const workspace = holdingLaunch ? null : (
-    <div className="workflow-app" data-workspace={hasWorkspace || undefined} data-organization-setup={settingUp || previewOpen || undefined}
+    <div className="workflow-app" data-fbla-demo={demoMode || undefined} data-workspace={hasWorkspace || undefined} data-organization-setup={settingUp || previewOpen || undefined}
       inert={handoffInProgress || undefined} aria-hidden={handoffInProgress || undefined}
       data-dev-update-safe={!handoffInProgress && !busy && !error && !addingShift && !addingVolunteer && !locationPending && !pendingProgram.current && ((hasWorkspace && screen === "today") || settingUp || (previewOpen && screen === "today")) ? "true" : "false"}>
       <header className="workflow-topbar" data-ovelle-theme={settingUp || previewOpen ? "light" : undefined}
@@ -565,15 +581,16 @@ export default function LiveWorkspace() {
         {hasWorkspace && organization
           ? <strong className="workspace-organization" title={organization.name}>{organization.name}</strong>
           : <strong className="workflow-brand">ovelle</strong>}
-        {__OVELLE_ONBOARDING_PREVIEW__ && !settingUp && (
+        {!demoMode && __OVELLE_ONBOARDING_PREVIEW__ && !settingUp && (
           <button type="button" className="text-action" ref={previewButton} disabled={!previewOpen && busy}
             onClick={previewOpen ? closePreview : () => setPreviewOpen(true)}>
             {previewOpen ? "Exit preview" : "Preview onboarding"}
           </button>
         )}
         {settingUp && !signedIn && !previewOpen && <button type="button" className="text-action"
-          disabled={busy} onClick={signIn}>Sign in to an existing account</button>}
-        {signedIn && !previewOpen && (
+          disabled={busy} onClick={() => void signIn()}>Sign in to an existing account</button>}
+        {demoMode && <span className="fbla-tag">FBLA demo · Sample data</span>}
+        {!demoMode && signedIn && !previewOpen && (
           <button className="text-action" disabled={busy} onClick={signOut}>
             {guest ? 'Exit guest workspace' : 'Sign out'}
           </button>
@@ -582,8 +599,8 @@ export default function LiveWorkspace() {
       {previewOpen ? (
         <OrganizationSetup key="preview" mode="preview" onFinish={closePreview} />
       ) : settingUp ? (
-        <OrganizationSetup key="setup" mode="setup" focusEnabled={!handoffInProgress} request={api!.request} guestAvailable={guestAvailable} startGuest={async () => { await api!.enterGuest() }} onBusyChange={setMutating}
-          access={!signedIn ? { kind: "signed-out", busy, error, continueInBrowser: signIn }
+        <OrganizationSetup key="setup" mode="setup" focusEnabled={!handoffInProgress} request={workflowRequest!} guestAvailable={guestAvailable} startGuest={async () => { await api!.enterGuest() }} onBusyChange={setMutating}
+          access={!signedIn ? { kind: "signed-out", busy, error, continueToAccount: () => void signIn("create") }
             : organizationState === "error" ? { kind: "unavailable", error, retry: () => setOrganizationRevision(v => v + 1) }
             : organizationState === "loading" ? { kind: "checking" }
             : { kind: "ready" }}
@@ -599,7 +616,7 @@ export default function LiveWorkspace() {
         {hasWorkspace && <WorkspaceRail page={page} onNavigate={navigate} disabled={busy} />}
         <main className={hasWorkspace ? "workflow-main workspace-content" : "workflow-main"}>
           {!hasWorkspace && <div className="workflow-heading"><h1>Workspace</h1></div>}
-        {!api || bridgeAvailable === false ? (
+        {!workflowRequest || bridgeAvailable === false ? (
           <section className="workflow-card">
             <h2>Native connection unavailable</h2>
             <p>
@@ -624,7 +641,7 @@ export default function LiveWorkspace() {
         ) : (
           <>
             <div className="workspace-page-heading">
-              <h1>{label}</h1>
+              <h1 ref={demoMode ? demoHeading : undefined} tabIndex={demoMode ? -1 : undefined}>{label}</h1>
               {(screen === "schedule" || screen === "opportunities") && scoped && <Button className="workspace-action" size="compact" disabled={busy}
                 aria-expanded={addingShift || Boolean(draft)} onClick={() => { setAddingShift(!(addingShift || draft)); setDraft(null); }}>
                 {addingShift || draft ? "Close shift editor" : "New shift"}
@@ -711,7 +728,7 @@ export default function LiveWorkspace() {
                   disabled={!program || busy}
                   onChange={(e) => {
                     setLocation(e.target.value);
-                    if (e.target.value) rememberScope(org, program, e.target.value);
+                    if (!demoMode && e.target.value) rememberScope(org, program, e.target.value);
                     setShift("");
                     setSelectedShift(null);
                     setDraft(null);
@@ -735,27 +752,37 @@ export default function LiveWorkspace() {
               </div>}
             </section>
             </details>}
-            {screen === "today" && <div className="workspace-today">
-              <EmptyState className="workspace-empty workspace-next-shift" material="solid" align="start" title="Next shift">
-                {todayWork?.shift ? <button type="button" className="workspace-link" onClick={() => { if (todayWork.shift) openShift(todayWork.shift, "roster"); }}>{todayWork.shift.title}</button> : <>
+            {screen === "today" && <LoadingBoundary loading={demoMode && scoped && !todayWork} label="Loading sample workspace">
+              <div className="workspace-today">
+              <EmptyState className="workspace-empty workspace-next-shift" material="solid" align="start" title={demoMode ? "Upcoming shifts" : "Next shift"}>
+                {demoMode && todayWork?.shifts.length ? <ul className="fbla-shifts">
+                  {todayWork.shifts.slice(0, 3).map(item => <li key={item.id}>
+                    <button type="button" className="workspace-link" onClick={() => openShift(item)}>{item.title}</button>
+                    <span>{item.assigned} / {item.capacity} filled</span>
+                  </li>)}
+                </ul> : nextShift ? <button type="button" className="workspace-link" onClick={() => openShift(nextShift)}>{nextShift.title}</button> : <>
                   {scoped && !todayWork ? "Checking for upcoming shifts…" : todayWork?.incomplete ? "Some workspace data is unavailable." : "No shifts to show."}
                   {" "}<button type="button" className="workspace-link" onClick={() => navigate("schedule")}>Open Schedule</button>
                 </>}
               </EmptyState>
               <EmptyState className="workspace-empty" material="solid" align="start" title="Needs attention">
-                {todayWork?.pending ? <button type="button" className="workspace-link" onClick={() => navigate("hours")}>Review submitted hours</button>
+                {todayWork?.pending ? <button type="button" className="workspace-link" onClick={() => navigate("hours")}>{demoMode ? `${todayWork.pending} ${todayWork.pending === 1 ? "submission" : "submissions"} to review` : "Review submitted hours"}</button>
                   : scoped && !todayWork ? "Checking for submitted hours…" : todayWork?.incomplete ? "Some workspace data is unavailable." : "There’s nothing to review right now."}
               </EmptyState>
-              <EmptyState className="workspace-empty workspace-giving" material="solid" align="start" title="Giving">
-                No gifts to show. <button type="button" className="workspace-link" onClick={() => navigate("giving")}>Open Giving</button>
+              <EmptyState className="workspace-empty workspace-giving" material="solid" align="start" title={demoMode ? "Volunteer directory" : "Giving"}>
+                {demoMode ? <>
+                  <ul className="fbla-shifts">{todayWork?.volunteers.slice(0, 3).map(person => <li key={person.id}>{person.displayName}</li>)}</ul>
+                  <button type="button" className="workspace-link" onClick={() => navigate("directory")}>Open directory</button>
+                </> : <>No gifts to show. <button type="button" className="workspace-link" onClick={() => navigate("giving")}>Open Giving</button></>}
               </EmptyState>
               <EmptyState className="workspace-empty" material="solid" align="start" title="Shift coverage">
-                {todayWork?.shift
-                  ? <>{todayWork.shift.assigned} of {todayWork.shift.capacity} places filled.{" "}
-                    <button type="button" className="workspace-link" onClick={() => { if (todayWork.shift) openShift(todayWork.shift, "coverage"); }}>Review coverage</button></>
+                {nextShift
+                  ? <>{nextShift.assigned} of {nextShift.capacity} places filled.{" "}
+                    <button type="button" className="workspace-link" onClick={() => { openShift(nextShift, "coverage"); }}>Review coverage</button></>
                   : "No upcoming shifts to staff."}
               </EmptyState>
-            </div>}
+              </div>
+            </LoadingBoundary>}
             {!needsScope && screen !== "today" && (
               <>
                 {record && <div className="workspace-record-heading">
@@ -781,7 +808,7 @@ export default function LiveWorkspace() {
                 <section className="workflow-card">
                   {screen === "directory" && (
                     <>
-                      {addingVolunteer && <VolunteerSetup key={`${org}:${program}:${location}`} request={api!.request}
+                      {addingVolunteer && <VolunteerSetup key={`${org}:${program}:${location}`} request={workflowRequest!}
                         scope={{ organizationId: org, programId: program, locationId: location }}
                         onCreated={() => { setAddingVolunteer(false); setRevision(value => value + 1); }} onBusyChange={setMutating} />}
                       {volunteers.length ? <ul className="workspace-directory" aria-label="Volunteer directory">
@@ -797,7 +824,7 @@ export default function LiveWorkspace() {
                         <Button className="workspace-action" size="compact" variant={scheduleView === "agenda" ? "secondary" : "quiet"}
                           aria-pressed={scheduleView === "agenda"} onClick={() => setScheduleView("agenda")}>Agenda</Button>
                       </nav>}
-                      {(addingShift || draft) && <ScheduleEditor key={`${org}:${program}:${location}`} request={api!.request} scope={{ organizationId: org, programId: program, locationId: location }} draft={draft} onboardingEvent={addingShift ? onboardingEvent : null} refresh={() => setRevision(v => v + 1)} onPublished={() => { setDraft(null); setAddingShift(false); }} onBusyChange={setMutating} />}
+                      {(addingShift || draft) && <ScheduleEditor key={`${org}:${program}:${location}`} request={workflowRequest!} scope={{ organizationId: org, programId: program, locationId: location }} draft={draft} onboardingEvent={addingShift ? onboardingEvent : null} refresh={() => setRevision(v => v + 1)} onPublished={() => { setDraft(null); setAddingShift(false); }} onBusyChange={setMutating} />}
                       {screen === "schedule" && scheduleView === "week" ? (
                         <ScheduleWeek week={week} entries={shifts} onWeekChange={setWeek}
                           onOpen={item => { if (item.status === "draft") setDraft(item); else openShift(item); }} />
@@ -827,7 +854,7 @@ export default function LiveWorkspace() {
                   )}
                   {screen === "readiness" && (
                     <>
-                      {shift ? <ReadinessIntake key={`${org}:${program}:${location}:${shift}`} request={api!.request} scope={{organizationId: org, programId: program, locationId: location}} occurrenceId={shift} onOpened={() => setRevision(v => v + 1)} onBusyChange={setMutating} /> : <p>Select an occurrence from Schedule to start a new review.</p>}
+                      {shift ? <ReadinessIntake key={`${org}:${program}:${location}:${shift}`} request={workflowRequest!} scope={{organizationId: org, programId: program, locationId: location}} occurrenceId={shift} onOpened={() => setRevision(v => v + 1)} onBusyChange={setMutating} /> : <p>Select an occurrence from Schedule to start a new review.</p>}
                       {cases.length === 0 ? (
                         <EmptyState material="solid" align="start" title="No readiness cases" />
                       ) : (
@@ -871,14 +898,14 @@ export default function LiveWorkspace() {
                               </div>
                             ))
                           )}
-                          {evidenceCriterion && <ReadinessEvidence key={`${selectedCase.personId}:${evidenceCriterion.id}`} request={api!.request} identity={{ organizationId: org, programId: program, locationId: location, occurrenceId: selectedCase.occurrenceId, roleId: selectedCase.roleId, personId: selectedCase.personId }} criterion={evidenceCriterion} onRecorded={() => { setEvidenceCriterion(null); setRevision(v => v + 1) }} onCancel={() => setEvidenceCriterion(null)} onBusyChange={setMutating} />}
+                          {evidenceCriterion && <ReadinessEvidence key={`${selectedCase.personId}:${evidenceCriterion.id}`} request={workflowRequest!} identity={{ organizationId: org, programId: program, locationId: location, occurrenceId: selectedCase.occurrenceId, roleId: selectedCase.roleId, personId: selectedCase.personId }} criterion={evidenceCriterion} onRecorded={() => { setEvidenceCriterion(null); setRevision(v => v + 1) }} onCancel={() => setEvidenceCriterion(null)} onBusyChange={setMutating} />}
                           {criteria !== null && !criteriaComplete && (
                             <p>
                               More requirements exist than this view can safely
                               show.
                             </p>
                           )}
-                          {selectedCase.state === "ready" && <ReadinessAssignment key={`${selectedCase.occurrenceId}:${selectedCase.roleId}:${selectedCase.personId}`} request={api!.request} identity={{organizationId: org, programId: program, locationId: location, occurrenceId: selectedCase.occurrenceId, roleId: selectedCase.roleId, personId: selectedCase.personId}} name={selectedCase.name} onAssigned={() => { setShift(selectedCase.occurrenceId); setSelectedShift(previous => previous?.id === selectedCase.occurrenceId ? previous : null); setScreen("roster"); setRevision(v => v + 1) }} onBusyChange={setMutating} />}
+                          {selectedCase.state === "ready" && <ReadinessAssignment key={`${selectedCase.occurrenceId}:${selectedCase.roleId}:${selectedCase.personId}`} request={workflowRequest!} identity={{organizationId: org, programId: program, locationId: location, occurrenceId: selectedCase.occurrenceId, roleId: selectedCase.roleId, personId: selectedCase.personId}} name={selectedCase.name} onAssigned={() => { setShift(selectedCase.occurrenceId); setSelectedShift(previous => previous?.id === selectedCase.occurrenceId ? previous : null); setScreen("roster"); setRevision(v => v + 1) }} onBusyChange={setMutating} />}
                           <p>
                             A ready decision does not override missing or
                             expired requirements.
@@ -996,7 +1023,7 @@ export default function LiveWorkspace() {
                           {item.presence === "departed" && <Button size="compact" variant="secondary" onClick={() => setHoursPerson(item)}>Submit hours</Button>}
                         </div>
                       ))}
-                      {hoursPerson && <HoursSubmission key={hoursPerson.assignmentId} request={api!.request} scope={{organizationId: org, programId: program, locationId: location}} assignmentId={hoursPerson.assignmentId} name={hoursPerson.name} onSubmitted={() => { setHoursPerson(null); setScreen("hours"); setRevision(v => v + 1) }} onCancel={() => setHoursPerson(null)} onBusyChange={setMutating} />}</>
+                      {hoursPerson && <HoursSubmission key={hoursPerson.assignmentId} request={workflowRequest!} scope={{organizationId: org, programId: program, locationId: location}} assignmentId={hoursPerson.assignmentId} name={hoursPerson.name} onSubmitted={() => { setHoursPerson(null); setScreen("hours"); setRevision(v => v + 1) }} onCancel={() => setHoursPerson(null)} onBusyChange={setMutating} />}</>
                     ))}
                   {screen === "coverage" &&
                     (!shift ? (

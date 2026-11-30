@@ -6,3 +6,13 @@ export const workflowChannels = Object.freeze({
   status: 'ovelle:workflow-status',
   request: 'ovelle:workflow-request',
 })
+
+export const demoUsername = 'fbla-demo'
+export const demoAuthQuery = 'fbla-demo-auth'
+export const demoChannels = Object.freeze({
+  start: 'ovelle:demo-start',
+  stop: 'ovelle:demo-stop',
+  request: 'ovelle:demo-request',
+  authorize: 'ovelle:demo-authorize',
+  cancel: 'ovelle:demo-cancel',
+})

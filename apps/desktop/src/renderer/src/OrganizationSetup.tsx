@@ -1,18 +1,20 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
-import { Button, Field, FileUpload, TideRibbons, useOvelleSettings, WorkspaceFolio } from '@ovelle/ui'
+import { Button, DemoPointer, Field, FileUpload, TideRibbons, useOvelleSettings, WorkspaceFolio } from '@ovelle/ui'
+import { useDemoPlayback } from './demo-playback'
 import { addressLimit, useAddressSuggestions } from './onboarding-address'
 import './organization-setup.css'
 import './account-setup.css'
 
 type SetupAccess = { kind: 'ready' }
-  | { kind: 'signed-out'; busy: boolean; error: string; continueInBrowser: () => void }
+  | { kind: 'signed-out'; busy: boolean; error: string; continueToAccount: () => void }
   | { kind: 'checking' }
   | { kind: 'unavailable'; error: string; retry: () => void }
 
 type Props =
   | { mode: 'setup'; focusEnabled: boolean; access: SetupAccess; request: (input: unknown) => Promise<unknown>; guestAvailable: boolean; startGuest: () => Promise<void>; onCreated: (organization: { id: string; name: string; initialScope?: { programId: string; locationId: string } }, guest: boolean) => void; onBusyChange: (busy: boolean) => void }
   | { mode: 'preview'; onFinish: () => void }
+  | { mode: 'demo'; playing: boolean; busy: boolean; error: string; onAuthenticate: (details: unknown) => void; onPlaybackFailure: () => void }
 type Details = { name: string; contactEmail: string; timeZone: string; firstProgram: string; officeAddress: string; eventAddress: string }
 type Detail = Exclude<keyof Details, 'timeZone'>
 const steps = [
@@ -27,6 +29,11 @@ const fields = {
   eventAddress: { label: 'Event address', example: 'Start with a street number and name…', autoComplete: 'street-address', hint: 'Choose an address from the list or enter it manually.' },
   officeAddress: { label: 'Home office address', example: 'Start with a street number and name…', autoComplete: 'street-address', hint: 'Choose an address from the list or enter it manually.' },
 } satisfies Record<Detail, { label: string; example: string; autoComplete: string; hint: string }>
+const sampleDetails = {
+  name: 'Harbor Community Pantry', contactEmail: 'team@harborpantry.example',
+  officeAddress: '420 Harbor Ave, Tampa, FL', firstProgram: 'Community Pantry Distribution',
+  eventAddress: '128 Market St, Tampa, FL', description: 'Pack and distribute groceries for neighborhood families.',
+}
 const groups: readonly (readonly Detail[])[] = [['name', 'contactEmail', 'officeAddress'], ['firstProgram', 'eventAddress']]
 
 function fieldError(key: Detail, raw: string) {
@@ -40,13 +47,14 @@ function fieldError(key: Detail, raw: string) {
 /** Compose shared controls without moving the service’s passkey or write authority into the renderer. */
 export default function OrganizationSetup(props: Props) {
   const setup = useRef<HTMLElement>(null)
+  const inputPrefix = props.mode === 'demo' ? 'demo-setup' : 'setup'
   const [destination, setDestination] = useState<1 | 2 | null>(null)
   const { reduceMotion } = useOvelleSettings()
   const [details, setDetails] = useState<Details>(() => ({
     name: '', contactEmail: '', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', firstProgram: '', officeAddress: '', eventAddress: '',
   }))
   const access = props.mode === 'setup' ? props.access : { kind: 'ready' } as const
-  const focusEnabled = props.mode === 'preview' || props.focusEnabled
+  const focusEnabled = props.mode !== 'setup' || props.focusEnabled
   const [description, setDescription] = useState('')
   const [descriptionError, setDescriptionError] = useState('')
   const [banner, setBanner] = useState<string | null>(null)
@@ -60,7 +68,9 @@ export default function OrganizationSetup(props: Props) {
   const [chosenAddress, setChosenAddress] = useState('')
   const [{ step, direction }, setPhase] = useState<{ step: number; direction?: 'forward' | 'back' }>({ step: 0 })
   const [errors, setErrors] = useState<Partial<Record<Detail, string>>>({})
-  const [busy, setBusy] = useState(false)
+  const [creating, setBusy] = useState(false)
+  const busy = props.mode === 'demo' ? props.busy : creating
+  const demoPlaying = props.mode === 'demo' && props.playing
   const [failed, setFailed] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
   const alert = useRef<HTMLDivElement>(null)
@@ -69,7 +79,7 @@ export default function OrganizationSetup(props: Props) {
   const pending = useRef<{ values: Details; event: { firstEventAddress: string; firstEventDescription: string; firstEventBanner: string | null } | null; guest: boolean; key: string } | null>(null)
   const addressKey = step === 0 ? 'officeAddress' : 'eventAddress'
   const { options, unavailable } = useAddressSuggestions(details[addressKey].trim(),
-    step < 2 && addressOpen && details[addressKey] !== chosenAddress)
+    props.mode !== 'demo' && step < 2 && addressOpen && details[addressKey] !== chosenAddress)
   const expanded = addressOpen && options.length > 0
   useEffect(() => {
     if (expanded && addressIndex >= 0) document.getElementById(`setup-address-${addressIndex}`)?.scrollIntoView({ block: 'nearest' })
@@ -78,6 +88,19 @@ export default function OrganizationSetup(props: Props) {
     setDetails(prior => ({ ...prior, [key]: value }))
     setErrors(prior => prior[key] ? { ...prior, [key]: undefined } : prior)
   }
+  const pointer = useDemoPlayback({
+    root: setup, enabled: demoPlaying, step, reduceMotion,
+    play: async pointAt => {
+      if (step < 2) {
+        for (const key of groups[step]) {
+          await pointAt(`#${inputPrefix}-${key}`, { value: sampleDetails[key], update: value => update(key, value) })
+        }
+        if (step === 1) await pointAt(`#${inputPrefix}-description`, { value: sampleDetails.description, update: setDescription })
+      }
+      await pointAt('[data-setup-forward]')
+    },
+    onFailure: () => { if (props.mode === 'demo') props.onPlaybackFailure() },
+  })
   function chooseAddress(value: string) {
     update(addressKey, value)
     setChosenAddress(value)
@@ -203,11 +226,15 @@ export default function OrganizationSetup(props: Props) {
 
   function advance(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (destination !== null) return
+    if (destination !== null || busy) return
     if (step === 2) {
       // The preview has no organization bridge or write callback.
-      if (props.mode === 'preview') props.onFinish()
-      else if (props.access.kind === 'signed-out' && !props.access.busy) props.access.continueInBrowser()
+      if (props.mode === 'demo') {
+        props.onAuthenticate({ name: details.name.trim(), contactEmail: details.contactEmail.trim(),
+          timeZone: details.timeZone, officeAddress: details.officeAddress.trim(), firstProgram: details.firstProgram.trim(),
+          firstEventAddress: details.eventAddress.trim(), firstEventDescription: description.trim(), firstEventBanner: banner })
+      } else if (props.mode === 'preview') props.onFinish()
+      else if (props.access.kind === 'signed-out' && !props.access.busy) props.access.continueToAccount()
       else if (props.access.kind === 'unavailable') props.access.retry()
       else if (props.access.kind === 'ready') void create()
       return
@@ -218,7 +245,7 @@ export default function OrganizationSetup(props: Props) {
     const invalid = groups[step].find(key => nextErrors[key])
     if (invalid) {
       // Allow React to commit the description before moving focus.
-      requestAnimationFrame(() => document.getElementById(`setup-${invalid}`)?.focus())
+      requestAnimationFrame(() => setup.current?.querySelector<HTMLElement>(`#${inputPrefix}-${invalid}`)?.focus())
       return
     }
     if (step === 1 && [...description].some(character => {
@@ -226,7 +253,7 @@ export default function OrganizationSetup(props: Props) {
       return (code < 32 && ![9, 10, 13].includes(code)) || (code >= 127 && code <= 159)
     })) {
       setDescriptionError('Remove unsupported control characters from the description.')
-      requestAnimationFrame(() => document.getElementById('setup-description')?.focus())
+      requestAnimationFrame(() => setup.current?.querySelector<HTMLElement>(`#${inputPrefix}-description`)?.focus())
       return
     }
     if (step === 1) {
@@ -240,7 +267,7 @@ export default function OrganizationSetup(props: Props) {
 
   const current = steps[step]
   const connecting = access.kind === 'checking' || (access.kind === 'signed-out' && access.busy)
-  const reviewLabel = props.mode === 'preview' ? 'Create account'
+  const reviewLabel = props.mode !== 'setup' ? 'Create account'
     : access.kind === 'signed-out' ? 'Create account'
     : access.kind === 'unavailable' ? 'Retry workspace check'
     : 'Create organization'
@@ -257,12 +284,12 @@ export default function OrganizationSetup(props: Props) {
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12H3m7-7-7 7 7 7"/></svg>Back
     </Button>
   )
-  const submit = <Button type="submit" disabled={(step === 1 && (bannerLoading || !!bannerError)) || !!pending.current?.guest}
+  const submit = <Button type="submit" data-setup-forward disabled={(step === 1 && (bannerLoading || !!bannerError)) || !!pending.current?.guest}
     className="organization-setup__next" surfaceClassName="organization-setup__next-surface" material="solid"
     state={busy || (reviewing && connecting) ? 'loading' : 'default'}
-    loadingLabel={busy ? 'Creating organization…' : access.kind === 'checking' ? 'Checking your workspace…' : 'Waiting for browser approval…'}>
+    loadingLabel={busy ? props.mode === 'demo' ? 'Preparing the demo…' : 'Creating organization…' : access.kind === 'checking' ? 'Checking your workspace…' : 'Waiting for account sign-in…'}>
     {failed ? 'Retry setup' : ['Continue', 'Review details', reviewLabel][step]}
-    {(!reviewing || opensBrowser || props.mode === 'preview') && <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none">
+    {(!reviewing || opensBrowser || props.mode !== 'setup') && <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none">
       <path d={reviewing ? 'M4 16 16 4M5 4h11v11' : 'M4.25 10h10.5m-4.7-4.55L14.75 10l-4.7 4.55'} stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
     </svg>}
   </Button>
@@ -289,7 +316,8 @@ export default function OrganizationSetup(props: Props) {
                 <svg viewBox="0 0 52 40" aria-hidden="true"><rect x="1" y="1" width="50" height="38" rx="3"/><path d="M1 11h50"/><g fill="currentColor"><circle cx="7" cy="6" r="1"/><circle cx="13" cy="6" r="1"/><circle cx="19" cy="6" r="1"/></g></svg>
                 <p>{props.mode === 'preview' ? 'Preview only. No organization will be created or changed.'
                   : approved ? 'Your account is verified. Create your workspace when you’re ready.'
-                  : opensBrowser ? <>Verify in your browser, then return here.<br/>Your setup stays in this window.</>
+                  : props.mode === 'demo' ? 'Use the demo username to open a sample workspace.'
+                  : opensBrowser ? <>Sign in or create your account in the Ovelle Account window.<br/>Your setup stays here.</>
                   : 'Your setup stays in this window.'}</p>
               </div>
               {back}
@@ -298,7 +326,7 @@ export default function OrganizationSetup(props: Props) {
           {!reviewing && <div className="organization-setup__fields">
             {groups[step].map(key => {
               const address = key === 'officeAddress' || key === 'eventAddress'
-              const control = <Field id={`setup-${key}`} name={key}
+              const control = <Field id={`${inputPrefix}-${key}`} name={key}
                 label={fields[key].label} placeholder={fields[key].example} autoComplete={fields[key].autoComplete}
                 type={key === 'contactEmail' ? 'email' : 'text'} spellCheck={key !== 'contactEmail' && !address}
                 autoCapitalize={key === 'contactEmail' ? 'none' : undefined} required
@@ -336,7 +364,7 @@ export default function OrganizationSetup(props: Props) {
               </div>
             })}
             {step === 1 && <>
-              <label className="organization-setup__extra"><span className="organization-setup__extra-label">Description <small>(optional)</small></span><textarea id="setup-description" value={description} maxLength={2000} rows={2} aria-invalid={!!descriptionError || undefined} aria-describedby={descriptionError ? 'setup-description-error' : undefined} onChange={event => { setDescription(event.target.value); setDescriptionError('') }} />{descriptionError && <span id="setup-description-error" role="alert">{descriptionError}</span>}</label>
+              <label className="organization-setup__extra"><span className="organization-setup__extra-label">Description <small>(optional)</small></span><textarea id={`${inputPrefix}-description`} value={description} maxLength={2000} rows={2} aria-invalid={!!descriptionError || undefined} aria-describedby={descriptionError ? `${inputPrefix}-description-error` : undefined} onChange={event => { setDescription(event.target.value); setDescriptionError('') }} />{descriptionError && <span id={`${inputPrefix}-description-error`} role="alert">{descriptionError}</span>}</label>
               <div className="organization-setup__extra"><span className="organization-setup__extra-label">Event cover <small>(optional)</small></span>
                 <FileUpload label="Banner image" hint="JPEG, PNG or WebP · up to 20 MB" accept="image/jpeg,image/png,image/webp" fileName={bannerName} error={bannerError} onFile={chooseBanner} onInvalidDrop={() => { bannerVersion.current++; setBannerLoading(false); setBannerError('Drop one image at a time.') }} />
               </div>
@@ -348,6 +376,7 @@ export default function OrganizationSetup(props: Props) {
           {(access.kind === 'signed-out' || access.kind === 'unavailable') && access.error && (
             <p className="organization-setup__alert" role="alert">{access.error}</p>
           )}
+          {props.mode === 'demo' && props.error && <p className="organization-setup__alert" role="alert">{props.error}</p>}
           {failed && <div className="organization-setup__alert" tabIndex={-1} ref={alert} role="alert">
             <strong>Creation could not be confirmed.</strong>
             <p>Retry the same request to avoid creating a duplicate. If your session isn’t passkey verified, sign out and approve this device again.</p>
@@ -359,15 +388,15 @@ export default function OrganizationSetup(props: Props) {
                   onClick={() => { if (props.mode === 'preview') props.onFinish(); else void create(true) }}>
                   {pending.current?.guest ? 'Retry guest setup' : 'Continue as a guest'}
                 </Button>}
-              <div className="account-primary">{submit}{opensBrowser && !connecting && <small>Opens in your browser</small>}</div>
+              <div className="account-primary">{submit}{opensBrowser && !connecting && <small>Opens in the Ovelle Account window</small>}</div>
             </>} /> : <div className="organization-setup__actions">
             {back}
             <div className="organization-setup__forward-actions">
-              {step === 1 && <Button variant="quiet" material="solid" className="organization-setup__skip" onClick={() => { setSkipped(true); setErrors({}); changeStep(2) }}>Skip</Button>}
+              {step === 1 && props.mode !== 'demo' && <Button variant="quiet" material="solid" className="organization-setup__skip" onClick={() => { setSkipped(true); setErrors({}); changeStep(2) }}>Skip</Button>}
               {submit}
             </div>
           </div>}
-          <span className="ov-sr-only" role="status">{busy ? 'Creating organization…' : ''}</span>
+          <span className="ov-sr-only" role="status">{busy ? props.mode === 'demo' ? 'Preparing the demo…' : 'Creating organization…' : ''}</span>
           {step === 2 && props.mode === 'setup' && props.guestAvailable && access.kind !== 'ready' && <p className="organization-setup__note">Continuing as a guest opens the existing guest workspace on this device. The details entered here will not be saved.</p>}
         </form>
       </div>
@@ -384,5 +413,6 @@ export default function OrganizationSetup(props: Props) {
         <div className="organization-setup__preview-body"><small>EVENT PREVIEW</small><h2>{details.firstProgram || 'Your event title'}</h2><p>{details.eventAddress || 'Event address'}</p><p>{description || 'Your event description will appear here.'}</p></div>
       </div>}
     </div>
+    {pointer && <DemoPointer {...pointer} reduceMotion={reduceMotion} />}
   </main>
 }

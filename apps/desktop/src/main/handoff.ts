@@ -9,9 +9,11 @@ const failure = () => new Error('Desktop sign-in unavailable')
 /** This protocol lives in Electron main. Neither the bearer nor the verifier is
  * returned to the renderer. The caller owns session storage and all API calls.
  * The origin and browser opener are selected by main, never by renderer input. */
+export type ApprovalOpener = (url: string, attempt: { callbackUri: string; signal: AbortSignal }) => Promise<void>
+
 export async function desktopHandoff(options: {
   origin: string
-  openApproval: (url: string) => Promise<void>
+  openApproval: ApprovalOpener
   fetcher?: typeof fetch
   timeoutMs?: number
 }): Promise<{token:string;expiresAt:number}> {
@@ -19,6 +21,7 @@ export async function desktopHandoff(options: {
   if (origin.protocol !== 'https:' || origin.origin !== options.origin || origin.username || origin.password) throw failure()
   const timeoutMs = options.timeoutMs ?? maxHandoffMs
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > maxHandoffMs) throw failure()
+  const attempt = new AbortController()
   let deadline=Date.now()+timeoutMs
   const state=randomBytes(32).toString('base64url')
   const verifier=randomBytes(32).toString('base64url')
@@ -60,13 +63,13 @@ export async function desktopHandoff(options: {
     deadline=Math.min(deadline,pending.expiresAt as number)
     const approval=new URL('/desktop/authorize',origin)
     approval.hash=new URLSearchParams({requestId:pending.requestId,state}).toString()
-    await beforeDeadline(options.openApproval(approval.href),deadline)
-    const code=await beforeDeadline(callback,deadline)
+    const opened = options.openApproval(approval.href, { callbackUri, signal: attempt.signal })
+    const code=await beforeDeadline(Promise.race([callback, opened.then(() => callback)]),deadline)
     const issued=await post('/api/v1/auth/desktop/exchange',{requestId:pending.requestId,state,code,verifier,callbackUri})
     if(typeof issued.token!=='string' || !secretPattern.test(issued.token) || !Number.isSafeInteger(issued.expiresAt) || (issued.expiresAt as number)<=Date.now())throw failure()
     return {token:issued.token,expiresAt:issued.expiresAt as number}
   } catch {throw failure()}
-  finally {server.closeAllConnections();server.close()}
+  finally {attempt.abort();server.closeAllConnections();server.close()}
 }
 
 async function beforeDeadline<T>(work:Promise<T>,deadline:number):Promise<T> {

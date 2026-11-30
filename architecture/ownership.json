@@ -57,7 +57,8 @@
         "apps/desktop/src/renderer"
       ],
       "allowed": [
-        "shared-app"
+        "shared-app",
+        "desktop-contracts"
       ],
       "node": false,
       "electron": false
@@ -488,6 +489,10 @@
     {
       "owner": "src/cloudflare/stage0/access/organizations.ts",
       "reason": "Authorized organization/program/location reads and operation preflight; final writes retain their own live guards."
+    },
+    {
+      "owner": "apps/desktop/src/main/demo-workspace.ts",
+      "reason": "Offline FBLA session lifecycle and sender-bound demo IPC. Only the sandboxed demo modal can approve the fixed sample username, and all state is confined to a fresh in-memory local workflow."
     },
     {
       "owner": "src/cloudflare/stage0/auth/desktop.ts",

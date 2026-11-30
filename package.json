@@ -43,6 +43,7 @@
     "test:desktop-handoff": "node --experimental-strip-types --test apps/desktop/src/main/handoff.test.mjs apps/desktop/src/main/workflow-service.test.mjs apps/desktop/src/main/session-vault.test.mjs",
     "test:guest-workflow": "node scripts/test-guest-workflow.mjs",
     "test:guest-database": "node --experimental-sqlite --experimental-strip-types --test apps/desktop/src/local-workflow/local-database.test.mjs",
+    "check:fbla-demo": "node scripts/check-fbla-demo.mjs",
     "check:guest-onboarding": "node scripts/check-local-onboarding.mjs",
     "check:electron-workflow-ipc": "node scripts/check-electron-workflow-ipc.mjs",
     "check:electron-workflow-backend": "node scripts/check-electron-workflow-backend.mjs",

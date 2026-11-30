@@ -76,3 +76,4 @@ export { TideRibbons } from './tide-ribbons.js';
 export type { TideRibbonsProps } from './tide-ribbons.js';
 export { WorkspaceFolio } from './workspace-folio.js';
 export type { WorkspaceFolioProps } from './workspace-folio.js';
+export { DemoPointer, type DemoPointerProps } from './demo-pointer.js';
