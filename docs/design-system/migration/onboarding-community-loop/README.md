@@ -12,8 +12,8 @@ Design source is the Penpot page **10 Onboarding — Community Loop** in Ovelle 
 
 The fixed bottom-left button starts a separate run through Organization, Event,
 and Account. The pointer follows the visible controls and types sample values.
-Clicking a control or using the keyboard stops the automation and lets the
-presenter continue manually. The centered demo sign-in accepts `fbla-demo`.
+Clicking during autoplay exits the demo and restores the previous workspace.
+Keyboard input can stop autoplay for manual entry. The centered demo sign-in accepts `fbla-demo`.
 Exit from the corner button or with Escape to return to the prior screen.
 
 The demo uses a fresh in-memory SQLite workspace and the existing local workflow

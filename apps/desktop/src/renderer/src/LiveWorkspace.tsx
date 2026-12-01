@@ -731,10 +731,18 @@ export default function LiveWorkspace({ demo }: {
   const scheduleContext = page === "schedule" && needsScope && (!scoped || !shiftFocused);
   const readinessContext = screen === "readiness" && (!scoped || !readinessFocused);
   const handoffInProgress = launchPhase === "fading";
+  const restartBusy = handoffInProgress || busy || error || demoMode || addingShift || draft ||
+    addingVolunteer || locationPending || pendingProgram.current;
+  const passiveWorkspaceView = hasWorkspace && (
+    screen === "directory" || screen === "schedule" || screen === "opportunities"
+  );
+  const restartSafety = restartBusy ? "false"
+    : settingUp || ((previewOpen || hasWorkspace) && screen === "today") ? "true"
+    : passiveWorkspaceView ? "background" : "false";
   const workspace = holdingLaunch ? null : (
     <div className="workflow-app" data-fbla-demo={demoMode || undefined} data-workspace={hasWorkspace || undefined} data-organization-setup={settingUp || previewOpen || undefined}
       inert={handoffInProgress || undefined} aria-hidden={handoffInProgress || undefined}
-      data-dev-update-safe={!handoffInProgress && !busy && !error && !addingShift && !addingVolunteer && !locationPending && !pendingProgram.current && ((hasWorkspace && screen === "today") || settingUp || (previewOpen && screen === "today")) ? "true" : "false"}>
+      data-dev-update-safe={restartSafety}>
       <header className="workflow-topbar" data-ovelle-theme={settingUp || previewOpen ? "light" : undefined}
         style={settingUp || previewOpen ? glassVariables(glassFrost) : undefined}
         data-reduce-transparency={reduceTransparency || undefined}>

@@ -7,7 +7,7 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { verifyManifest } from './manifest.mjs'
-import { releaseAssets, packageAsset } from './update-policy.mjs'
+import { releaseAssets, packageAsset, successfulDevelopmentRun } from './update-policy.mjs'
 
 const repository = 'Atripix-Design/ovelle'
 const manifestName = 'ovelle-dev-mac-arm64.manifest.json'
@@ -35,6 +35,9 @@ function download(tag, name, path, timeoutSeconds) {
 function running() {
   const executable = join(appPath, 'Contents', 'MacOS', 'Ovelle')
   return command('/bin/ps', ['-axo', 'command=']).split('\n').some(line => { const value = line.trim(); return value === executable || value.startsWith(executable + ' ') })
+}
+function resumeApp() {
+  command('/usr/bin/open', ['-g', '-a', appPath])
 }
 function gate(request) {
   return new Promise(resolve => {
@@ -70,8 +73,10 @@ async function verifiedDownload(tag, data, temp) {
   const cached = join(cache, `${data.sha}-${data.digest}.dmg`)
   try {
     const info = await lstat(cached)
-    if (!info.isFile() || info.isSymbolicLink() || info.size !== data.size || await digestFile(cached) !== data.digest) throw Error('Cached package failed verification')
-    return cached
+    if (!info.isFile() || info.isSymbolicLink() || info.size !== data.size) throw Error('Invalid cached development package')
+    // A busy app can reuse the download without hashing it every poll. The
+    // installer checks the full digest before mounting any cached package.
+    return { path: cached, downloaded: false }
   } catch (error) {
     if (error.code !== 'ENOENT') throw error
   }
@@ -80,39 +85,55 @@ async function verifiedDownload(tag, data, temp) {
   const file = await lstat(downloaded)
   if (!file.isFile() || file.isSymbolicLink() || file.size !== data.size || await digestFile(downloaded) !== data.digest) throw Error('Downloaded package failed verification')
   await rename(downloaded, cached)
-  return cached
+  return { path: cached, downloaded: true }
 }
+
+async function restartReadiness(installed) {
+  if (!running()) return { running: false, safe: true }
+  const status = await gate('status')
+  if (status && status.revision !== installed) throw Error('Running app differs from the verified baseline')
+  return { running: true, safe: status?.safe === true }
+}
+
 async function oneUpdate() {
   if (process.platform !== 'darwin' || process.arch !== 'arm64') throw Error('This updater is limited to the development Apple silicon Mac')
   await regularDirectory(appPath)
-  const status = await gate('status')
-  const wasRunning = running()
-  if (wasRunning && (!status || typeof status.revision !== 'string' || status.safe !== true)) { console.log('The app is busy or has no update gate; will retry without interrupting it.'); return }
   // Bootstrap establishes this baseline from a verified development package.
   const baseline = JSON.parse(await readFile(join(stateDir, 'installed.json'), 'utf8'))
-  if (!baseline || !(baseline.bootstrap === true && baseline.sha === null || /^[a-f0-9]{40}$/.test(baseline.sha)) || !/^[a-f0-9]{64}$/.test(baseline.asarDigest) || await digestFile(join(appPath, 'Contents', 'Resources', 'app.asar')) !== baseline.asarDigest) throw Error('Installed development app differs from the verified baseline')
-  if (status && status.revision !== baseline.sha) throw Error('Running app differs from the verified baseline')
+  if (!baseline || !(baseline.bootstrap === true && baseline.sha === null || /^[a-f0-9]{40}$/.test(baseline.sha)) || !/^[a-f0-9]{64}$/.test(baseline.asarDigest)) throw Error('Invalid installed development baseline')
   const installed = baseline.sha
   const sha = head()
-  if (installed === sha) { console.log('Development app is current.'); return }
+  if (!/^[a-f0-9]{40}$/.test(sha)) throw Error('Invalid development revision')
+  if (installed === sha) return
+  const runs = JSON.parse(gh('api', `repos/${repository}/actions/workflows/ci.yml/runs?branch=development&event=push&head_sha=${sha}&per_page=20`)).workflow_runs
+  if (!successfulDevelopmentRun(sha, runs)) {
+    console.log('Waiting for successful development delivery.')
+    return
+  }
   const comparison = installed ? JSON.parse(gh('api', `repos/${repository}/compare/${installed}...${sha}`)).status : null
-  const runs = JSON.parse(gh('api', `repos/${repository}/actions/workflows/ci.yml/runs?branch=development&event=push&per_page=100`)).workflow_runs
   const tag = `desktop-dev-${sha}`
   const release = JSON.parse(gh('api', `repos/${repository}/releases/tags/${tag}`))
-  releaseAssets(sha, runs, release, installed, comparison)
+  const { manifest } = releaseAssets(sha, runs, release, installed, comparison)
   const temp = await mkdtemp(join(stateDir, 'download-'))
   let mount, staging, mounted = false, shouldRestart = false
   try {
     const manifestPath = join(temp, manifestName)
     download(tag, manifestName, manifestPath, 60)
     const manifestFile = await lstat(manifestPath)
-    if (!manifestFile.isFile() || manifestFile.isSymbolicLink() || manifestFile.size !== releaseAssets(sha, runs, release, installed, comparison).manifest.size || manifestFile.size > 4096) throw Error('Downloaded update manifest has an invalid size')
+    if (!manifestFile.isFile() || manifestFile.isSymbolicLink() || manifestFile.size !== manifest.size || manifestFile.size > 4096) throw Error('Downloaded update manifest has an invalid size')
     const envelope = await readFile(manifestPath, 'utf8')
     const data = verifyManifest(envelope, await readFile(trustedKeyPath, 'utf8'), sha)
     packageAsset(release, tag, data)
     const image = await verifiedDownload(tag, data, temp)
+    const restart = await restartReadiness(installed)
+    if (!restart.safe) {
+      if (image.downloaded) console.log(`Downloaded verified development revision ${sha}; waiting for a safe restart.`)
+      return
+    }
+    if (await digestFile(join(appPath, 'Contents', 'Resources', 'app.asar')) !== baseline.asarDigest) throw Error('Installed development app differs from the verified baseline')
+    if (!image.downloaded && await digestFile(image.path) !== data.digest) throw Error('Cached package failed verification')
     mount = join(temp, 'mount'); await mkdir(mount, { mode: 0o700 })
-    command('/usr/bin/hdiutil', ['attach', image, '-readonly', '-nobrowse', '-mountpoint', mount], 120000)
+    command('/usr/bin/hdiutil', ['attach', image.path, '-readonly', '-nobrowse', '-mountpoint', mount], 120000)
     mounted = true
     staging = await mkdtemp(join(home, 'Applications', '.ovelle-development-stage-'))
     const candidate = join(staging, 'Ovelle.app')
@@ -125,6 +146,12 @@ async function oneUpdate() {
     if (command('/usr/bin/plutil', ['-extract', 'CFBundleIdentifier', 'raw', plist]) !== 'com.ovelle.desktop') throw Error('Unexpected app identifier')
     command('/usr/bin/lipo', ['-verify_arch', 'arm64', join(candidate, 'Contents', 'MacOS', 'Ovelle')])
     if (head() !== sha) throw Error('Development advanced during download')
+    const finalRestart = await restartReadiness(installed)
+    if (!finalRestart.safe || (!restart.running && finalRestart.running)) {
+      console.log('The app became busy; update deferred.')
+      return
+    }
+    const wasRunning = finalRestart.running
     if (wasRunning) {
       const ready = await gate('prepare')
       if (ready?.ready !== true) { console.log('The app became busy; update deferred.'); return }
@@ -139,7 +166,7 @@ async function oneUpdate() {
     await writeFile(join(stateDir, 'install-journal.json'), JSON.stringify({ sha, digest: data.digest, asarDigest, runnerDigests, backup, candidate, wasRunning }) + '\n', { mode: 0o600, flag: 'wx' })
     await swapBundles(appPath, candidate, backup)
     if (wasRunning) {
-      command('/usr/bin/open', ['-a', appPath])
+      resumeApp()
       shouldRestart = false
       let verified = false
       for (let i = 0; i < 90; i++) { const next = await gate('status'); if (next?.revision === sha) { verified = true; break }; await pause(500) }
@@ -152,7 +179,7 @@ async function oneUpdate() {
     console.log(`Installed verified development revision ${sha}; previous app retained at ${backup}`)
   } catch (error) {
     if (await exists(join(stateDir, 'install-journal.json'))) await recoverInterruptedInstall()
-    else if (shouldRestart && !running()) command('/usr/bin/open', ['-a', appPath])
+    else if (shouldRestart && !running()) resumeApp()
     throw error
   } finally {
     let detached = !mounted
@@ -207,7 +234,7 @@ async function recoverInterruptedInstall() {
   } else if (!current) throw Error('Neither the installed app nor its backup can be found')
   else if (!await exists(journal.candidate)) throw Error('The interrupted install has no recoverable backup')
   await unlink(journalPath)
-  if (journal.wasRunning) command('/usr/bin/open', ['-a', appPath])
+  if (journal.wasRunning) resumeApp()
   console.log('Recovered the previous development app after an interrupted update.')
   return true
 }

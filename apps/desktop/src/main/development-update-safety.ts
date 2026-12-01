@@ -1,8 +1,11 @@
 /** Evaluated in the bundled renderer immediately before a development restart.
- * A pristine first setup screen is safe; entered values or focused editors are not. */
+ * Allow a pristine setup, idle Today, or a passive view in the background.
+ * Check for editors independently of the renderer's route classification. */
 export const developmentRestartSafetyScript = `(() => {
   const app = document.querySelector('.workflow-app');
-  if (app?.getAttribute('data-dev-update-safe') !== 'true' || document.querySelector('[role="dialog"], dialog[open], [contenteditable]:not([contenteditable="false"])')) return false;
+  const eligibility = app?.getAttribute('data-dev-update-safe');
+  const idle = eligibility === 'true' || (eligibility === 'background' && !document.hasFocus());
+  if (!idle || document.querySelector('[role="dialog"], dialog[open], [contenteditable]:not([contenteditable="false"])')) return false;
   if (document.activeElement?.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return false;
   const setup = app.querySelector('.organization-setup');
   if (!setup) return !document.querySelector('form, input, textarea');

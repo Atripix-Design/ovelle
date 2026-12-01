@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { releaseAssets, packageAsset } from './update-policy.mjs'
+import { releaseAssets, packageAsset, successfulDevelopmentRun } from './update-policy.mjs'
 const sha = 'a'.repeat(40), old = 'b'.repeat(40), tag = `desktop-dev-${sha}`
 const base = `https://github.com/Atripix-Design/ovelle/releases/download/${tag}/`
 const runs = [{ head_sha: sha, head_branch: 'development', event: 'push', status: 'completed', conclusion: 'success' }]
@@ -17,4 +17,13 @@ test('requires the current development revision, a passing delivery, unique asse
   assert.throws(() => releaseAssets(sha, runs, {...release, assets:[manifest, manifest]}, old, 'ahead'))
   assert.throws(() => packageAsset({...release, assets:[{...dmg, digest:'sha256:wrong'}]}, tag, data))
   assert.throws(() => packageAsset({...release, assets:[{...dmg, browser_download_url:'https://example.com/file'}]}, tag, data))
+})
+
+test('checks delivery for the exact development head before requesting package metadata', () => {
+  assert.equal(successfulDevelopmentRun(sha, runs), true)
+  assert.equal(successfulDevelopmentRun(sha, [
+    { ...runs[0], head_sha: old },
+    { ...runs[0], event: 'pull_request' },
+    { ...runs[0], status: 'in_progress', conclusion: null },
+  ]), false)
 })

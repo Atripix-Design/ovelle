@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, DemoPointer, Field, useOvelleSettings } from '@ovelle/ui'
 import { demoAuthQuery, demoUsername, type DemoWorkspace } from '../../contracts/workflow'
-import type { ReactNode } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import LiveWorkspace from './LiveWorkspace'
 import OrganizationSetup from './OrganizationSetup'
 import { useDemoPlayback } from './demo-playback'
@@ -23,6 +23,14 @@ declare global {
 
 const query = new URLSearchParams(window.location.search)
 export const isDemoAuth = query.get(demoAuthQuery) === '1'
+
+function exitOnPlaybackClick(event: MouseEvent, exit: () => void) {
+  // The demo advances through synthetic clicks on its own controls.
+  if (!event.nativeEvent.isTrusted) return
+  event.preventDefault()
+  event.stopPropagation()
+  exit()
+}
 
 export function DemoAuth() {
   const root = useRef<HTMLElement>(null)
@@ -51,7 +59,10 @@ export function DemoAuth() {
     setBusy(false)
   }
   return <main className="fbla-auth" ref={root}
-    onPointerDownCapture={() => setPlaying(false)}
+    onClickCapture={playing ? event => exitOnPlaybackClick(event, () => {
+      setPlaying(false)
+      void window.ovelleDemoAuth?.cancel()
+    }) : undefined}
     onKeyDownCapture={event => {
       setPlaying(false)
       if (event.key === 'Escape') { event.preventDefault(); void window.ovelleDemoAuth?.cancel() }
@@ -126,6 +137,7 @@ export function FblaDemo({ children }: { children: ReactNode }) {
       const result = await api.start(details, shouldPlay)
       if (started !== generation.current) return
       if (result) setScope(result)
+      else if (shouldPlay) exit()
       else setError('Demo sign-in was cancelled. Create the demo account to try again.')
     } catch {
       if (started === generation.current) setError('The FBLA demo could not be opened. Try again.')
@@ -140,7 +152,7 @@ export function FblaDemo({ children }: { children: ReactNode }) {
     {active && (scope
       ? <LiveWorkspace demo={{ request: api.request, scope }} />
       : <div className="workflow-app fbla-setup" data-organization-setup data-dev-update-safe="false"
-          onPointerDownCapture={() => setPlaying(false)}
+          onClickCapture={playing ? event => exitOnPlaybackClick(event, exit) : undefined}
           onKeyDownCapture={event => { if (event.key !== 'Escape') setPlaying(false) }}>
           <header className="workflow-topbar"><strong className="workflow-brand">ovelle</strong></header>
           <OrganizationSetup key={run} mode="demo" playing={playing} busy={working} error={error} onAuthenticate={authenticate}
