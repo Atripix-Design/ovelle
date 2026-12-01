@@ -46,3 +46,8 @@
 .fbla-shifts { display: grid; gap: 8px; list-style: none; padding: 0; margin: 0; }
 .fbla-shifts li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
 .fbla-shifts span { font-size: .8rem; white-space: nowrap; }
+
+/* Electron's draggable areas suppress click events. Let the demo header exit playback too. */
+.fbla-setup .workflow-topbar[data-fbla-autoplay] {
+  -webkit-app-region: no-drag;
+}

@@ -154,7 +154,7 @@ export function FblaDemo({ children }: { children: ReactNode }) {
       : <div className="workflow-app fbla-setup" data-organization-setup data-dev-update-safe="false"
           onClickCapture={playing ? event => exitOnPlaybackClick(event, exit) : undefined}
           onKeyDownCapture={event => { if (event.key !== 'Escape') setPlaying(false) }}>
-          <header className="workflow-topbar"><strong className="workflow-brand">ovelle</strong></header>
+          <header className="workflow-topbar" data-fbla-autoplay={playing || undefined}><strong className="workflow-brand">ovelle</strong></header>
           <OrganizationSetup key={run} mode="demo" playing={playing} busy={working} error={error} onAuthenticate={authenticate}
             onPlaybackFailure={() => setPlaying(false)} />
         </div>)}

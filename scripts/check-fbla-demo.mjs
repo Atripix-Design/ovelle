@@ -47,6 +47,10 @@ try {
   await toggle.waitFor()
   assert.equal(await page.getByLabel('Organization name').inputValue(), 'Keep this draft')
   await page.setViewportSize({ width: 1100, height: 760 })
+  await toggle.click()
+  await setup.locator('header').click()
+  await setup.waitFor({ state: 'detached' })
+  await toggle.waitFor()
 
   const authOpened = app.waitForEvent('window', { timeout: 25_000 })
   await toggle.click()
