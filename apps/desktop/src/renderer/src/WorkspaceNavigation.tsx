@@ -3,13 +3,13 @@ import { workspaceIcons } from '@ovelle/ui'
 export const workspacePages = {
   today: { label: 'Today', icon: workspaceIcons.today, views: [['today', 'Today']] },
   volunteers: { label: 'Volunteers', icon: workspaceIcons.volunteers, views: [
-    ['directory', 'Directory'], ['person', 'Volunteer record'], ['readiness', 'Readiness'], ['intake', 'Intake setup'], ['duplicates', 'Possible duplicates'],
+    ['directory', 'Directory'], ['person', 'Volunteer record'], ['intake', 'Intake setup'], ['duplicates', 'Possible duplicates'],
   ], records: [
     ['form-templates', 'Form templates', 'intake'], ['role-requirements', 'Role requirements', 'intake'],
   ] },
   schedule: { label: 'Schedule', icon: workspaceIcons.schedule, views: [
     ['schedule', 'Calendar'], ['opportunities', 'Opportunities'], ['groups', 'Group bookings'],
-    ['roster', 'Day-of roster'], ['coverage', 'Coverage'],
+    ['roster', 'Day-of roster'],
   ] },
   hours: { label: 'Service hours', icon: workspaceIcons.hours, views: [
     ['hours', 'Pending'], ['follow-up', 'Follow-up'], ['recognition', 'Approved'],

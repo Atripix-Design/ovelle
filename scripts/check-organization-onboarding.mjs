@@ -246,7 +246,7 @@ try {
     await capture(`workspace-today-${width}`)
   }
   const subpages = {
-    Schedule: [['Opportunities', 'No opportunities yet'], ['Group bookings', 'No group bookings'], ['Day-of roster', 'Choose an occurrence from Schedule'], ['Coverage', 'Choose an occurrence from Schedule']],
+    Schedule: [['Opportunities', 'No opportunities yet'], ['Group bookings', 'No group bookings'], ['Day-of roster', 'Choose an occurrence from Schedule']],
     'Service hours': [['Follow-up', 'Nothing needs clarification'], ['Approved', 'No approved hours yet']],
     Giving: [['Payment issues', 'No payment issues'], ['Giving page', 'No giving page'], ['Donor portal', 'No donor records']],
     Administration: [['My access', 'No access changes to review'], ['Data operations', 'No imports or exports']],
@@ -256,7 +256,7 @@ try {
     for (const [tab, empty] of views) {
       const tabButton = page.getByRole('navigation', { name: `${name} views` }).getByRole('button', { name: tab, exact: true })
       await tabButton.click()
-      await page.getByText(empty, { exact: !['Coverage', 'Day-of roster'].includes(tab) }).waitFor()
+      await page.getByText(empty, { exact: tab !== 'Day-of roster' }).waitFor()
       assert.equal(await tabButton.getAttribute('aria-current'), 'page')
       assert.equal(await page.locator('.row-button,.table-row,.workspace-directory li').count(), 0)
     }

@@ -30,16 +30,16 @@ try {
           case 'createRole': window.fixtureRoles.push({ id: 'role', name: input.name, capacity: input.capacity }); return { id: 'role' }
           case 'createCriterion': window.fixtureCriteria.push({ id: 'criterion', roleId: input.roleId, name: input.name }); return { id: 'criterion' }
           case 'publishOccurrence': window.fixtureDraft.status = 'published'; return { id: 'draft', status: 'published' }
-          case 'roster': { const checkedIn = window.fixtureCalls.some(call => call.operation === 'checkIn'); return { volunteers: [{ assignmentId: 'a', name: 'Avery', role: 'Volunteer', readiness: checkedIn ? 'blocked' : 'ready', presence: window.fixtureCalls.some(call => call.operation === 'checkOut') ? 'departed' : checkedIn ? 'on_site' : 'expected' }], nextCursor: null } }
+          case 'roster': { if (window.fixtureRosterDenied) throw Error('Not permitted'); const checkedIn = window.fixtureCalls.some(call => call.operation === 'checkIn'); return { volunteers: [{ assignmentId: 'a', name: 'Avery', role: 'Volunteer', readiness: checkedIn ? 'blocked' : 'ready', presence: window.fixtureCalls.some(call => call.operation === 'checkOut') ? 'departed' : checkedIn ? 'on_site' : 'expected' }], nextCursor: null } }
           case 'volunteers': return { volunteers: [{ id: 'person', displayName: 'Avery' }, ...(window.fixtureCalls.some(call => call.operation === 'createVolunteer') ? [{ id: 'new-person', displayName: 'Jordan' }] : [])], truncated: false }
-          case 'searchVolunteers': return { volunteers: [], truncated: false }
+          case 'searchVolunteers': return { volunteers: input.search.toLowerCase() === 'avery' ? [{ id: 'person', displayName: 'Avery' }] : [], truncated: false, nextCursor: null }
           case 'createVolunteer': return { id: 'new-person' }
-          case 'openReadiness': return { status: 'pending' }
+          case 'openReadiness': if (window.fixtureCalls.filter(call => call.operation === 'openReadiness').length === 1) throw Error('Workflow service unavailable'); return { status: 'pending' }
           case 'assign': return { id: 'assignment' }
           case 'checkIn': return {}
           case 'checkOut': return {}
           case 'submitHours': await new Promise(resolve => setTimeout(resolve, 300)); return { id: 'submission' }
-          case 'waitlist': { const offered = window.fixtureCalls.some(call => call.operation === 'offerWaitlist'); return { entries: [{ id: 'w', name: 'Morgan', role: 'Volunteer', readiness: 'ready', state: offered ? 'offered' : 'waiting', offerId: offered ? 'offer' : null, offerExpiresAt: offered ? Date.now() + 86400000 : null }], nextCursor: null } }
+          case 'waitlist': { if (window.fixtureWaitlistDenied) throw Error('Not permitted'); const offered = window.fixtureCalls.some(call => call.operation === 'offerWaitlist'); return { entries: [{ id: 'w', name: 'Morgan', role: 'Volunteer', readiness: 'ready', state: offered ? 'offered' : 'waiting', offerId: offered ? 'offer' : null, offerExpiresAt: offered ? Date.now() + 86400000 : null }], nextCursor: null } }
           case 'offerWaitlist': return { id: 'offer' }
           case 'confirmOffer': return { id: 'assignment' }
           case 'hours': if (window.fixtureCalls.some(call => call.operation === 'submitHours')) { window.hoursRefreshing = true; await new Promise(resolve => setTimeout(resolve, 300)); window.hoursRefreshing = false }; return { submissions: [{ id: 'h', name: 'Avery', title: 'Shift', state: 'pending', startAt: 0, endAt: 3600000, breakMinutes: 0, checkedInAt: 0, checkedOutAt: 3600000 }], nextCursor: null }
@@ -83,8 +83,24 @@ try {
   assert.equal((await page.evaluate(() => window.fixtureCalls)).filter(call => call.operation === 'publishOccurrence').length, 0)
   await page.getByRole('button', { name: 'Confirm publication' }).click()
   await page.waitForFunction(() => window.fixtureCalls.some(call => call.operation === 'publishOccurrence'))
-  await openPage('Volunteers')
-  await page.getByRole('button', { name: 'Readiness', exact: true }).click()
+  await openPage('Schedule')
+  await page.getByRole('button', { name: 'Agenda', exact: true }).click()
+  await page.getByRole('button', { name: 'Shift', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Edit shift' }).getByRole('button', { name: 'Roster', exact: true }).click()
+  assert.equal(await page.getByRole('button', { name: 'Coverage', exact: true }).count(), 0)
+  assert.equal(await page.getByRole('columnheader', { name: 'Volunteer' }).count(), 1)
+  await page.getByRole('heading', { name: 'Coverage and waitlist' }).waitFor()
+  if (process.env.OVELLE_ROSTER_CAPTURE) await page.screenshot({ path: process.env.OVELLE_ROSTER_CAPTURE, fullPage: true })
+  await page.evaluate(() => { window.fixtureWaitlistDenied = true; window.fixtureRosterDenied = true })
+  await page.getByRole('button', { name: 'Calendar', exact: true }).click()
+  await page.getByRole('button', { name: 'Day-of roster', exact: true }).click()
+  await page.getByText('Coverage could not be loaded. Check access and try again.').waitFor()
+  await page.getByText('The roster could not be loaded. Check access and try again.').waitFor()
+  assert.equal(await page.getByText('No volunteers on this roster.').count(), 0)
+  assert.equal(await page.getByText('No waitlist entries for this occurrence.').count(), 0)
+  await page.evaluate(() => { window.fixtureWaitlistDenied = false; window.fixtureRosterDenied = false })
+  await page.getByRole('button', { name: 'Retry coverage' }).click()
+  await page.getByRole('button', { name: 'Prepare offer' }).waitFor()
   await page.getByRole('button', { name: /Avery.*Shift/ }).click()
   await checkWidths()
   await page.getByRole('button', { name: 'Record evidence for Waiver' }).click()
@@ -133,8 +149,12 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Schedule' }).isDisabled(), true)
   const submitted = (await page.evaluate(() => window.fixtureCalls)).find(call => call.operation === 'submitHours')
   assert.equal(submitted.breakMinutes, 15); assert.equal(submitted.endAt - submitted.startAt, 120 * 60000)
-  await openPage('Volunteers')
-  await page.getByRole('button', { name: 'Readiness', exact: true }).click()
+  await openPage('Schedule')
+  await page.getByRole('button', { name: 'Day-of roster', exact: true }).click()
+  await page.getByRole('button', { name: 'Add volunteer', exact: true }).click()
+  await page.getByLabel('Find volunteer').fill('Avery')
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
+  await page.waitForFunction(() => window.fixtureCalls.some(call => call.operation === 'searchVolunteers' && call.search === 'Avery'))
   await page.getByRole('button', { name: 'New volunteer', exact: true }).click()
   await page.getByLabel('Volunteer name').fill('Jordan')
   await page.getByRole('button', { name: 'Search existing volunteers' }).click()
@@ -142,14 +162,18 @@ try {
   await page.getByRole('button', { name: 'Review new volunteer' }).click()
   assert.equal((await page.evaluate(() => window.fixtureCalls)).filter(call => call.operation === 'createVolunteer').length, 0)
   await page.getByRole('button', { name: 'Confirm new volunteer' }).click()
-  await page.getByRole('option', { name: 'Jordan' }).waitFor({ state: 'attached' })
-  await page.getByRole('combobox', { name: /^Volunteer/ }).selectOption('person')
-  await page.getByLabel('Review role').selectOption('role')
-  await page.getByRole('button', { name: 'Open review' }).click()
-  await page.waitForFunction(() => window.fixtureCalls.some(call => call.operation === 'openReadiness'))
-  await openPage('Schedule')
-  await page.getByRole('button', { name: 'Coverage' }).click()
-  await page.getByText('1/2 assigned', { exact: false }).waitFor()
+  const volunteerSelect = page.getByRole('combobox', { name: 'Volunteer', exact: true })
+  await volunteerSelect.getByText('Jordan', { exact: true }).waitFor()
+  await volunteerSelect.click()
+  await page.getByRole('option', { name: 'Avery', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Role', exact: true }).click()
+  await page.getByRole('option', { name: 'Packer', exact: true }).click()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.getByRole('button', { name: 'Retry save' }).click()
+  await page.waitForFunction(() => window.fixtureCalls.filter(call => call.operation === 'openReadiness').length === 2)
+  const opens = (await page.evaluate(() => window.fixtureCalls)).filter(call => call.operation === 'openReadiness')
+  assert.equal(opens[0].idempotencyKey, opens[1].idempotencyKey)
+  await page.getByText('of 2 assigned', { exact: false }).waitFor()
   await page.getByRole('button', { name: 'Prepare offer' }).click()
   const deadline = new Date(Date.now() + 86400000)
   const local = new Date(deadline.getTime() - deadline.getTimezoneOffset() * 60000).toISOString().slice(0, 16)

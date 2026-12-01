@@ -4,9 +4,9 @@ import { formatHours, Initials } from './WorkspaceRecords'
 import type { Scope, ServiceRecord, Volunteer } from './WorkspaceRecords'
 import VolunteerSetup from './VolunteerSetup'
 
-export function VolunteerProfile({ personId, scope, request, onBack, onReadiness, onShift, onSaved, onHours }: {
+export function VolunteerProfile({ personId, scope, request, onBack, onShift, onSaved, onHours }: {
   personId: string; scope: Scope; request: (input: unknown) => Promise<unknown>;
-  onBack: () => void; onReadiness: () => void; onShift: (id: string) => void; onSaved: () => void; onHours: (id: string) => void
+  onBack: () => void; onShift: (id: string) => void; onSaved: () => void; onHours: (id: string) => void
 }) {
   const [person, setPerson] = useState<(Volunteer & { editable?: boolean }) | null>(null)
   const [history, setHistory] = useState<{ records: (ServiceRecord & { occurrenceId: string })[]; nextCursor: string | null } | null>(null)
@@ -27,7 +27,7 @@ export function VolunteerProfile({ personId, scope, request, onBack, onReadiness
     {error ? <p role="alert">This volunteer record is unavailable in this scope.</p> : <LoadingBoundary loading={!person} label="Loading volunteer">
       <section className="workspace-panel">
         <div className="workspace-profile-identity">{person && <><Initials name={person.displayName} /><h2>{person.displayName}</h2></>}</div>
-        <div className="workspace-panel-head"><h3>Approved service history</h3><Button size="compact" variant="secondary" onClick={onReadiness}>Readiness cases</Button></div>
+        <div className="workspace-panel-head"><h3>Approved service history</h3></div>
         {historyError ? <p className="workspace-section-empty" role="alert">Service history is unavailable in this scope.</p> :
           !history ? <p className="workspace-section-empty" role="status">Loading service history…</p> :
           history.records.length ? <ul className="workspace-record-list">{history.records.map(item => <li key={item.submissionId}>

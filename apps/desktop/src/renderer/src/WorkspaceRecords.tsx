@@ -37,8 +37,8 @@ export function EventDraftCard({ event, onSchedule }: { event: EventDraft; onSch
   </section>
 }
 
-export function ShiftRows({ entries, onOpen, onCoverage, activeId, editInPlace }: {
-  entries: readonly Shift[]; onOpen: (item: Shift, anchor: HTMLButtonElement) => void; onCoverage?: (item: Shift) => void; activeId?: string; editInPlace?: boolean
+export function ShiftRows({ entries, onOpen, activeId, editInPlace }: {
+  entries: readonly Shift[]; onOpen: (item: Shift, anchor: HTMLButtonElement) => void; activeId?: string; editInPlace?: boolean
 }) {
   return <ul className="workspace-record-list" aria-label="Scheduled shifts">
     {entries.map(item => {
@@ -54,7 +54,6 @@ export function ShiftRows({ entries, onOpen, onCoverage, activeId, editInPlace }
             <span>{item.assigned} / {item.capacity} filled{item.held > 0 && ` · ${item.held} held`}</span>
             {item.capacity > 0 && <meter min={0} max={item.capacity} value={Math.min(used, item.capacity)} aria-label="Filled and held places" />}
           </div>}
-          actions={!draft && onCoverage && <Button variant="quiet" size="compact" onClick={() => onCoverage(item)} aria-label={`Coverage for ${item.title}`}>Coverage</Button>}
         />
       </li>
     })}
@@ -63,7 +62,7 @@ export function ShiftRows({ entries, onOpen, onCoverage, activeId, editInPlace }
 
 export function WorkspaceToday({ data, scoped, event, navigate, openShift, createShift, scheduleEvent, locationName, banner, context, scopeSetup }: {
   data: TodayData | null; scoped: boolean; event: EventDraft | null; navigate: (view: WorkspaceView) => void
-  openShift: (item: Shift, destination?: 'roster' | 'coverage') => void; createShift: () => void; scheduleEvent: () => void
+  openShift: (item: Shift) => void; createShift: () => void; scheduleEvent: () => void
   locationName: string; banner?: string | null; context: ReactNode; scopeSetup: ReactNode
 }) {
   const [next, ...agenda] = data?.shifts?.slice(0, 5) ?? []
@@ -99,7 +98,7 @@ export function WorkspaceToday({ data, scoped, event, navigate, openShift, creat
           <ul className="workspace-record-list">
             {event && next && <li><RecordRow title="Schedule event draft" subtitle={event.title} leading={<WorkspaceRecordIcon icon={workspaceIcons.schedule} />} onOpen={scheduleEvent} /></li>}
             {next && <li><RecordRow title={openSeats ? `Fill ${openSeats} ${openSeats === 1 ? 'opening' : 'openings'}` : 'Review coverage'} subtitle={next.title}
-              leading={<WorkspaceRecordIcon icon={workspaceIcons.schedule} />} onOpen={() => openShift(next, 'coverage')} /></li>}
+              leading={<WorkspaceRecordIcon icon={workspaceIcons.schedule} />} onOpen={() => openShift(next)} /></li>}
             <li><RecordRow title={data?.pending ? `Review ${data.hoursPartial ? 'submitted hours' : `${data.pending} ${data.pending === 1 ? 'submission' : 'submissions'}`}` : 'Service hours'}
               onOpen={() => navigate('hours')} leading={<WorkspaceRecordIcon icon={workspaceIcons.hours} />}
               subtitle={data?.pending == null ? (scoped ? 'Review queue unavailable' : 'Choose a program and service location') : data.hoursPartial ? 'Additional submissions may be available.' : data.pending === 0 ? 'No submissions pending' : undefined} /></li>
