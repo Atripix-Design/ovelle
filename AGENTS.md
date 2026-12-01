@@ -13,6 +13,8 @@
 
 ## Shared website and desktop UI
 
+- Keep decorative demo, sample-data, and preview badges out of the app interface. Label demo controls and prompts when the label helps someone take an action.
+
 - Use 1920×1080 for primary design boards and visual reference captures. Verify responsive layouts separately at smaller sizes.
 - Use `@ovelle/ui` in both the website and Electron renderer. Keep shared component implementations in `packages/ui`; app-specific routing, data and native desktop integrations belong in their apps.
 - Follow the Apple Design skill and the established Ovelle design tokens, geometry, typography, glass materials and interaction conventions for new custom components.

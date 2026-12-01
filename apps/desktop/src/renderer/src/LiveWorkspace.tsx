@@ -644,7 +644,6 @@ export default function LiveWorkspace({ demo }: {
         )}
         {settingUp && !signedIn && !previewOpen && <button type="button" className="text-action"
           disabled={busy} onClick={() => void signIn()}>Sign in to an existing account</button>}
-        {demoMode && <span className="fbla-tag">FBLA demo · Sample data</span>}
         {!demoMode && signedIn && !previewOpen && (
           <button className="text-action" disabled={busy} onClick={signOut}>
             {guest ? 'Exit guest workspace' : 'Sign out'}

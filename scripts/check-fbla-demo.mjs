@@ -32,6 +32,7 @@ try {
   const pointer = setup.locator('.ov-demo-pointer')
   const name = setup.getByLabel('Organization name')
   await pointer.waitFor()
+  assert.equal(await setup.locator('header').getByText('FBLA demo', { exact: true }).count(), 0)
   const cursor = pointer.locator('img')
   assert.deepEqual(await cursor.evaluate(async image => {
     await image.decode()
@@ -72,6 +73,7 @@ try {
   await auth.getByRole('button', { name: 'Open demo workspace' }).click()
   const workspace = page.locator('[data-fbla-demo]')
   await workspace.getByRole('heading', { name: 'Today' }).waitFor()
+  assert.equal(await workspace.getByText('FBLA demo · Sample data', { exact: true }).count(), 0)
   await workspace.getByRole('heading', { name: 'Community Pantry Distribution', exact: true }).waitFor()
   await workspace.getByRole('button', { name: 'Fresh Produce Sort' }).waitFor()
   await workspace.getByRole('button', { name: 'Neighborhood Delivery' }).waitFor()

@@ -21,12 +21,6 @@
   padding: 0 14px;
   white-space: nowrap;
 }
-.fbla-tag {
-  color: var(--ov-text-secondary);
-  font-size: .75rem;
-  font-weight: 600;
-  margin-inline-start: auto;
-}
 .fbla-setup .organization-setup { padding-bottom: 56px; }
 .workflow-app[data-fbla-demo] .workspace-content { padding-bottom: 62px; }
 .fbla-auth {
