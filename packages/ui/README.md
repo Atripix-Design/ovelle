@@ -47,6 +47,7 @@ The path is relative to that stylesheet; adjust it for your project. In this mon
 | `Button` | `variant`, `tone`, `size`, `disabled`, `state`, `loadingLabel`, `successLabel` |
 | `IconAction` | `icon`, accessible `label`, Button props |
 | `Field` | `label`, `kind`, `value`/`defaultValue`, `hint`, `error`, `success` |
+| `FileUpload` | `label`, `hint`, `accept`, `fileName`, `error`, `disabled`, `onFile`, `onInvalidDrop` |
 | `Select` | `label`, `options`, `value`/`defaultValue`, `error`, `disabled` |
 | `FilterChip` | `selected`, `tone`, `onClick`, `disabled` |
 | `Checkbox` | `label`, `checked`/`defaultChecked`, `mixed`, `onChange` |
@@ -69,6 +70,12 @@ The path is relative to that stylesheet; adjust it for your project. In this mon
 | `EmptyState` | `title`, children, `icon`, `action`, `size`, `align`, content/action slot classes |
 | `Skeleton` | children (real layout), `shape`, `width`, `height`, `animated` |
 | `SkeletonRegion` | one accessible loading `label`, children |
+| `LaunchView` | `className` |
+| `TideRibbons` | `className` applied to each decorative SVG layer |
+
+`<LaunchView />` is the full-window Ovelle wordmark, waves, and Loading status used at Electron startup. The renderer holds it for at least 4.2 seconds and fades it over the destination. The three wave layers keep rolling at different speeds through the hold and fade. The view follows the provider's light or dark theme. With provider or system reduced motion, the artwork and Loading text stay still. Assistive technology reads Loading as a single status. The backdrop is opaque, and glass, frost, skeleton placeholders, and interaction states are inapplicable.
+
+`<TideRibbons className="your-ribbon-class" />` renders the same three decorative wave layers used in onboarding. The caller styles the `data-plane` layers and owns any motion. The SVGs are hidden from assistive technology.
 
 The shared site header replaces the desktop Download navigation item with a GitHub mark and label. Mobile keeps Download and adds GitHub inside the dropdown. `githubHref` selects the repository; pass `null` to either navigation component to opt out. Get Ovelle continues to use the Download destination. `GitHubLink` composes `NavigationItem`, inherits material, frost, transparency and theme settings, supports `className` and anchor props, and opens the repository in a new tab with `noopener noreferrer`. Its exact Figma SVG is 16×16 in both themes. Hover, press, focus and disabled feedback come from the navigation control; selected, success, error and open states are inapplicable to the external action; count loading is described below.
 
@@ -193,3 +200,75 @@ The optional animation setting is saved in local storage and does not affect lin
 Pass `tideMotion="static"` to keep the tide art still and omit the motion control.
 See the [native Penpot variant mapping](./penpot-manifest.json) and the
 [visual review](../../docs/design-system/migration/site-footer/README.md).
+
+### File upload
+
+`FileUpload` is a reusable single-file picker and drop target. Pass an accessible
+`label`, a short `hint`, an optional native `accept` filter, and `onFile`. The
+caller validates file type and size, owns processing and persistence, and passes
+`fileName`, `error`, and `disabled` back to the component. `onInvalidDrop` handles
+multiple or empty drops. The native file input remains keyboard-accessible.
+
+```tsx
+<FileUpload
+  label="Event cover"
+  hint="JPEG, PNG or WebP · up to 1 MB"
+  accept="image/jpeg,image/png,image/webp"
+  fileName={coverName}
+  error={coverError}
+  onFile={chooseCover}
+/>
+```
+
+The component inherits theme, material, frost and reduced-transparency settings,
+accepts wrapper `className` and `style` overrides, and shows default, dragging,
+focus, disabled, selected-file and error states. It does not upload on its own;
+network progress, success and cancellation belong to the caller's workflow.
+
+`WorkspaceFolio` presents an onboarding draft in a sloped glass sheet with a separate action area. Pass `organizationName`, optional `eventTitle` (omitting it displays “Add later”), and shared buttons via `actions`. The schedule illustration is decorative. The caller owns navigation, submission, and pending states. The frame accepts `className` and the shared material, frost and transparency settings.
+
+### DemoPointer
+
+`DemoPointer` is a decorative arrow for guided walkthroughs. Pass a viewport
+`point` in CSS pixels and set `pressed` during a simulated click. The tip stays
+anchored to that point. Optional `travelMs` synchronizes curved travel with the
+walkthrough's actions. Either the OS preference or `reduceMotion` skips travel
+and press scaling, retaining a brief opacity cue. The compact SVG has an ink
+arrow, white edge, and soft violet halo. It accepts `className` and never
+intercepts input. Glass and transparency settings do not apply.
+
+### Record rows and dialogs
+
+Use `RecordRow` inside list items for an identity, optional leading visual, metadata, and contextual actions. Its `line` and `tile` layouts can show the same record with different densities. `onOpen` makes the title a keyboard-operable button. Place secondary controls in `actions` so they are never nested in the title button.
+
+Mount `RecordDialog` while editing a record and unmount it on close. The native dialog supplies modal focus and Escape handling. Pass `busy` during a save, use `footer` for persistent actions, and use `bodyClassName` to arrange form groups. The body scrolls independently on short windows. Material settings use the provider or explicit overrides. Record rows are solid content with no glass treatment. Neither component animates by default.
+
+```tsx
+<li><RecordRow title={record.name} subtitle={record.detail} onOpen={openEditor} /></li>
+{editing && <RecordDialog title="Edit record" busy={saving} onClose={closeEditor}>
+  {editor}
+</RecordDialog>}
+```
+
+### Account menu
+
+Use `AccountMenu` for an avatar-triggered account popover. Pass `title`, optional
+`subtitle`, and `onProfile`, `onSettings`, and `onSignOut` callbacks. The app owns
+identity, modal destinations, and sign-out. `signOutDisabled` keeps destructive
+navigation unavailable during a write. `onOpenChange` reports native popover
+visibility. The public Button and browser popover supply keyboard activation,
+light dismiss, and Escape. Continued Tab navigation uses normal button order.
+
+The popover defaults to soft glass and accepts shared `material`, `glassFrost`,
+and `reduceTransparency` props. It follows theme tokens and does not animate.
+`className` styles the wrapper and `panelClassName` styles the popover. The
+profile, settings, and sign-out actions have fixed meanings, so size, selected
+state, and tone variants are not needed.
+
+### Anchored dialog
+
+Use `AnchoredDialog` for contextual editing that needs to stay near a trigger. Pass the clicked element as `anchor`, provide a short `title`, and conditionally render it while open. Give the trigger `aria-haspopup="dialog"` and keep `aria-expanded` in sync. Add `data-dialog-initial-focus` to an editable control when opening directly into a form. The dialog is nonmodal. It joins the browser top layer, adapts to viewport space, and dismisses on Escape, an outside press or the originating trigger unless it is busy. For an explicit Cancel control, pass children as a render function and call its dismiss argument. This gives that action the same focus-return behavior and short exit as the native trigger.
+
+The default is soft glass. The component accepts `material`, `glassFrost`, `reduceTransparency`, `className`, and `contentClassName`. Reduce Transparency uses an opaque surface independently of the frost value. Reduced motion is inherited from the browser or the provider. The consuming app owns inputs, persistence, permissions, and handling changes that move or remove the trigger.
+
+The schedule instance and its editable Penpot states are documented in [Schedule calendar](../../docs/design-system/schedule-calendar.md).

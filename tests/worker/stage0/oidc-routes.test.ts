@@ -146,7 +146,7 @@ it('GET never consumes an email challenge, and confirmation needs the initiating
   const { csrfToken } = await snapshot.json() as { csrfToken: string }
   const contact = await handleOidcRequest(f.ctx, request('/api/v1/auth/enrollment/contact', 'POST', { email: 'new@example.test', displayName: 'Person' }, { 'X-CSRF-Token': csrfToken }), deps)
   expect(contact.status).toBe(202)
-  const token = new URLSearchParams(new URL(f.ctx.sent[0].url).hash.slice(1)).get('token')!
+  const token = new URLSearchParams(new URL(f.ctx.sent[0].url!).hash.slice(1)).get('token')!
   expect((await handleOidcRequest(f.ctx, request('/api/v1/auth/enrollment/confirm'), deps)).status).toBe(405)
   expect((await handleOidcRequest(f.ctx, request('/api/v1/auth/enrollment/confirm', 'POST', { token }), deps)).status).toBe(403)
   const confirmed = await handleOidcRequest(f.ctx, request('/api/v1/auth/enrollment/confirm', 'POST', { token }, { 'X-CSRF-Token': csrfToken }), deps)

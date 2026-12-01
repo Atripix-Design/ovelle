@@ -25,7 +25,8 @@ export function validateSamlConnection(input: SamlConnectionSettings): Readonly<
 export async function samlSettingsDigest(ctx: Pick<RequestContext, 'config'>, settings: Readonly<SamlConnectionSettings>): Promise<string> {
   const spPublicKey = settings.spSigningKey ? createPublicKey(settings.spSigningKey).export({ type: 'spki', format: 'pem' }).toString() : null
   return secretDigest(JSON.stringify(['ovelle:saml-settings:v1', ctx.config.origin, settings.organizationId, settings.connectionId, settings.connectionVersion,
-    settings.issuer, settings.audience, settings.nameIdFormat, settings.signingKeys, settings.entryPoint, spPublicKey]))
+    settings.issuer, settings.audience, settings.nameIdFormat, settings.signingKeys, settings.entryPoint, spPublicKey,
+    ...(settings.signatureRequirement === 'assertion' ? ['assertion'] : [])]))
 }
 /** Maintained Redirect encoding/signing only; the transaction service owns
  * durable request/binding state. No metadata fetch or caller override options. */

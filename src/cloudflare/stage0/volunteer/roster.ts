@@ -5,7 +5,7 @@ import { Stage0Error } from '../errors'
 import { loadLiveSession } from '../auth/sessions'
 import { volunteerWritePredicate } from './policy'
 
-type RosterRow={assignmentId:string;name:string;role:string;readiness:string;checkedInAt:number|null;checkedOutAt:number|null;presence:string;presenceEventId:string|null}
+type RosterRow={assignmentId:string;personId:string;name:string;role:string;readiness:string;checkedInAt:number|null;checkedOutAt:number|null;presence:string;presenceEventId:string|null}
 type RosterCounts={expected:number;onSite:number;departed:number;canceled:number;noShow:number}
 function encodeCursor(scope:string[],id:string):string{return encodeBase64Url(new TextEncoder().encode(JSON.stringify([1,...scope,id])))}
 function decodeCursor(value:string,scope:string[]):string {
@@ -34,7 +34,7 @@ export async function readRoster(ctx: RequestContext, principal: Principal, orga
   const rows = new Bindings(),allowed = volunteerWritePredicate(rows, principal, organizationId, {kind:'program_location',programId,locationId}, 'attendance.manage', now)
   // Resolve the position inside this occurrence so names do not enter URLs.
   const after=position?`AND EXISTS(SELECT 1 FROM volunteer_assignments previous JOIN volunteer_people prior_person ON prior_person.organization_id=previous.organization_id AND prior_person.id=previous.person_id WHERE previous.organization_id=${rows.add(organizationId)} AND previous.occurrence_id=${rows.add(occurrenceId)} AND previous.id=${rows.add(position)} AND (p.display_name>prior_person.display_name OR (p.display_name=prior_person.display_name AND a.id>previous.id)))`:''
-  const page=ctx.db.prepare(`SELECT a.id AS assignmentId,p.display_name AS name,r.name AS role,
+  const page=ctx.db.prepare(`SELECT a.id AS assignmentId,a.person_id AS personId,p.display_name AS name,r.name AS role,
     coalesce(v.state,'pending') AS readiness,t.checked_in_at AS checkedInAt,t.checked_out_at AS checkedOutAt,
     CASE WHEN t.checked_out_at IS NOT NULL THEN 'departed' WHEN t.checked_in_at IS NOT NULL THEN 'on_site' WHEN presence.state='no_show' THEN 'no_show' ELSE 'expected' END AS presence,
     presence.id AS presenceEventId

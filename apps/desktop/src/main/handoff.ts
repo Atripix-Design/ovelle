@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { openOvelleUrl } from './app-link.ts'
 
 const secretPattern = /^[A-Za-z0-9_-]{43}$/
 const maxHandoffMs = 5 * 60_000
@@ -9,9 +10,11 @@ const failure = () => new Error('Desktop sign-in unavailable')
 /** This protocol lives in Electron main. Neither the bearer nor the verifier is
  * returned to the renderer. The caller owns session storage and all API calls.
  * The origin and browser opener are selected by main, never by renderer input. */
+export type ApprovalOpener = (url: string, attempt: { callbackUri: string; signal: AbortSignal }) => Promise<void>
+
 export async function desktopHandoff(options: {
   origin: string
-  openApproval: (url: string) => Promise<void>
+  openApproval: ApprovalOpener
   fetcher?: typeof fetch
   timeoutMs?: number
 }): Promise<{token:string;expiresAt:number}> {
@@ -19,20 +22,21 @@ export async function desktopHandoff(options: {
   if (origin.protocol !== 'https:' || origin.origin !== options.origin || origin.username || origin.password) throw failure()
   const timeoutMs = options.timeoutMs ?? maxHandoffMs
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > maxHandoffMs) throw failure()
+  const attempt = new AbortController()
   let deadline=Date.now()+timeoutMs
   const state=randomBytes(32).toString('base64url')
   const verifier=randomBytes(32).toString('base64url')
   const challenge=createHash('sha256').update(verifier).digest('base64url')
-  let accept: ((value:string)=>void) | undefined
+  let accept: ((value:{ code:string; response:ServerResponse })=>void) | undefined
+  let callbackResponse: ServerResponse | undefined
   let port=0
   let consumed=false
-  const callback = new Promise<string>(resolve => { accept=resolve })
+  const callback = new Promise<{ code:string; response:ServerResponse }>(resolve => { accept=resolve })
   const server=createServer((req,res)=>{
     const code=validateCallback(req,port,state)
-    if (!code || consumed) {respond(res,400,'Invalid sign-in response.');return}
+    if (!code || consumed) {void respond(res,400,'Invalid sign-in response.');return}
     consumed=true
-    respond(res,200,'You can return to Ovelle.')
-    accept?.(code)
+    accept?.({ code, response:res })
   })
   server.maxHeadersCount=32
   server.requestTimeout=5_000
@@ -60,13 +64,17 @@ export async function desktopHandoff(options: {
     deadline=Math.min(deadline,pending.expiresAt as number)
     const approval=new URL('/desktop/authorize',origin)
     approval.hash=new URLSearchParams({requestId:pending.requestId,state}).toString()
-    await beforeDeadline(options.openApproval(approval.href),deadline)
-    const code=await beforeDeadline(callback,deadline)
+    const opened = options.openApproval(approval.href, { callbackUri, signal: attempt.signal })
+    const { code, response }=await beforeDeadline(Promise.race([callback, opened.then(() => callback)]),deadline)
+    callbackResponse=response
     const issued=await post('/api/v1/auth/desktop/exchange',{requestId:pending.requestId,state,code,verifier,callbackUri})
     if(typeof issued.token!=='string' || !secretPattern.test(issued.token) || !Number.isSafeInteger(issued.expiresAt) || (issued.expiresAt as number)<=Date.now())throw failure()
+    await respond(response,200,returnPage,true)
     return {token:issued.token,expiresAt:issued.expiresAt as number}
-  } catch {throw failure()}
-  finally {server.closeAllConnections();server.close()}
+  } catch {
+    if (callbackResponse) await respond(callbackResponse,502,'Sign-in could not be completed. Return to Ovelle and try again.')
+    throw failure()
+  } finally {attempt.abort();server.closeAllConnections();server.close()}
 }
 
 async function beforeDeadline<T>(work:Promise<T>,deadline:number):Promise<T> {
@@ -87,7 +95,30 @@ function validateCallback(req:IncomingMessage,port:number,state:string):string|n
   if(!timingSafeEqual(Buffer.from(returned),Buffer.from(state)))return null
   return code
 }
-function respond(res:ServerResponse,status:number,message:string) {
-  res.writeHead(status,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'",'X-Content-Type-Options':'nosniff','Connection':'close'})
-  res.end(message)
+// Static page only. The custom protocol is a user-activated focus action. It
+// never carries authorization codes, state, session credentials or redirects.
+const returnPage = `<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Return to Ovelle</title>
+<style>
+:root{color-scheme:light dark;font:16px/1.55 system-ui,sans-serif}
+body{margin:0}main{max-width:24rem;margin:clamp(2rem,12vh,6rem) auto;padding:0 1.5rem}
+h1{font-size:1.75rem;line-height:1.2;margin:0 0 .75rem}p{margin:0 0 1.25rem}
+a{display:inline-block;padding:.625rem 1rem;border-radius:.5rem;background:#00598a;color:#fff;font-weight:600;text-decoration:none}
+a:focus-visible{outline:2px solid currentColor;outline-offset:-5px}
+small{display:block;margin-top:1rem}
+</style>
+<main><h1>Signed in to Ovelle</h1><p>Open the desktop app to continue.</p>
+<a href="${openOvelleUrl}">Open Ovelle</a>
+<small>If the app doesn’t open, switch back to Ovelle manually.</small></main></html>`
+
+function respond(res:ServerResponse,status:number,body:string,html=false):Promise<void> {
+  if (res.destroyed || res.writableEnded) return Promise.resolve()
+  res.writeHead(status,{
+    'Content-Type':html ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8',
+    'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
+    'Content-Security-Policy':`default-src 'none'; frame-ancestors 'none'; base-uri 'none'${html ? "; style-src 'unsafe-inline'" : ''}`,
+    'X-Content-Type-Options':'nosniff','Connection':'close',
+  })
+  return new Promise(resolve => { res.once('close',resolve); res.end(body,resolve) })
 }

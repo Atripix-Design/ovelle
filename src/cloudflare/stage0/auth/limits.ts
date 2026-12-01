@@ -2,7 +2,7 @@ import type { D1PreparedStatement } from '@cloudflare/workers-types'
 import type { RequestContext } from '../contracts'
 import { Stage0Error } from '../errors'
 
-import { deriveAuthBudgets } from './budgets'
+import { deriveAuthBudgets, derivePasswordCodeBudget } from './budgets'
 import type { AuthBudget, AuthBudgetSelectors } from './budgets'
 
 function cleanup(ctx: RequestContext, now: number): D1PreparedStatement[] {
@@ -66,6 +66,13 @@ export async function consumeAuthEmailBudget(ctx: RequestContext, input: AuthBud
   await batch(ctx, [...cleanup(ctx, now), ...limits.map(limit => consume(ctx, limit, now))])
 }
 
+/** A short code has a fixed attempt ceiling even if the caller's IP changes. */
+export async function consumePasswordCodeAttempt(ctx: RequestContext, flow: 'signup' | 'reset', token: string, key: Uint8Array): Promise<void> {
+  const budget = await derivePasswordCodeBudget(flow, token, key)
+  const now = ctx.clock.now()
+  await batch(ctx, [...cleanup(ctx, now), consume(ctx, budget, now)])
+}
+
 /** Starts consume challenge capacity without a refundable verifier lease. */
 async function consumeStart(ctx: RequestContext, selector: string, ip: string, keyMaterial: Uint8Array): Promise<void> {
   const limits = await deriveAuthBudgets({ email: selector, ip }, keyMaterial, 'challenge')
@@ -96,4 +103,11 @@ export async function consumeDesktopStartBudget(ctx: RequestContext, ip: string,
  * selectors cannot multiply starts. The global IP challenge ceiling also applies. */
 export async function consumeSamlStartBudget(ctx: RequestContext, ip: string, keyMaterial: Uint8Array): Promise<void> {
   await consumeStart(ctx, 'saml-start', ip, keyMaterial)
+}
+
+/** Every password ceremony operation has a purpose/IP ceiling in addition to
+ * the shared global ceiling. Reserve before Turnstile or cryptographic work. */
+export async function consumePasswordOperationBudget(ctx: RequestContext, purpose: 'login' | 'signup' | 'reset', operation: 'start' | 'confirm' | 'registration' | 'proof' | 'finish', ip: string, keyMaterial: Uint8Array): Promise<void> {
+  if (!['login', 'signup', 'reset'].includes(purpose) || !['start', 'confirm', 'registration', 'proof', 'finish'].includes(operation)) throw new Stage0Error('invalid_input')
+  await consumeStart(ctx, `password:${purpose}:${operation}`, ip, keyMaterial)
 }

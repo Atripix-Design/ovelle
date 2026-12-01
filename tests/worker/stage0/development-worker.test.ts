@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import type { D1Database, SendEmail } from '@cloudflare/workers-types'
 import worker from '../../../src/cloudflare/worker-development'
+import publicWorker from '../../../src/cloudflare/worker'
 import { databaseFixture } from './database'
 import { issueSession } from '../../../src/cloudflare/stage0/auth/sessions'
 
@@ -22,6 +23,13 @@ function environment(db: D1Database) {
     AUTH_ORIGIN: origin, AUTH_RP_ID: 'dev.ovelle.org', AUTH_EMAIL_FROM: 'accounts@dev.mail.ovelle.org', TURNSTILE_SITE_KEY: 'fixture-site', TURNSTILE_SECRET_KEY: 'fixture-secret', AUTH_ADMISSION_KEY: validKey,
     ASSETS: { fetch: async () => new Response('asset') }, STORAGE: {}, R2_ACCOUNT_ID: 'fixture', R2_BUCKET_NAME: 'fixture', R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '' }
 }
+it('keeps hosted identity and event drafts outside the public Worker and its database', async () => {
+  const env = { APP_ENV: 'production' } as Parameters<typeof publicWorker.fetch>[1]
+  for (const path of ['/api/v1/auth/prelogin', '/api/v1/native/organizations/example/event-drafts']) {
+    expect((await publicWorker.fetch(request(path, { origin: 'https://ovelle.org' }), env)).status).toBe(404)
+  }
+})
+
 it('admits only reviewed development routes through direct Cloudflare edge metadata', async () => {
   const f = await databaseFixture(), env = environment(f.db)
   const allowed = await worker.fetch(request('/api/v1/auth/prelogin', { edge: true, ip: '192.0.2.9' }), env)
@@ -31,7 +39,8 @@ it('admits only reviewed development routes through direct Cloudflare edge metad
     const denied = await worker.fetch(request('/api/v1/auth/prelogin', input), env)
     expect(denied.status).toBe(503); expect(denied.headers.get('Cache-Control')).toBe('no-store')
   }
-  expect((await worker.fetch(request('/api/v1/auth/saml/start', { edge: true, ip: '192.0.2.9' }), env)).status).toBe(404)
+  expect((await worker.fetch(request('/api/v1/auth/saml/start', { edge: true, ip: '192.0.2.9' }), env)).status).toBe(405)
+  expect((await worker.fetch(request('/api/v1/auth/saml/link', { edge: true, ip: '192.0.2.9' }), env)).status).toBe(404)
   expect((await worker.fetch(request('/api/v1/auth/recovery/consume', { edge: true, ip: '192.0.2.9' }), env)).status).toBe(404)
   expect((await worker.fetch(request('/api/v1/organizations', { edge: true, ip: '192.0.2.9' }), env)).status).toBe(404)
   expect((await worker.fetch(request('/api/v1/native/me', { edge: true, ip: '192.0.2.9' }), env)).status).toBe(401)
@@ -52,6 +61,35 @@ it('routes an authenticated desktop organization and schedule through the real d
   const locations = await (await worker.fetch(request(`/api/v1/native/organizations/${organization.id}/locations?programId=${programs.programs[0].id}`, common), env)).json() as { locations: { id: string }[] }
   const shift = await worker.fetch(request(`/api/v1/native/organizations/${organization.id}/volunteer-schedule`, { ...common, method: 'POST', key: 'fixture-shift-key-01', body: { programId: programs.programs[0].id, locationId: locations.locations[0].id, title: 'Fixture shift', startsAt: 1, endsAt: 60001, capacity: 1 } }), env)
   expect(shift.status).toBe(201)
-  expect((await shift.json() as { id: string }).id).toBeTruthy()
+  const occurrence = await shift.json() as { id: string }
+  const orgPath = `/api/v1/native/organizations/${organization.id}`
+  const scope = { programId: programs.programs[0].id, locationId: locations.locations[0].id }
+  const query = new URLSearchParams(scope).toString()
+  const patch = (path: string, key: string, body: unknown) => worker.fetch(request(orgPath + path, { ...common, method: 'PATCH', key, body }), env)
+  const get = (path: string) => worker.fetch(request(orgPath + path, common), env)
+  expect((await get('')).status).toBe(200)
+  expect((await get(`/event-drafts?${query}`)).status).toBe(200)
+  expect((await patch(`/programs/${scope.programId}`, 'fixture-program-edit', { name: 'Edited program', expectedVersion: 1 })).status).toBe(200)
+  expect((await patch(`/locations/${scope.locationId}`, 'fixture-location-edit', { name: 'Edited site', expectedVersion: 1 })).status).toBe(200)
+  const shiftPath = `/volunteer-occurrences/${occurrence.id}`
+  expect((await patch(shiftPath, 'fixture-shift-edit', { ...scope, title: 'Edited shift', startsAt: 1, endsAt: 60001, capacity: 2,
+    expectedTitle: 'Fixture shift', expectedStartsAt: 1, expectedEndsAt: 60001, expectedCapacity: 1 })).status).toBe(200)
+  expect(await (await get(shiftPath + '?' + query)).json()).toMatchObject({ occurrence: { title: 'Edited shift', capacity: 2 } })
+  const personResponse = await worker.fetch(request(orgPath + '/volunteers', { ...common, method: 'POST', key: 'fixture-person-create', body: { ...scope, displayName: 'Fixture person' } }), env)
+  expect(personResponse.status).toBe(201)
+  const person = await personResponse.json() as { id: string }
+  const personPath = `/volunteers/${person.id}`
+  expect((await patch(personPath, 'fixture-person-edit', { ...scope, displayName: 'Edited person', expectedName: 'Fixture person' })).status).toBe(200)
+  expect(await (await get(personPath + '?' + query)).json()).toMatchObject({ displayName: 'Edited person', editable: true })
   expect((await worker.fetch(request('/api/v1/native/organizations', { ...common, method: 'POST', key: 'fixture-org-key-0002', body: { name: 'Second', contactEmail: 'org@example.test', timeZone: 'UTC', firstProgram: 'Program', firstLocation: 'Site' } }), env)).status).toBe(409)
+})
+
+it('keeps password disabled when configuration is absent or invalid', async () => {
+  const f = await databaseFixture(), base = environment(f.db)
+  const req = () => request('/api/v1/auth/prelogin', { edge: true, ip: '192.0.2.9' })
+  expect(await (await worker.fetch(req(), base)).json()).not.toHaveProperty('passwordEnabled')
+  const configured = { ...base, AUTH_PASSWORD_ENABLED: 'true', AUTH_OPAQUE_SETUP_ID: 'fixture', AUTH_OPAQUE_SETUP: 'S'.repeat(171),
+    AUTH_OPAQUE_TICKET_KEY: btoa(String.fromCharCode(...new Uint8Array(32).fill(7))).replaceAll('=', '') }
+  expect(await (await worker.fetch(req(), { ...configured, AUTH_OPAQUE_TICKET_KEY: 'invalid' })).json()).not.toHaveProperty('passwordEnabled')
+  expect((await worker.fetch(request('/api/v1/auth/password/login/start', { edge: true, ip: '192.0.2.9', method: 'POST' }), base)).status).toBe(404)
 })

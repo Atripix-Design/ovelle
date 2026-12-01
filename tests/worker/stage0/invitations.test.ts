@@ -12,7 +12,7 @@ function command(principal=owner,key='invitation-command-0001'): CommandContext 
 async function create(email='new@example.test',principal=owner,key='invitation-command-0001',offered=grants,preset:'admin'|'coordinator'='coordinator') {
   return createStaffInvitation(command(principal,key),{organizationId:'org-a',email,preset,grants:offered},admission)
 }
-function token(index=f.ctx.sent.length-1) { return new URL(f.ctx.sent[index].url).hash.slice('#token='.length) }
+function token(index=f.ctx.sent.length-1) { return new URL(f.ctx.sent[index].url!).hash.slice('#token='.length) }
 async function newRecipient(email='new@example.test',method:'password'|'passkey'='password') {
   await f.execute('INSERT INTO accounts(id,email,display_name,email_verified_at,created_at) VALUES(?,?,?,?,?)',email,email,'New staff',f.ctx.clock.now(),f.ctx.clock.now()).run()
   return (await issueSession(f.ctx,{accountId:email,method},'browser')).principal

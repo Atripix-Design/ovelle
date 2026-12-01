@@ -50,6 +50,10 @@ test('packaging stays secret-free while delivery and cleanup require a separate 
   for (const job of [jobs.deploy, jobs['cleanup-packages']]) assert.ok(job.steps.some(step => step.uses === './.github/actions/setup-github-cli'))
   assert.equal(jobs.deploy.permissions.contents, 'write')
   const releaseSteps = jobs.deploy.steps.map(step => step.run ?? '')
+  const schemaCheck = jobs.deploy.steps.find(step => step.name === 'Verify target event schema')
+  assert.equal(schemaCheck.if, undefined)
+  assert.equal(schemaCheck.env.APP_ENV, '${{ steps.source.outputs.environment }}')
+  assert.ok(releaseSteps.findIndex(step => step.includes('require-event-schema')) < releaseSteps.findIndex(step => step.includes('publish-github-release')))
   assert.ok(releaseSteps.findIndex(step => step.includes('publish-github-release')) > releaseSteps.findIndex(step => step.includes('verify-desktop-releases.mjs local')))
   assert.ok(releaseSteps.findIndex(step => step.includes('verify-github-downloads')) > releaseSteps.findIndex(step => step.includes('deliver.mjs')))
   const download = jobs.deploy.steps.find(step => step.uses?.startsWith('actions/download-artifact@'))
@@ -105,6 +109,8 @@ test('identity deployment gate requires protocol matrices and the existing passk
   assert.ok(browser.steps.some(step => step.run === 'npm run test:stage0-saml-browser'))
   assert.ok(browser.steps.some(step => step.run === 'npm run test:stage0-oidc-browser'))
   assert.ok(browser.steps.some(step => step.run === 'npm run test:stage0-passkey-browser'))
+  assert.ok(browser.steps.some(step => step.run === 'npm run test:stage0-opaque-fixture'))
+  assert.ok(browser.steps.some(step => step.run === 'npm run test:stage0-opaque-boundary'))
 })
 
 test('delivery accepts only the exact current SHA of an application-branch push', () => {

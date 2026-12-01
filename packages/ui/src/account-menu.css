@@ -1,0 +1,52 @@
+@layer components {
+  .ov-account-menu { width: max-content; }
+  .ov-account-menu-trigger { anchor-name: var(--ov-account-anchor); }
+  .ov-account-menu-trigger.ov-button[data-size="compact"] > .ov-action-surface { border-radius: 50%; }
+  .ov-account-menu svg { display: block; width: 20px; height: 20px; flex: none; }
+  .ov-account-menu-panel {
+    position: fixed;
+    inset: auto auto 60px 60px;
+    margin: 0;
+    width: min(248px, calc(100vw - 72px));
+    max-height: calc(100dvh - 72px);
+    overflow: auto;
+    padding: 6px;
+    border-radius: 16px;
+    text-align: start;
+  }
+  @supports (bottom: anchor(bottom)) {
+    .ov-account-menu-panel {
+      position-anchor: var(--ov-account-anchor);
+      inset: auto auto clamp(12px, anchor(bottom, 59px), calc(100dvh - 72px)) calc(anchor(right, 53px) + 6px);
+    }
+  }
+  .ov-account-menu-identity {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px 12px;
+    margin-block-end: 4px;
+    border-block-end: 1px solid var(--ov-border-default);
+    overflow-wrap: anywhere;
+  }
+  .ov-account-menu-identity svg { width: 28px; height: 28px; }
+  .ov-account-menu-identity span { display: block; color: var(--ov-text-secondary); font-size: 13px; }
+  .ov-account-menu-action:is(.ov-button, .ov-button:not(:disabled):active) {
+    display: flex;
+    width: 100%;
+    height: 40px;
+    min-height: 40px;
+    padding: 2px;
+    border-radius: 8px;
+  }
+  .ov-account-menu-action:is(.ov-button, .ov-button:not(:disabled):active) > .ov-action-surface {
+    height: 36px;
+    justify-content: flex-start;
+    padding-inline: 10px;
+    border-radius: 6px;
+    background: transparent;
+  }
+  .ov-account-menu-action > .ov-action-surface > span { display: flex; align-items: center; gap: 10px; }
+  .ov-account-menu-action.ov-button:not(:disabled):hover > .ov-action-surface { background: var(--ov-surface-hover); }
+  .ov-account-menu-exit { border-block-start: 1px solid var(--ov-border-default); padding-block-start: 4px; margin-block-start: 4px; }
+}

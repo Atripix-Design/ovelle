@@ -1,0 +1,37 @@
+@layer components {
+  .ov-workspace-folio.ov { position: relative; isolation: isolate; display: flex; flex-direction: column; justify-content: space-between; container-type: inline-size; width: 100%; min-width: 0; aspect-ratio: 810 / 720; background: transparent !important; border: 0; box-shadow: none; backdrop-filter: none !important; }
+  .ov-folio-outline, .ov-folio-pane, .ov-folio-outline svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .ov-folio-outline { z-index: -1; color: rgb(255 255 255 / .94); }
+  .ov-folio-outline svg { overflow: visible; }
+  .ov-folio-pane { background: var(--ov-surface-default); }
+  .ov-workspace-folio[data-material$="glass"]:not([data-reduce-transparency]) .ov-folio-pane {
+    background: linear-gradient(120deg, rgb(var(--ov-surface-default-channels) / .4), transparent), rgb(var(--ov-surface-selected-channels) / var(--ov-alpha));
+    backdrop-filter: blur(var(--ov-panel-blur)) saturate(var(--ov-saturation));
+  }
+  .ov-folio-body { padding: 8.3% 8% 0 15.5%; }
+  .ov-folio-name { padding-left: 3.5%; }
+  .ov-folio-name small { display: block; color: var(--ov-text-brand); text-transform: uppercase; font-size: clamp(11px,1.9cqw,17px); font-weight: 700; letter-spacing: .16em; }
+  .ov-folio-name h2 { margin: .28em 0 .65em; font-size: clamp(25px,5cqw,58px); line-height: 1.06; letter-spacing: -.05em; overflow-wrap: anywhere; }
+  .ov-folio-details { margin: 0; }
+  .ov-folio-details > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2.4cqw 1.2cqw 2.4cqw 0; border-block-start: 1px solid var(--ov-border-default); }
+  .ov-folio-details > div:last-child { border-block-end: 1px solid var(--ov-border-default); }
+  .ov-folio-details dt, .ov-folio-details dd { display: flex; align-items: center; }
+  .ov-folio-details dt { gap: 3.8cqw; font-weight: 600; font-size: clamp(14px,2.35cqw,24px); }
+  .ov-folio-details svg { width: 3.8cqw; min-width: 19px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .ov-folio-details dd { max-width: 51%; margin: 0; padding: 3px 1.8cqw; border-radius: 20px; overflow-wrap: anywhere; color: var(--ov-text-secondary); background: rgb(var(--ov-text-brand-channels) / .075); font-size: clamp(12px,1.9cqw,18px); }
+  .ov-folio-details dd[data-ready] { color: var(--ov-status-success); background: rgb(var(--ov-status-success-channels) / .09); }
+  .ov-folio-details dd svg { min-width: 0; width: 1em; margin-right: .45em; }
+  .ov-folio-preview { margin: 3.5cqw 4% 0 -6%; padding: 2.5cqw; background: rgb(var(--ov-surface-default-channels) / .22); border: 1px solid rgb(var(--ov-border-focus-channels) / .14); border-radius: 2.6cqw; transform: skewX(-7deg); }
+  .ov-folio-preview strong { display: block; transform: skewX(7deg); font-size: clamp(14px,2.5cqw,25px); letter-spacing: -.035em; }
+  .ov-folio-preview > svg { display: block; width: 100%; height: 16.5cqw; margin-top: 2.1cqw; border: 1px solid currentColor; border-radius: 1.8cqw; color: rgb(var(--ov-border-focus-channels) / .10); }
+  .ov-folio-actions { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; align-items: start; gap: 3%; margin: 5cqw 12.5% 2% 15%; }
+  @media (prefers-reduced-transparency: reduce) { .ov-workspace-folio .ov-folio-pane { background: var(--ov-surface-default) !important; backdrop-filter: none !important; } }
+  @container (max-width: 420px) {
+    .ov-folio-body { padding: 13% 9% 0 14%; }
+    .ov-folio-name h2 { font-size: 22px; }
+    .ov-folio-details dt { gap: 6px; }
+    .ov-folio-actions { grid-auto-flow: row; gap: 4px; }
+    .ov-folio-dock { display: none; }
+    .ov-folio-actions { position: relative; padding: 12px; border-radius: 16px; margin: 12px 8% 2% 10%; background: var(--ov-surface-subtle); box-shadow: 0 4px 12px rgb(22 96 141 / .10); }
+  }
+}

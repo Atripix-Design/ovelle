@@ -70,6 +70,15 @@ it('completes a real signed cross-site POST with a separate secure binding and c
   expect(response.headers.get('Cache-Control')).toBe('no-store')
   expect(response.headers.get('Access-Control-Allow-Origin')).toBeNull()
 })
+it('completes an explicitly configured assertion-signed provider callback', async () => {
+  deps.getSettings = async () => ({ ...settings, signatureRequirement: 'assertion' })
+  const flow = await start()
+  const response = await handleSamlRequest(f.ctx, req('/callback', flow.form({ responseSigned: false }), { 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' }), deps)
+  expect(response.status).toBe(303)
+  expect(response.headers.get('Location')).toBe('/account')
+  remember(response)
+  expect((await resolveSession(f.ctx, jar.get('ovelle_local_session')!, 'browser')).accountId).toBe('d')
+})
 it('links only the durable initiating account without requiring its Strict session on the cross-site POST', async () => {
   const flow = await start(true); jar.delete('ovelle_local_session')
   const response = await handleSamlRequest(f.ctx, req('/callback', flow.form({ subject: 'new-linked-person' })), deps)
@@ -198,4 +207,22 @@ it.each(['encoded-duplicate', 'invalid-utf8', 'missing-field', 'empty-response',
   expect((await handleSamlRequest(f.ctx, req('/callback', body, extra), deps)).headers.get('Location')).toBe('/account/sign-in?result=failed')
   expect(await f.execute('SELECT count(*) AS n FROM sessions').first('n')).toBe(0)
   expect(await f.execute('SELECT count(*) AS n FROM saml_replays').first('n')).toBe(0)
+})
+
+
+it('discovers work email only after browser admission, without accepting caller endpoints', async () => {
+  const initial = await beginPrelogin(f.ctx, new Request(origin + '/api/v1/auth/prelogin'), deps.budgetKey)
+  jar.set('ovelle_local_prelogin', initial.cookie.split(';')[0].split('=')[1])
+  let lookups = 0
+  deps.getSettingsByEmail = async email => { lookups++; expect(email).toBe('person@example.org'); return settings }
+  const send = (data: object) => handleSamlRequest(f.ctx, req('/start', JSON.stringify(data), { 'X-CSRF-Token': initial.csrfToken }), deps)
+  expect((await send({ email: 'person@example.org', turnstileToken: 'fixture-token', entryPoint: 'https://evil.test' })).status).toBe(400)
+  expect(lookups).toBe(0)
+  deps.turnstileFetch = async () => Response.json({ success: false })
+  expect((await send({ email: 'person@example.org', turnstileToken: 'fixture-token' })).status).toBe(403)
+  expect(lookups).toBe(0)
+  deps.turnstileFetch = async () => Response.json({ success: true, hostname: 'localhost', action: 'saml_login', challenge_ts: new Date(now).toISOString() })
+  const response = await send({ email: ' Person@Example.ORG ', turnstileToken: 'fixture-token' })
+  expect(response.status).toBe(200); expect(lookups).toBe(1)
+  expect(response.headers.getSetCookie().some(x => x.startsWith('ovelle_local_saml=saml-a.'))).toBe(true)
 })

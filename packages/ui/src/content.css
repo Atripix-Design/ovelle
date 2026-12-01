@@ -73,3 +73,42 @@
   @supports not (backdrop-filter: blur(1px)) { .ov-skeleton .ov-skeleton-map { fill: var(--ov-surface-subtle) !important; } }
   @media (forced-colors: active) { .ov-skeleton, .ov-skeleton-map { background: Canvas; fill: GrayText; border: 1px solid GrayText; } }
 }
+
+@layer components {
+  .ov-demo-pointer {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 30;
+    width: 1px;
+    height: 1px;
+    pointer-events: none;
+  }
+  .ov-demo-pointer__art {
+    /* The compact arrow's hotspot is 7px from both edges of its SVG. */
+    position: absolute;
+    inset: -7px auto auto -7px;
+    width: 36px;
+    height: 36px;
+    max-width: none;
+    transform-origin: 7px 7px;
+    transition: transform 120ms ease-out;
+  }
+  .ov-demo-pointer__pulse {
+    position: absolute;
+    inset: -8px auto auto -8px;
+    box-sizing: border-box;
+    width: 16px;
+    height: 16px;
+    border: 1px solid var(--ov-action-brand);
+    border-radius: 50%;
+    opacity: 0;
+    transition: opacity 145ms ease-out, transform 185ms ease-out;
+  }
+  .ov-demo-pointer[data-pressed] .ov-demo-pointer__pulse { opacity: .65; }
+  @media (prefers-reduced-motion: no-preference) {
+    .ov-demo-pointer:not([data-reduce-motion]) .ov-demo-pointer__pulse { transform: scale(.65); }
+    .ov-demo-pointer[data-pressed]:not([data-reduce-motion]) .ov-demo-pointer__art { transform: scale(.92); }
+    .ov-demo-pointer[data-pressed]:not([data-reduce-motion]) .ov-demo-pointer__pulse { transform: scale(1.1); }
+  }
+}

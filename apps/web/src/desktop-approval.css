@@ -1,11 +1,90 @@
 .desktop-approval { box-sizing:border-box; min-height:100vh; padding:32px clamp(20px,5vw,72px); }
-.desktop-approval-brand { font-size:22px; font-weight:700; letter-spacing:-.05em; }
+.desktop-approval-brand { font:600 22px/28px Inter,ui-sans-serif,system-ui,sans-serif; letter-spacing:-.7px; color:#172b3d; }
 .desktop-approval-card { box-sizing:border-box; width:min(100%,540px); margin:clamp(48px,10vh,100px) auto; padding:clamp(24px,5vw,40px); background:#fff; border:1px solid #d8e2e8; border-radius:20px; box-shadow:0 12px 40px #172b3d0d; }
 .desktop-approval-card h1 { margin:0 0 20px; font-size:clamp(25px,5vw,32px); line-height:1.15; letter-spacing:-.04em; }
 .desktop-approval-card p { line-height:1.55; color:#4b6474; }
 .desktop-approval-account { display:grid; gap:5px; padding:16px; margin:24px 0; border:1px solid #d8e2e8; border-radius:12px; overflow-wrap:anywhere; }
 .desktop-approval-account span { color:#4b6474; }
 .desktop-approval-actions { display:flex; flex-wrap:wrap; gap:12px; margin-top:24px; }
-.account-fields { display:grid; gap:16px; margin:24px 0; }
+.account-fields { display:grid; gap:16px; margin:24px 0; text-align:left; }
+.account-fields .ov-field-group { width:100%; min-height:0; }
 .account-fields label { display:grid; gap:6px; font-weight:600; }
 .account-fields input { box-sizing:border-box; width:100%; min-width:0; padding:10px 12px; border:1px solid #b8c8d2; border-radius:8px; font:inherit; color:inherit; }
+.signin-page { display:flex; flex-direction:column; align-items:center; min-height:100svh; padding:clamp(28px,7vh,72px) 20px 40px; background:#f0f7fc; }
+.signin-page .desktop-approval-card { width:min(100%,480px); margin:48px auto 0; padding:40px; text-align:center; }
+.signin-page .desktop-approval-card h1 { margin:0 0 18px; font-size:32px; }
+.signin-page .desktop-approval-card p { font-size:16px; }
+.signin-page .desktop-approval-actions { justify-content:center; }
+.signin-providers { display:grid; gap:12px; margin-top:28px; }
+.signin-provider.ov-button { width:100%; max-width:none; padding:0; }
+.signin-provider.ov-button:active { width:100%; }
+.signin-provider > .ov-action-surface { height:52px; border-radius:10px; }
+.signin-provider-content { display:flex; align-items:center; justify-content:center; gap:18px; font-size:16px; font-weight:600; }
+.signin-provider-content svg { width:24px; height:24px; flex:none; }
+.signin-mode { margin-top:24px; border:0; padding:4px; background:transparent; color:#00598a; font:600 14px/20px Inter,ui-sans-serif,system-ui,sans-serif; cursor:pointer; }
+.signin-mode:focus-visible { outline:2px solid #00598a; outline-offset:2px; }
+.signin-mode:disabled { opacity:.6; cursor:not-allowed; }
+.signin-sso-field.ov-field-group { width:100%; min-height:0; text-align:left; }
+.signin-sso-field .ov-field { width:100%; height:52px; }
+.signin-sso-field p { margin:0; font-size:14px; }
+.signin-email { display:grid; gap:12px; margin-top:20px; }
+.signin-divider { display:flex; align-items:center; gap:16px; color:#4b6474; font-size:14px; }
+.signin-divider::before, .signin-divider::after { content:""; flex:1; height:1px; background:#d8e2e8; }
+.signin-email-field.ov-field-group { width:100%; min-height:0; text-align:left; }
+.signin-email-field .ov-field { height:52px; }
+.signin-forgot { justify-self:end; border:0; padding:2px; background:transparent; color:#00598a; font:600 14px/20px Inter,ui-sans-serif,system-ui,sans-serif; cursor:pointer; }
+.signin-forgot:focus-visible { outline:2px solid #00598a; outline-offset:2px; }
+.signin-verification { display:flex; justify-content:center; max-width:100%; }
+.signin-providers + .signin-verification { margin-top:12px; }
+.signin-page .signin-verification-status { margin:8px 0 0; font-size:14px; }
+.signin-intent { margin:20px 0 0; font-size:14px !important; }
+.signin-intent button { border:0; padding:2px; background:transparent; color:#00598a; font:inherit; font-weight:600; cursor:pointer; }
+.signin-intent button:focus-visible { outline:2px solid #00598a; outline-offset:2px; }
+.signin-intent button:disabled { opacity:.6; cursor:not-allowed; }
+@media (max-width:480px) { .signin-page .desktop-approval-card { margin-top:32px; padding:28px 20px; } .signin-page .desktop-approval-card h1 { font-size:27px; } }
+
+.desktop-approval[data-account-window] { padding:20px; }
+.desktop-approval[data-account-window] .desktop-approval-card { margin-top:18px; padding:22px 20px; }
+.desktop-approval[data-account-window] .desktop-approval-card h1 { margin-bottom:12px; font-size:26px; }
+.desktop-approval[data-account-window] .desktop-approval-card p { font-size:14px; line-height:1.45; }
+.desktop-approval[data-account-window] .signin-email { gap:10px; margin-top:16px; }
+.desktop-approval[data-account-window] .signin-intent { margin-top:12px; }
+.desktop-approval[data-account-window] .desktop-approval-actions { margin-top:12px; gap:8px; }
+.desktop-approval[data-account-window] .desktop-approval-actions + .desktop-approval-actions { margin-top:4px; }
+.desktop-approval[data-account-window] .desktop-approval-actions > .ov-button { width:auto; min-height:44px; height:auto; }
+.desktop-approval[data-account-window] .desktop-approval-actions > .ov-button > .ov-action-surface {
+  height:auto; min-height:36px; padding:6px 12px; white-space:normal;
+}
+
+.signin-provider-bridge { display:flex; align-items:center; gap:8px; }
+.signin-provider-bridge svg { width:16px; height:16px; flex:none; }
+.desktop-approval-actions .signin-cancel { margin-top:0; color:var(--ov-text-secondary); }
+.desktop-approval[data-email-step] .desktop-approval-brand { font-size:18px; }
+.desktop-approval[data-email-step] .desktop-approval-card {
+  background:var(--ov-surface-default);
+  border-color:var(--ov-border-default);
+  color:var(--ov-text-primary);
+  text-align:start;
+  margin-top:24px;
+  padding:clamp(18px,6vw,28px);
+}
+.desktop-approval[data-email-step] .desktop-approval-card h1 { margin:0; }
+.desktop-approval[data-email-step] .signin-email { grid-template-columns:minmax(0,1fr); gap:16px; margin-top:8px; }
+.signin-code-intro { margin:0 0 4px; color:var(--ov-text-secondary) !important; overflow-wrap:anywhere; }
+.signin-code-intro strong { display:block; margin-top:4px; color:var(--ov-text-primary); }
+/* Six visual positions, one native input for selection, paste and autofill. */
+.signin-code-field .ov-field > .signin-code-input {
+  --code-step: 1.58em;
+  box-sizing:border-box;
+  font:600 clamp(18px,5vw,22px)/1 ui-monospace,monospace;
+  letter-spacing:calc(var(--code-step) - 1ch);
+  padding-inline-start:max(0px, calc((100% - 6 * var(--code-step) + var(--code-step) - 1ch) / 2));
+  background-image:repeating-linear-gradient(to right, transparent 0 .2em,
+    var(--ov-border-strong) .2em 1.38em, transparent 1.38em var(--code-step));
+  background-position:center 76%;
+  background-repeat:no-repeat;
+  background-size:calc(6 * var(--code-step)) 1px;
+}
+.signin-email[data-email-code] .signin-code-back { margin:0; justify-self:center; }
+.signin-email[data-email-code] [role="alert"] { margin:0; color:var(--ov-border-error); }
+.desktop-approval[data-email-step] .desktop-approval-actions { margin-top:8px; }

@@ -1,0 +1,134 @@
+@layer components {
+  .ov-launch {
+    --ov-launch-water: #b2dff5;
+    --ov-launch-foam: #e6f6ff;
+    --ov-launch-ink: #0976b2;
+    position: relative;
+    display: grid;
+    grid-template-rows: 44fr 56fr;
+    justify-items: center;
+    min-block-size: 100dvh;
+    overflow: clip;
+    isolation: isolate;
+    background:
+      radial-gradient(ellipse at 22% 43%, var(--ov-surface-default), transparent 64%),
+      linear-gradient(180deg, var(--ov-surface-default) 7%, var(--ov-launch-foam) 56%, var(--ov-launch-water));
+    color: var(--ov-text-primary);
+  }
+
+  .ov-launch[data-ovelle-theme="dark"] {
+    --ov-launch-water: #183e59;
+    --ov-launch-foam: #112a40;
+    --ov-launch-ink: #82c9f4;
+  }
+
+  .ov-launch__title {
+    grid-row: 1;
+    align-self: end;
+    transform: translateY(50%);
+    margin: 0;
+    padding-inline-end: .065em;
+    font: 600 clamp(72px, 11vmin, 150px)/.9 Inter, sans-serif;
+    letter-spacing: -.066em;
+    user-select: none;
+  }
+
+  .ov-launch__loading {
+    position: absolute;
+    inset-block-end: clamp(32px, 7dvh, 72px);
+    inset-inline: 0;
+    margin: 0;
+    text-align: center;
+    font: 600 1rem/1.5 Inter, sans-serif;
+    letter-spacing: .055em;
+    user-select: none;
+  }
+
+  .ov-launch__letter { display: inline-block; }
+
+  .ov-launch__waves {
+    position: absolute;
+    inset: 3% -5% -1%;
+    z-index: -1;
+    pointer-events: none;
+  }
+
+  .ov-launch__ribbon {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    color: var(--ov-launch-ink);
+    stroke-width: clamp(1.15px, .13vw, 2.2px);
+    opacity: var(--ribbon-opacity);
+    transform-origin: 65% 82%;
+  }
+
+  .ov-launch__ribbon[data-plane="back"] {
+    --ribbon-opacity: .6;
+    --ribbon-delay: 0ms;
+    --ribbon-lift: 3.5%;
+    --ribbon-skew: .7deg;
+    --ribbon-period: 5400ms;
+    --ribbon-phase: -1450ms;
+  }
+
+  .ov-launch__ribbon[data-plane="middle"] {
+    --ribbon-opacity: .86;
+    --ribbon-delay: 105ms;
+    --ribbon-lift: 5%;
+    --ribbon-skew: 1.3deg;
+    --ribbon-period: 4800ms;
+    --ribbon-phase: -650ms;
+  }
+
+  .ov-launch__ribbon[data-plane="front"] {
+    --ribbon-opacity: .98;
+    --ribbon-delay: 190ms;
+    --ribbon-lift: 6.5%;
+    --ribbon-skew: 1.8deg;
+    --ribbon-period: 4400ms;
+    --ribbon-phase: -2900ms;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .ov-launch:not([data-ovelle-reduced-motion]) .ov-launch__ribbon {
+      /* Let the ink arrive once while the separate roll keeps moving until the view unmounts. */
+      animation: ov-launch-swell 850ms cubic-bezier(.23, 1, .32, 1) var(--ribbon-delay) both,
+        ov-launch-current var(--ribbon-period) ease-in-out var(--ribbon-phase) infinite alternate;
+    }
+    .ov-launch:not([data-ovelle-reduced-motion]) .ov-launch__title {
+      animation: ov-launch-wordmark 1220ms cubic-bezier(.23, 1, .32, 1) both;
+    }
+    .ov-launch:not([data-ovelle-reduced-motion]) .ov-launch__letter {
+      /* Each letter moves for 200 ms, then yields to the next one. */
+      animation: ov-launch-letter-hop 1600ms infinite;
+      animation-delay: calc(240ms + 200ms * var(--letter-index));
+    }
+  }
+
+  @keyframes ov-launch-swell {
+    from { opacity: 0; }
+  }
+
+  @keyframes ov-launch-current {
+    from { transform: translate(-2%, var(--ribbon-lift)) skewY(var(--ribbon-skew)); }
+    to { transform: translate(2%, calc(-1 * var(--ribbon-lift))) skewY(calc(-1 * var(--ribbon-skew))); }
+  }
+
+  @keyframes ov-launch-wordmark {
+    0% { opacity: .14; transform: translateY(86%) scale(.92) rotate(-2deg); }
+    58% { opacity: 1; transform: translateY(46%) scale(1.02) rotate(.35deg); }
+    100% { opacity: 1; transform: translateY(50%) scale(1) rotate(0deg); }
+  }
+
+  @keyframes ov-launch-letter-hop {
+    0% { transform: translateY(0); animation-timing-function: ease-out; }
+    5.6% { transform: translateY(-.45em); animation-timing-function: ease-in; }
+    12.5%, 100% { transform: translateY(0); }
+  }
+
+  @media (forced-colors: active) {
+    .ov-launch { background: Canvas; color: CanvasText; --ov-launch-ink: CanvasText; }
+  }
+}

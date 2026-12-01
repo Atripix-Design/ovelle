@@ -7,6 +7,7 @@ import { Stage0Error } from '../errors'
 import { loadLiveSession } from '../auth/sessions'
 import { accessPredicate } from '../access/policy'
 import { decodeWorkflowCursor,encodeWorkflowCursor } from './pagination'
+import { uncommittedFutureOccurrence } from './record-edits'
 
 /** Resolve the occurrence, roles and requirements from one scoped snapshot. */
 export async function getOccurrence(ctx: RequestContext, principal: Principal, organizationId: string, id: string, query: Record<string, string>) {
@@ -16,9 +17,11 @@ export async function getOccurrence(ctx: RequestContext, principal: Principal, o
   const now = ctx.clock.now(), b = new Bindings()
   const policy = accessPredicate(b, principal, organizationId, 'program.read', { kind: 'program_location', programId, locationId }, now)
   const occurrenceQuery = ctx.db.prepare(`SELECT o.id,o.title,o.starts_at AS startsAt,o.ends_at AS endsAt,o.capacity,o.status,
+    e.address AS eventAddress,e.description AS eventDescription,e.banner_data_url AS eventBanner,
     (SELECT count(*) FROM volunteer_assignments a WHERE a.organization_id=o.organization_id AND a.occurrence_id=o.id AND a.status='confirmed') AS assigned,
     (SELECT count(*) FROM volunteer_offers x WHERE x.organization_id=o.organization_id AND x.occurrence_id=o.id AND x.state='offered' AND x.expires_at>${b.add(now)}) AS held
-    FROM volunteer_occurrences o WHERE o.organization_id=${b.add(organizationId)} AND o.id=${b.add(id)} AND o.program_id=${b.add(programId)} AND o.location_id=${b.add(locationId)} AND (${policy})`).bind(...b.values)
+    FROM volunteer_occurrences o LEFT JOIN onboarding_event_drafts e ON e.organization_id=o.organization_id AND e.occurrence_id=o.id
+    WHERE o.organization_id=${b.add(organizationId)} AND o.id=${b.add(id)} AND o.program_id=${b.add(programId)} AND o.location_id=${b.add(locationId)} AND (${policy})`).bind(...b.values)
   const rb = new Bindings()
   const rolePolicy = accessPredicate(rb, principal, organizationId, 'program.read', { kind: 'program_location', programId, locationId }, now)
   const rolesQuery = ctx.db.prepare(`SELECT r.role_id AS id,r.name,r.capacity,
@@ -47,26 +50,37 @@ export async function listSchedule(ctx: RequestContext, principal: Principal, or
   const scope=['schedule',organizationId,programId,locationId,from,until],position=cursor===undefined?undefined:decodeWorkflowCursor(cursor,scope,1)
   await loadLiveSession(ctx, principal)
   const b = new Bindings()
-  const policy = accessPredicate(b, principal, organizationId, 'program.read', { kind: 'program_location', programId, locationId }, ctx.clock.now())
+  const now = ctx.clock.now()
+  const canEdit = volunteerWritePredicate(b, principal, organizationId, {kind:'program_location',programId,locationId}, 'schedule.manage', now)
+  const canMove = uncommittedFutureOccurrence(b, now)
+  const heldAt = b.add(now)
+  const org = b.add(organizationId), program = b.add(programId), location = b.add(locationId)
+  const upper = b.add(end), lower = b.add(start)
+  const policy = accessPredicate(b, principal, organizationId, 'program.read', { kind: 'program_location', programId, locationId }, now)
   const after=position?`AND (o.starts_at>${b.add(position.time)} OR (o.starts_at=${b.add(position.time)} AND o.id>${b.add(position.ids[0])}))`:''
   const rows = await ctx.db.prepare(`SELECT o.id,o.title,o.starts_at AS startsAt,o.ends_at AS endsAt,o.capacity,o.status,
+    (o.status IN ('draft','published') AND (${canEdit})) AS canEdit,
+    (o.status='draft' OR (o.status='published' AND (${canMove}))) AS canMove,
     (SELECT count(*) FROM volunteer_assignments a WHERE a.organization_id=o.organization_id AND a.occurrence_id=o.id AND a.status='confirmed') AS assigned,
-    (SELECT count(*) FROM volunteer_offers x WHERE x.organization_id=o.organization_id AND x.occurrence_id=o.id AND x.state='offered' AND x.expires_at>${b.add(ctx.clock.now())}) AS held
-    FROM volunteer_occurrences o WHERE o.organization_id=${b.add(organizationId)} AND o.program_id=${b.add(programId)} AND o.location_id=${b.add(locationId)}
-      AND o.starts_at<${b.add(end)} AND o.ends_at>${b.add(start)} AND (${policy}) ${after} ORDER BY o.starts_at,o.id LIMIT 101`).bind(...b.values).all<{id:string; title:string; startsAt:number; endsAt:number; capacity:number; status:string; assigned:number; held:number}>()
+    (SELECT count(*) FROM volunteer_offers x WHERE x.organization_id=o.organization_id AND x.occurrence_id=o.id AND x.state='offered' AND x.expires_at>${heldAt}) AS held
+    FROM volunteer_occurrences o WHERE o.organization_id=${org} AND o.program_id=${program} AND o.location_id=${location}
+      AND o.starts_at<${upper} AND o.ends_at>${lower} AND (${policy}) ${after} ORDER BY o.starts_at,o.id LIMIT 101`).bind(...b.values).all<{id:string; title:string; startsAt:number; endsAt:number; capacity:number; status:string; assigned:number; held:number; canEdit:number; canMove:number}>()
   const occurrences=rows.results.slice(0,100),last=occurrences.at(-1)
   return { occurrences, truncated: rows.results.length > 100, nextCursor:rows.results.length>100 && last?encodeWorkflowCursor(scope,{time:last.startsAt,ids:[last.id]}):null }
 }
 
 /** Create one draft occurrence. Publication and requirements are separate decisions. */
 export async function createOccurrence(ctx: CommandContext, value: unknown): Promise<{id:string}> {
-  const input=exactObject(value,['organizationId','programId','locationId','title','startsAt','endsAt','capacity'],true)
-  const {organizationId,programId,locationId,title,startsAt,endsAt,capacity}=input
+  const required=['organizationId','programId','locationId','title','startsAt','endsAt','capacity']
+  const input=exactObject(value,[...required,'onboardingEventId'])
+  if(required.some(key=>!Object.hasOwn(input,key)))throw new Stage0Error('invalid_input')
+  const {organizationId,programId,locationId,title,startsAt,endsAt,capacity,onboardingEventId}=input
   if (![organizationId,programId,locationId,title].every(v=>typeof v==='string' && !!v.trim() && v.length<=200 && !/\p{Cc}/u.test(v)) || ![startsAt,endsAt,capacity].every(Number.isSafeInteger) || (startsAt as number)<0 || (endsAt as number)<=(startsAt as number) || (capacity as number)<0 || (capacity as number)>100000) throw new Stage0Error('invalid_input')
   if(typeof ctx.idempotencyKey!=='string' || !/^[A-Za-z0-9_-]{16,128}$/.test(ctx.idempotencyKey))throw new Stage0Error('invalid_input')
+  if(onboardingEventId!==undefined && (typeof onboardingEventId!=='string' || !onboardingEventId.trim() || onboardingEventId.length>200 || /\p{Cc}/u.test(onboardingEventId)))throw new Stage0Error('invalid_input')
   const org=organizationId as string,program=programId as string,location=locationId as string,name=(title as string).trim()
   await loadLiveSession(ctx,ctx.principal)
-  const digest=await secretDigest(JSON.stringify(['occurrence-v1',org,program,location,name,startsAt,endsAt,capacity]))
+  const digest=await secretDigest(JSON.stringify(['occurrence-v1',org,program,location,name,startsAt,endsAt,capacity,...(onboardingEventId===undefined?[]:[onboardingEventId])]))
   const replay=async():Promise<{id:string}|null>=>{
     const receipt=await ctx.db.prepare('SELECT request_digest,occurrence_id FROM volunteer_occurrence_receipts WHERE actor_account_id=? AND organization_id=? AND idempotency_key=?').bind(ctx.principal.accountId,org,ctx.idempotencyKey).first<{request_digest:string;occurrence_id:string}>()
     if(!receipt)return null
@@ -77,9 +91,11 @@ export async function createOccurrence(ctx: CommandContext, value: unknown): Pro
   }
   const existing=await replay();if(existing)return existing
   const b=new Bindings(),policy=volunteerWritePredicate(b,ctx.principal,org,{kind:'program_location',programId:program,locationId:location},'schedule.manage',ctx.clock.now())
+  const eventGuard=onboardingEventId===undefined?'1':`EXISTS(SELECT 1 FROM onboarding_event_drafts WHERE id=${b.add(onboardingEventId as string)} AND organization_id=${b.add(org)} AND program_id=${b.add(program)} AND location_id=${b.add(location)} AND occurrence_id IS NULL)`
   const id=ctx.ids.next()
-  try { await guardedBatch(ctx,policy,b.values,[
+  try { await guardedBatch(ctx,`${policy} AND ${eventGuard}`,b.values,[
     ctx.db.prepare("INSERT INTO volunteer_occurrences VALUES(?,?,?,?,?,?,?,?,'draft')").bind(id,org,program,location,name,startsAt as number,endsAt as number,capacity as number),
+    ...(onboardingEventId===undefined?[]:[ctx.db.prepare('UPDATE onboarding_event_drafts SET occurrence_id=? WHERE organization_id=? AND id=?').bind(id,org,onboardingEventId as string)]),
     ctx.db.prepare('INSERT INTO volunteer_occurrence_receipts VALUES(?,?,?,?,?)').bind(ctx.principal.accountId,org,ctx.idempotencyKey,digest,id),
     ctx.db.prepare("INSERT INTO volunteer_occurrence_events VALUES(?,?,?,?,?,?,'occurrence.create',?)").bind(ctx.ids.next(),org,id,ctx.principal.accountId,ctx.principal.sessionId,ctx.requestId,ctx.clock.now()),
   ]) } catch(error) {

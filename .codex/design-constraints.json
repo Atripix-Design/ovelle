@@ -1,0 +1,11 @@
+{
+  "OV-UI-001": {
+    "owner": "Jeremy Mathew",
+    "requirement": "The Electron workspace sidebar is icon-only at every width. Each destination has an accessible name and a tooltip on hover and keyboard focus.",
+    "protectedFiles": [
+      "apps/desktop/src/renderer/src/WorkspaceRail.tsx",
+      "apps/desktop/src/renderer/src/workspace-rail.css",
+      "scripts/assert-workspace-rail.mjs"
+    ]
+  }
+}

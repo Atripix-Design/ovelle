@@ -1,0 +1,17 @@
+@layer components {
+  .ov-file-upload { border: 1px dashed var(--ov-border-default); border-radius: 14px; overflow: hidden; }
+  .ov-file-upload__drop { position: relative; display: flex; align-items: center; gap: 16px; min-height: 116px; padding: 20px; cursor: pointer; }
+  .ov-file-upload__input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .ov-file-upload__icon { flex: none; color: var(--ov-text-brand); }
+  .ov-file-upload__text { display: grid; gap: 3px; min-width: 0; line-height: 1.4; }
+  .ov-file-upload__text strong { overflow-wrap: anywhere; font-size: 14px; font-weight: 650; }
+  .ov-file-upload__browse { color: var(--ov-text-brand); font-size: 14px; font-weight: 600; }
+  .ov-file-upload__text small { color: var(--ov-text-secondary); font-size: 12px; }
+  .ov-file-upload:focus-within { outline: 3px solid var(--ov-border-focus); outline-offset: 3px; }
+  .ov-file-upload[data-dragging] { border-color: var(--ov-action-brand); background: var(--ov-surface-subtle); }
+  .ov-file-upload[data-disabled] { opacity: .55; }
+  .ov-file-upload[data-disabled] .ov-file-upload__drop { cursor: default; }
+  .ov-file-upload[data-error] { border-color: var(--ov-border-error); }
+  .ov-file-upload__error { color: var(--ov-status-error); margin: 0; padding: 0 20px 14px; font-size: 13px; }
+  @media (forced-colors: active) { .ov-file-upload:focus-within { outline-color: Highlight; } }
+}

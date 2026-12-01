@@ -1,28 +1,55 @@
 import { useState } from 'react'
-import { Button } from '@ovelle/ui'
-type Scope = { organizationId: string; programId: string; locationId: string }
-type Props = { request: (input: unknown) => Promise<unknown>; scope: Scope; onCreated: () => void; onBusyChange: (busy: boolean) => void }
-/** Names do not establish identity; search is an aid, not a deduplication claim. */
-export default function VolunteerSetup({ request, scope, onCreated, onBusyChange }: Props) {
-  const [name, setName] = useState(''), [matches, setMatches] = useState<{ displayName: string; id: string }[] | null>(null)
-  const [partial, setPartial] = useState(false), [confirm, setConfirm] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('')
-  const [pending, setPending] = useState<{ name: string; key: string } | null>(null)
+import { Button, Field, RecordDialog, RecordRow } from '@ovelle/ui'
+import { Initials } from './WorkspaceRecords'
+import type { Scope, Volunteer } from './WorkspaceRecords'
+import { useWorkspaceCommand, WorkspaceCommandError } from './useWorkspaceCommand'
+
+/** Search supports staff review. A name alone is insufficient to establish identity. */
+export default function VolunteerSetup({ request, scope, person, onSaved, onClose }: {
+  request: (input: unknown) => Promise<unknown>; scope: Scope; person?: Volunteer
+  onSaved: (person: Volunteer) => void; onClose: () => void
+}) {
+  const [name, setName] = useState(person?.displayName ?? '')
+  const [matches, setMatches] = useState<{ volunteers: Volunteer[]; truncated: boolean } | null>(null)
+  const [confirm, setConfirm] = useState(false)
+  const [searching, setSearching] = useState(false)
+  const [readError, setReadError] = useState('')
+  const { busy: saving, error, retry, send } = useWorkspaceCommand(request)
+  const busy = saving || searching
   const search = async () => {
-    setBusy(true); onBusyChange(true); setError(''); setMatches(null); setPartial(false); setConfirm(false)
-    try { const value = await request({ operation: 'searchVolunteers', ...scope, search: name.trim() }) as { volunteers: { id: string; displayName: string }[]; truncated: boolean }; setMatches(value.volunteers); setPartial(value.truncated) }
-    catch { setError('Could not search volunteers in this scope.') }
-    finally { setBusy(false); onBusyChange(false) }
+    setSearching(true); setReadError(''); setMatches(null)
+    try {
+      const result = await request({ operation: 'searchVolunteers', ...scope, search: name.trim() }) as NonNullable<typeof matches>
+      setMatches(result)
+    } catch { setReadError('Could not search volunteers in this scope.') }
+    finally { setSearching(false) }
   }
-  const create = async () => {
-    const command = pending ?? { name: name.trim(), key: crypto.randomUUID() }
-    setPending(command); setBusy(true); onBusyChange(true); setError('')
-    try { await request({ operation: 'createVolunteer', ...scope, displayName: command.name, idempotencyKey: command.key }); setName(''); setMatches(null); setPending(null); setConfirm(false); onCreated() }
-    catch { setError('Creation could not be confirmed. Retry the same request or search again before starting over.') }
-    finally { setBusy(false); onBusyChange(false) }
+  const save = () => {
+    const displayName = name.trim()
+    const input = person ? { operation: 'updateVolunteer', ...scope, personId: person.id, expectedName: person.displayName, displayName }
+      : { operation: 'createVolunteer', ...scope, displayName }
+    void send<{ id: string }>(input, result => onSaved({ id: result.id, displayName }))
   }
-  return <div className="workflow-card"><h4>Add a volunteer</h4><p>Search first. Similar names do not establish whether records are the same person.</p><label>Volunteer name <input value={name} maxLength={100} disabled={busy || !!pending} onChange={e => { setName(e.target.value); setMatches(null); setConfirm(false) }} /></label>
-    {!pending && <Button variant="secondary" disabled={busy || name.trim().length < 2} onClick={() => void search()}>Search existing volunteers</Button>}
-    {matches && <><p>{partial ? 'More matches exist than this view can show. Refine the search before adding.' : matches.length ? 'Review these possible matches before adding:' : 'No matches found in this scope.'}</p>{matches.map(item => <p key={item.id}>{item.displayName}</p>)}{!partial && !pending && (!confirm ? <Button disabled={busy} onClick={() => setConfirm(true)}>Review new volunteer</Button> : <><p>Create a new record for {name.trim()}? A name alone does not prove identity.</p><Button disabled={busy} onClick={() => void create()}>Confirm new volunteer</Button><Button variant="secondary" disabled={busy} onClick={() => setConfirm(false)}>Back</Button></>)}</>}
-    {pending && <Button disabled={busy} onClick={() => void create()}>Retry volunteer creation</Button>}{error && <p role="alert">{error}</p>}
-  </div>
+  const locked = busy || Boolean(retry)
+  return <RecordDialog title={person ? 'Edit volunteer' : confirm ? 'Review new volunteer' : 'New volunteer'} busy={busy} onClose={onClose} footer={<>
+    <Button variant="secondary" disabled={locked} onClick={confirm ? () => setConfirm(false) : onClose}>{confirm ? 'Back' : 'Cancel'}</Button>
+    {person ? <Button disabled={locked || !name.trim() || person.displayName === name.trim()} onClick={save}>Save changes</Button>
+      : confirm ? <Button disabled={locked} onClick={save}>Confirm new volunteer</Button>
+      : matches ? <Button disabled={locked || matches.truncated} onClick={() => setConfirm(true)}>Review new volunteer</Button>
+      : <Button disabled={locked || name.trim().length < 2} onClick={() => void search()}>Search existing volunteers</Button>}
+  </>}>
+    <div className="workspace-form">
+      {confirm ? <p>Create a new record for <strong>{name.trim()}</strong>?</p>
+        : <Field label="Volunteer name" value={name} maxLength={100} disabled={locked} onChange={e => { setName(e.target.value); setMatches(null) }} />}
+      {!confirm && matches && <section>
+        <h3>Possible matches</h3>
+        <ul className="workspace-record-list">{matches.volunteers.map(item => <li key={item.id}>
+          <RecordRow title={item.displayName} leading={<Initials name={item.displayName} />} subtitle="Existing volunteer" />
+        </li>)}</ul>
+        <p>{matches.truncated ? 'Refine the search to see all possible matches.' : matches.volunteers.length ? 'Check that this is a different person before continuing.' : 'No matches found in this scope.'}</p>
+      </section>}
+      {readError && <p role="alert">{readError}</p>}
+      <WorkspaceCommandError error={error} retry={retry} />
+    </div>
+  </RecordDialog>
 }

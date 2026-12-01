@@ -35,6 +35,27 @@ it.each(['responseIssuer', 'assertionIssuer', 'destination', 'recipient', 'subje
 it.each([{ assertionSigned: false }, { responseSigned: false }, { responseSigned: false, assertionSigned: false }])('requires signed response and assertion: %j', async extra => {
   await expect(verify(extra)).rejects.toMatchObject({ code: 'unauthenticated' })
 })
+it('accepts an assertion-only signature only for an explicitly configured provider', async () => {
+  const configured = { ...settings, signatureRequirement: 'assertion' as const }
+  const xml = fixture({ responseSigned: false })
+  await expect(verifySamlResponse(ctx, settings, request(), encodedSaml(xml))).rejects.toMatchObject({ code: 'unauthenticated' })
+  expect((await verifySamlResponse(ctx, configured, request(), encodedSaml(xml))).subject).toBe('stable-person-001')
+  expect((await verifySamlResponse(ctx, configured, request(), encodedSaml(fixture()))).subject).toBe('stable-person-001')
+  for (const extra of [{ assertionSigned: false, responseSigned: true }, { assertionSigned: false, responseSigned: false }])
+    await expect(verifySamlResponse(ctx, configured, request(), encodedSaml(fixture(extra)))).rejects.toMatchObject({ code: 'unauthenticated' })
+  await expect(verifySamlResponse(ctx, configured, request(), encodedSaml(xml.replace('stable-person-001', 'attacker')))).rejects.toMatchObject({ code: 'unauthenticated' })
+  await expect(verifySamlResponse(ctx, configured, request(), encodedSaml(xml.replace('InResponseTo="_request-one"', 'InResponseTo="_wrong"')))).rejects.toMatchObject({ code: 'unauthenticated' })
+  const bothSigned = fixture(), changedRoot = bothSigned.replace(new Date(now).toISOString(), new Date(now - 1000).toISOString())
+  await expect(verifySamlResponse(ctx, configured, request(), encodedSaml(changedRoot))).rejects.toMatchObject({ code: 'unauthenticated' })
+})
+it.each(['recipient', 'subjectRequestId', 'audience', 'assertionIssuer'] as const)('rejects wrong signed %s in assertion-only mode', async field => {
+  const configured = { ...settings, signatureRequirement: 'assertion' as const }
+  await expect(verifySamlResponse(ctx, configured, request(), encodedSaml(fixture({ responseSigned: false, [field]: 'https://foreign.example.test/value' })))).rejects.toMatchObject({ code: 'unauthenticated' })
+})
+it('never accepts transient subjects even when assertion-only signatures are enabled', async () => {
+  const configured = { ...settings, signatureRequirement: 'assertion' as const }
+  await expect(verifySamlResponse(ctx, configured, request(), encodedSaml(fixture({ responseSigned: false, format: 'urn:oasis:names:tc:SAML:2.0:nameid-format:transient' })))).rejects.toMatchObject({ code: 'unauthenticated' })
+})
 it('rejects tampering and signatures outside the reviewed trust set', async () => {
   await expect(verifySamlResponse(ctx, settings, request(), encodedSaml(fixture().replace('stable-person-001', 'attacker')))).rejects.toMatchObject({ code: 'unauthenticated' })
   const other = await import('node:crypto').then(crypto => crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }))

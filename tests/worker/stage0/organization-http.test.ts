@@ -36,6 +36,24 @@ it('creates organization/initial structure/proposed policy through the existing 
  expect((await send(request('/api/v1/organizations','POST',input,admin))).status).toBe(409)
  expect((await send(request('/api/v1/organizations','POST',input,coordinator))).status).toBe(403)
 })
+it('accepts an explicitly skipped initial program without creating a placeholder',async()=>{
+ const req=request('/api/v1/organizations','POST',{...settings,firstProgram:null,firstLocation:'Center'},admin),retry=req.clone()
+ const response=await send(req);expect(response.status).toBe(201);const org=await response.json() as {id:string}
+ expect((await send(retry)).status).toBe(201)
+ expect(await f.execute('SELECT count(*) AS n FROM programs WHERE organization_id=?',org.id).first('n')).toBe(0)
+ expect(await f.execute('SELECT name FROM locations WHERE organization_id=?',org.id).first('name')).toBe('Center')
+})
+it('returns an initial event only for its authorized program and location',async()=>{
+ const data={...settings,firstProgram:'Pantry',officeAddress:'Main office',firstEventAddress:'Event venue',firstEventDescription:'Bring food',firstEventBanner:null}
+ const response=await send(request('/api/v1/organizations','POST',data,admin));expect(response.status).toBe(201)
+ const org=await response.json() as {id:string;initialScope:{programId:string;locationId:string}}
+ expect(await f.execute('SELECT office_address FROM organizations WHERE id=?',org.id).first('office_address')).toBe('Main office')
+ expect(await f.execute('SELECT count(*) AS n FROM locations WHERE organization_id=?',org.id).first('n')).toBe(1)
+ const path=`/api/v1/organizations/${org.id}/event-drafts?programId=${org.initialScope.programId}&locationId=${org.initialScope.locationId}`
+ expect(await (await send(request(path,'GET',undefined,admin))).json()).toMatchObject({events:[{title:'Pantry',address:'Event venue',description:'Bring food',banner:null}]})
+ expect(await (await send(request(path,'GET',undefined,coordinator))).json()).toEqual({events:[]})
+ expect((await send(request(`/api/v1/organizations/${org.id}/event-drafts?programId=bad`,'GET',undefined,admin))).status).toBe(400)
+})
 it.each(['programs','locations'])('composes %s creation/detail/rename/archive without changing historical references',async kind=>{
  const response=await send(request(`${root}/${kind}`,'POST',{name:'New structure'}));expect(response.status).toBe(201);const item=await response.json() as {id:string}
  expect((await send(request(`${root}/${kind}/${item.id}`))).status).toBe(200)
@@ -256,7 +274,7 @@ it('limits schedule to the current program and location grant and time window',a
  await f.execute("INSERT INTO volunteer_occurrences VALUES('other','org-a','a2','ay','Other',100,200,2,'published')").run()
  const path=`${root}/volunteer-schedule?programId=a1&locationId=ax&from=100&until=200`
  const response=await send(request(path,'GET',undefined,coordinator));expect(response.status).toBe(200)
- expect(await response.json()).toEqual({occurrences:[{id:'s',title:'Shift',startsAt:100,endsAt:200,capacity:2,status:'published',assigned:0,held:0}],truncated:false,nextCursor:null})
+ expect(await response.json()).toEqual({occurrences:[{id:'s',title:'Shift',startsAt:100,endsAt:200,capacity:2,status:'published',assigned:0,held:0,canEdit:0,canMove:0}],truncated:false,nextCursor:null})
  expect(await (await send(request(`${root}/volunteer-schedule?programId=a2&locationId=ay&from=100&until=200`,'GET',undefined,coordinator))).json()).toEqual({occurrences:[],truncated:false,nextCursor:null})
  expect((await send(request(`${root}/volunteer-schedule?programId=a1&locationId=ax&from=200&until=100`,'GET',undefined,coordinator))).status).toBe(400)
 })
@@ -270,7 +288,7 @@ it('restricts the roster to attendance managers and excludes private evidence',a
  expect((await send(request(path,'GET',undefined,coordinator))).status).toBe(404)
  await f.execute("INSERT INTO volunteer_grants VALUES('md-a','org-a','attendance.manage','a1','ax')").run()
  const response=await send(request(path,'GET',undefined,coordinator));expect(response.status).toBe(200)
- expect(await response.json()).toEqual({occurrence:{id:'s',title:'Shift',startsAt:100,endsAt:200},volunteers:[{assignmentId:'assignment',name:'Volunteer',role:'Volunteer',readiness:'ready',checkedInAt:null,checkedOutAt:null,presence:'expected',presenceEventId:null}],truncated:false,nextCursor:null,summary:{expected:1,onSite:0,departed:0,canceled:0,noShow:0},observedAt:f.ctx.clock.now()})
+ expect(await response.json()).toEqual({occurrence:{id:'s',title:'Shift',startsAt:100,endsAt:200},volunteers:[{assignmentId:'assignment',personId:'p',name:'Volunteer',role:'Volunteer',readiness:'ready',checkedInAt:null,checkedOutAt:null,presence:'expected',presenceEventId:null}],truncated:false,nextCursor:null,summary:{expected:1,onSite:0,departed:0,canceled:0,noShow:0},observedAt:f.ctx.clock.now()})
  expect((await send(request(`${root}/volunteer-occurrences/s/roster?programId=a1&locationId=ay`,'GET',undefined,coordinator))).status).toBe(404)
 })
 it('pages the complete roster and counts presence across all pages',async()=>{
@@ -405,7 +423,7 @@ it('returns one scoped hours queue with attendance evidence only to reviewers',a
  expect(await (await send(request(path,'GET',undefined,coordinator))).json()).toEqual({submissions:[],truncated:false,nextCursor:null})
  await f.execute("INSERT INTO volunteer_grants VALUES('md-a','org-a','hours.review','a1','ax')").run()
  const result=await (await send(request(path,'GET',undefined,coordinator))).json()
- expect(result).toEqual({submissions:[{id:'h',state:'pending',startAt:0,endAt:7200000,breakMinutes:0,name:'Volunteer',title:'Shift',occurrenceStart:100,checkedInAt:100,checkedOutAt:200}],truncated:false,nextCursor:null})
+ expect(result).toEqual({submissions:[{id:'h',state:'pending',personId:'p',occurrenceId:'s',startAt:0,endAt:7200000,breakMinutes:0,name:'Volunteer',title:'Shift',occurrenceStart:100,checkedInAt:100,checkedOutAt:200}],truncated:false,nextCursor:null})
 })
 it('pages approved service records without including submissions awaiting review',async()=>{
  await f.execute("INSERT INTO volunteer_occurrences VALUES('s','org-a','a1','ax','Shift',100,200,102,'published')").run()

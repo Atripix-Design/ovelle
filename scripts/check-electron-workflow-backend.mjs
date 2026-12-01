@@ -17,8 +17,25 @@ import { _electron, chromium } from 'playwright'
 const origin='https://dev.ovelle.org',control=randomBytes(32).toString('hex')
 const bundle=await build({entryPoints:['tests/worker/stage0/desktop-workflow-fixture-worker.ts'],bundle:true,format:'esm',platform:'node',write:false,banner:{js:"import {createRequire} from 'node:module'; const require=createRequire('/script-0.mjs');"}})
 const runtime=new Miniflare(convertV4MiniflareOptions({modules:true,script:bundle.outputFiles[0].text,compatibilityDate:'2026-10-06',compatibilityFlags:['nodejs_compat'],d1Databases:['DB'],bindings:{CONTROL:control},outboundService:()=>new Response(null,{status:503})}))
+async function checkAccountMenu(page, db) {
+ const account = page.getByRole('button',{name:'Account menu',exact:true})
+ const accountActions = page.getByRole('group',{name:'Account actions'})
+ await account.click()
+ await accountActions.getByRole('button',{name:'Profile',exact:true}).click()
+ const profile = page.getByRole('dialog',{name:'Profile'})
+ await profile.getByText('Owner',{exact:true}).waitFor()
+ await profile.getByText('owner@example.test',{exact:true}).waitFor()
+ await profile.getByRole('button',{name:'Close',exact:true}).click()
+ await account.click()
+ await accountActions.getByRole('button',{name:'Sign Out',exact:true}).click()
+ await page.getByRole('heading',{name:'Create your organization'}).waitFor()
+ assert.equal(await account.count(), 0)
+ assert.equal(await page.evaluate(async()=> (await window.ovelleWorkflow.status()).signedIn), false)
+ assert.equal(await db.prepare("SELECT count(*) AS n FROM sessions WHERE transport='desktop' AND revoked_at IS NULL").first('n'), 0)
+ console.log('Electron account profile and session revocation passed.')
+}
 let server,app,browserApp,userData
-try {
+fixture: try {
  const db=await runtime.getD1Database('DB')
  for(const migration of await readD1Migrations('./migrations'))await db.batch(migration.queries.map(query=>db.prepare(query)))
  const now=Date.now()
@@ -56,14 +73,22 @@ try {
  const require=createRequire(import.meta.url)
  userData=await mkdtemp(join(tmpdir(),'ovelle-electron-backend-'))
  app=await _electron.launch({executablePath:require('electron'),args:[fileURLToPath(new URL('../apps/desktop/out/main/index.js',import.meta.url)),`--user-data-dir=${userData}`,'--disable-gpu']})
- const page=await app.firstWindow();await page.waitForFunction(()=>Boolean(window.ovelleWorkflow))
- await app.evaluate(({shell},{local,control,origin})=>{
+ const page=await app.firstWindow();page.setDefaultTimeout(10000);await page.waitForFunction(()=>Boolean(window.ovelleWorkflow))
+ await app.evaluate(({app,shell},{local,control,origin})=>{
   const nativeFetch=globalThis.fetch
   globalThis.fetch=(value,init)=>{
    const url=new URL(String(value))
    if(url.origin!==origin)throw new Error('unexpected outbound request')
    return nativeFetch(local+url.pathname+url.search,init)
   }
+  app.on('browser-window-created', (_event, window) => {
+   if (!window.getParentWindow()) return
+   window.webContents.session.protocol.handle('https', request => {
+    const url = new URL(request.url)
+    if(url.origin !== origin || url.pathname !== '/desktop/authorize') return new Response(null, {status:404})
+    return new Response('<a href="/desktop/provider-browser" target="_blank">Continue with a provider in your browser</a>', {headers:{'Content-Type':'text/html'}})
+   })
+  })
   shell.openExternal=async value=>{
    const opened=await nativeFetch(local+'/__fixture/open',{method:'POST',headers:{'X-Fixture-Control':control},body:value})
    if(!opened.ok)throw new Error('fixture browser launch failed')
@@ -82,14 +107,45 @@ try {
   const response=await fetch(local+url.pathname+url.search,{method:request.method(),headers:await request.allHeaders(),...(request.postDataBuffer()?{body:request.postDataBuffer()}:{})})
   return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:Buffer.from(await response.arrayBuffer())})
  })
+ const modalOpened=app.waitForEvent('window')
  const signIn=page.evaluate(()=>window.ovelleWorkflow.signIn()); signIn.catch(()=>{})
+ const modalPage=await modalOpened
+ await modalPage.getByRole('link',{name:'Continue with a provider in your browser'}).click()
  const browserPage=await context.newPage(); browserPage.on('pageerror', error=>console.error('Approval page error:',error.message))
  const approvalUrl=await approvalOpened
  await browserPage.goto(approvalUrl)
  await browserPage.getByRole('button',{name:'Approve device'}).waitFor({timeout:8000}).catch(async error=>{console.error('Approval page:',await browserPage.locator('body').innerText());throw error})
  assert.equal(new URL(browserPage.url()).hash,'')
  await browserPage.getByRole('button',{name:'Approve device'}).click()
+ const openOvelle=browserPage.getByRole('link',{name:'Open Ovelle'})
+ await openOvelle.waitFor()
+ const appLink=await openOvelle.getAttribute('href')
+ assert.equal(appLink,'ovelle://open')
+ assert.match(browserPage.url(),/^http:\/\/127\.0\.0\.1:[0-9]+\/ovelle-auth\/callback/)
  await signIn
+ // Xvfb has no installed protocol registration. Exercise the real Electron
+ // handler by delivering the same event Launch Services would send on macOS.
+ const focused=await app.evaluate(({app,BrowserWindow},url)=>{
+  const workspace=BrowserWindow.getAllWindows().find(window=>!window.getParentWindow())
+  const focus=workspace.focus
+  let calls=0
+  workspace.focus=function(){calls++;return focus.call(this)}
+  try {
+   const event={preventDefault(){}}
+   app.emit('open-url',event,url+'?code=fixture')
+   const invalid=calls
+   app.emit('open-url',event,url)
+   return {invalid,valid:calls}
+  } finally {workspace.focus=focus}
+ },appLink)
+ assert.deepEqual(focused,{invalid:0,valid:1})
+ console.log('Browser handoff reached Electron, rendered the app link, and passed native focus event handling.')
+ if (process.argv.includes('--handoff-only')) break fixture
+ if (process.argv.includes('--account-menu-only')) {
+  await page.reload()
+  await checkAccountMenu(page, db)
+  break fixture
+ }
  const result=await page.evaluate(async()=>{
   const api=window.ovelleWorkflow,scope={organizationId:'org-a',programId:'program',locationId:'site'}
   let sequence=0
@@ -156,16 +212,21 @@ try {
  assert.equal(result.walkRoster.summary.onSite,1);assert.equal(result.walkRoster.volunteers[0].presence,'on_site')
  // The fixture authenticated through IPC; remount the renderer to observe that session.
  await page.reload()
- await page.getByLabel('Organization').selectOption('org-a')
- await page.getByLabel('Program').selectOption('program')
- await page.getByLabel('Location').selectOption('site')
+ const rail=page.getByRole('navigation',{name:'Workspace'})
+ await rail.getByRole('button',{name:'Schedule'}).click()
+ await page.getByRole('button',{name:'Agenda',exact:true}).click()
+ await page.getByRole('button',{name:'New shift'}).click()
  const localInput = value => { const d = new Date(value); return new Date(d.getTime() - d.getTimezoneOffset()*60000).toISOString().slice(0,16) }
  await page.getByLabel('Title',{exact:true}).fill('UI-created shift')
  await page.getByLabel('Start',{exact:true}).fill(localInput(Date.now()+86400000))
  await page.getByLabel('End',{exact:true}).fill(localInput(Date.now()+90000000))
  await page.getByLabel('Capacity',{exact:true}).fill('2')
  await page.getByRole('button',{name:'Create draft'}).click()
- await page.getByRole('button',{name:/UI-created shift.*Set up draft/}).click()
+ const draftEditor=page.getByRole('dialog',{name:'Edit shift draft'})
+ await draftEditor.waitFor()
+ await draftEditor.getByLabel('Title',{exact:true}).fill('UI-created shift revised')
+ await draftEditor.getByRole('button',{name:'Save changes'}).click()
+ await draftEditor.getByRole('button',{name:'Save changes'}).waitFor({state:'hidden'})
  await page.getByLabel('Role name').fill('UI role')
  await page.getByRole('button',{name:'Add role'}).click()
  await page.getByLabel('Role for requirement').selectOption({label:'UI role'})
@@ -174,14 +235,25 @@ try {
  await page.getByText('UI briefing',{exact:false}).waitFor()
  await page.getByRole('button',{name:'Review publication'}).click()
  await page.getByRole('button',{name:'Confirm publication'}).click()
- await page.getByRole('button',{name:/UI-created shift.*Open roster/}).click()
- await page.getByRole('button',{name:'Readiness'}).click()
+ await rail.getByRole('button',{name:'Volunteers'}).click()
+ await page.getByRole('button',{name:'New volunteer'}).click()
  await page.getByLabel('Volunteer name').fill('UI New Person')
  await page.getByRole('button',{name:'Search existing volunteers'}).click()
  await page.getByText('No matches found in this scope.').waitFor()
  await page.getByRole('button',{name:'Review new volunteer'}).click()
  await page.getByRole('button',{name:'Confirm new volunteer'}).click()
- await page.getByRole('combobox', { name: /^Volunteer/ }).selectOption({label:'UI New Person'})
+ await page.getByRole('heading',{name:'UI New Person',exact:true}).waitFor()
+ await page.getByRole('button',{name:'Edit volunteer',exact:true}).click()
+ await page.getByLabel('Volunteer name').fill('UI New Person Revised')
+ await page.getByRole('button',{name:'Save changes'}).click()
+ await page.getByRole('heading',{name:'UI New Person Revised',exact:true}).waitFor()
+ const selectShift = async title => {
+  await rail.getByRole('button',{name:'Schedule'}).click()
+  await page.getByRole('list',{name:'Scheduled shifts'}).getByRole('button',{name:title,exact:true}).click()
+ }
+ await selectShift('UI-created shift revised')
+ await page.getByRole('button',{name:'Readiness',exact:true}).click()
+ await page.getByRole('combobox', { name: /^Volunteer/ }).selectOption({label:'UI New Person Revised'})
  await page.getByLabel('Review role').selectOption({label:'UI role'})
  await page.getByRole('button',{name:'Open review'}).click()
  await page.getByRole('button',{name:/UI New Person.*UI-created shift/}).click()
@@ -197,8 +269,8 @@ try {
  await page.getByRole('button',{name:/UI New Person.*UI-created shift/}).click()
  await page.getByRole('button',{name:'Review assignment'}).click()
  await page.getByRole('button',{name:'Confirm assignment'}).click()
- await page.getByRole('heading',{name:'Day-of roster'}).waitFor()
- await page.getByText('UI New Person',{exact:true}).waitFor()
+ await page.getByRole('button',{name:'Day-of roster'}).waitFor()
+ await page.getByText('UI New Person Revised',{exact:true}).waitFor()
  await page.getByRole('button',{name:'Check in'}).click()
  await page.getByRole('button',{name:'Check out'}).click()
  await page.getByRole('button',{name:'Submit hours'}).click()
@@ -207,18 +279,18 @@ try {
  await page.getByLabel('Unpaid break minutes').fill('15')
  await page.getByRole('button',{name:'Review submission'}).click()
  await page.getByRole('button',{name:'Confirm submission'}).click()
- await page.getByRole('button',{name:/UI New Person.*UI-created shift/}).click()
- await page.getByRole('button',{name:'Review approval'}).click()
+ await page.getByRole('button',{name:'Approve hours'}).click()
  await page.getByRole('button',{name:'Confirm approval'}).click()
- await page.getByRole('button',{name:'Schedule'}).click()
- await page.getByRole('button',{name:/Walk-in shift.*Open roster/}).click({timeout:8000}).catch(async error => { console.error('Desktop state:', await page.locator('main').innerText()); throw error })
+ await page.getByRole('heading',{name:'Approved submissions'}).waitFor()
+ await selectShift('Walk-in shift')
+ await page.getByRole('button',{name:'Roster',exact:true}).click()
  await page.getByText('on site',{exact:true}).waitFor()
- await page.getByRole('button',{name:'Schedule'}).click()
- await page.getByRole('button',{name:/Replacement shift.*Open roster/}).click()
- await page.getByRole('button',{name:'Coverage'}).click()
+ await selectShift('Replacement shift')
+ await page.getByRole('button',{name:'Coverage',exact:true}).last().click()
  await page.getByText('Replacement volunteer',{exact:true}).waitFor()
  await page.getByText('assigned',{exact:true}).waitFor()
- await page.getByRole('button',{name:'Readiness'}).click()
+ await rail.getByRole('button',{name:'Volunteers'}).click()
+ await page.getByRole('button',{name:'Readiness',exact:true}).click()
  await page.getByRole('button',{name:/Fixture volunteer.*Fixture shift/}).click()
  await page.getByRole('button',{name:'Record evidence for Waiver'}).click()
  await page.getByLabel('Valid from').fill(localInput(Date.now()-86400000))
@@ -226,29 +298,33 @@ try {
  await page.getByRole('button',{name:'Review evidence'}).click()
  await page.getByRole('button',{name:'Confirm evidence'}).click()
  await page.getByRole('button',{name:/Fixture volunteer.*Walk-in shift/}).waitFor()
- await page.getByRole('button',{name:'Hours review'}).click()
- await page.getByRole('button',{name:/Fixture volunteer.*Fixture shift/}).waitFor()
- await page.getByRole('button',{name:'Sign out'}).click()
- await page.getByRole('heading',{name:'Sign in to Ovelle'}).waitFor()
+ await rail.getByRole('button',{name:'Service hours'}).click()
+ await page.getByRole('button',{name:'Approved',exact:true}).click()
+ await page.getByRole('listitem').getByRole('button',{name:'Fixture volunteer',exact:true}).waitFor()
+ await checkAccountMenu(page, db)
  assert.equal(await db.prepare('SELECT count(*) AS n FROM volunteer_hours_decisions').first('n'),4)
- const uiApproved = await db.prepare(`SELECT d.approved_minutes FROM volunteer_hours_decisions d JOIN volunteer_hours_submissions h ON h.id=d.submission_id AND h.organization_id=d.organization_id JOIN volunteer_assignments a ON a.id=h.assignment_id AND a.organization_id=h.organization_id JOIN volunteer_occurrences o ON o.id=a.occurrence_id AND o.organization_id=a.organization_id WHERE o.title='UI-created shift' AND d.decision='approve'`).first('approved_minutes')
+ const uiApproved = await db.prepare(`SELECT d.approved_minutes FROM volunteer_hours_decisions d JOIN volunteer_hours_submissions h ON h.id=d.submission_id AND h.organization_id=d.organization_id JOIN volunteer_assignments a ON a.id=h.assignment_id AND a.organization_id=h.organization_id JOIN volunteer_occurrences o ON o.id=a.occurrence_id AND o.organization_id=a.organization_id WHERE o.title='UI-created shift revised' AND d.decision='approve'`).first('approved_minutes')
  assert.equal(uiApproved,45)
  // A second synthetic passkey-verified account starts with no organizations.
  const newBoot=await runtime.dispatchFetch(`${origin}/__fixture/bootstrap`,{method:'POST',headers:{'X-Fixture-Control':control,'X-Fixture-Account':'new-owner'}})
  assert.equal(newBoot.status,200); const newBrowser=await newBoot.json()
  await context.addCookies([{name:'__Host-ovelle_session',value:newBrowser.token,domain:'dev.ovelle.org',path:'/',secure:true,httpOnly:true,sameSite:'Strict'}])
  approvalOpened=new Promise(resolve=>{receiveApproval=resolve})
- await page.getByRole('button',{name:'Sign in'}).click()
+ const nextModalOpened=app.waitForEvent('window')
+ await page.getByRole('button',{name:'Sign in to an existing account'}).click()
+ const nextModal=await nextModalOpened
+ await nextModal.getByRole('link',{name:'Continue with a provider in your browser'}).click()
  await browserPage.goto(await approvalOpened)
  await browserPage.getByRole('button',{name:'Approve device'}).click()
  await page.getByLabel('Organization name').fill('UI New Organization')
  await page.getByLabel('Organization contact email').fill('org@example.test')
- await page.getByLabel('Time zone').fill('America/New_York')
- await page.getByLabel('First program').fill('First program')
- await page.getByLabel('First location').fill('First site')
- await page.getByRole('button',{name:'Review organization'}).click()
- await page.getByRole('button',{name:'Confirm organization'}).click()
- await page.getByRole('option',{name:'UI New Organization'}).waitFor({state:'attached'})
+ await page.getByLabel('Home office address').fill('First office')
+ await page.getByRole('button',{name:'Continue',exact:true}).click()
+ await page.getByLabel('Program title').fill('First program')
+ await page.getByLabel('Event address').fill('First site')
+ await page.getByRole('button',{name:'Review details'}).click()
+ await page.getByRole('button',{name:'Create organization'}).click()
+ await page.getByText('UI New Organization',{exact:true}).first().waitFor()
  assert.ok(await db.prepare("SELECT id FROM organizations WHERE name='UI New Organization' AND owner_account_id='new-owner'").first())
  console.log('Electron + Chromium + local Stage 0 fixture: explicit browser approval, schedule, eligibility, roster, hours correction and replacement passed; synthetic browser session and disposable data.')
 } finally {

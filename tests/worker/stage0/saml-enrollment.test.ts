@@ -19,7 +19,7 @@ async function enroll(extra: Partial<Parameters<typeof signedSamlResponse>[0]> =
   const body = new URLSearchParams({ RelayState: url.searchParams.get('RelayState')!, SAMLResponse: encodedSaml(signedSamlResponse({ now, callback: origin + '/api/v1/auth/saml/callback', requestId, responseId: '_r-' + requestId, assertionId: '_a-' + requestId, audience: settings.audience, subject: 'new-person-001', ...extra })) })
   const callback = () => handleSamlRequest(f.ctx, new Request(origin + '/api/v1/auth/saml/callback', { method: 'POST', body, headers: { Origin: 'https://identity.example.test', Cookie: 'ovelle_local_saml=saml-a.' + started.browserBinding } }), deps)
   const response = await callback()
-  expect(response.status).toBe(303); expect(response.headers.get('Location')).toBe('/account/enroll')
+  expect(response.status).toBe(303); expect(response.headers.get('Location')).toBe('/account/enroll?flow=saml')
   const line = response.headers.getSetCookie().find(x => x.startsWith('ovelle_local_saml_enrollment='))!
   expect(line).toContain('HttpOnly; SameSite=Strict'); expect(line).not.toContain('Domain=')
   const cookie = line.split(';')[0]
@@ -36,7 +36,7 @@ async function nominate(e: Awaited<ReturnType<typeof enroll>>, email = 'new@exam
   expect(result.status).toBe(202); expect(await result.json()).toEqual({ accepted: true })
   return result
 }
-const mailToken = (index = f.ctx.sent.length - 1) => new URLSearchParams(new URL(f.ctx.sent[index].url).hash.slice(1)).get('token')!
+const mailToken = (index = f.ctx.sent.length - 1) => new URLSearchParams(new URL(f.ctx.sent[index].url!).hash.slice(1)).get('token')!
 const confirm = (e: Awaited<ReturnType<typeof enroll>>, token = mailToken()) => call(e.cookie, '/confirm', { token }, e.csrf)
 it('creates only bounded pending proof atomically with signed request/replay consumption, then verifies a nominated contact', async () => {
   const e = await enroll({ subject: 'a@example.test' })
@@ -154,7 +154,7 @@ it('consumes the signed callback once even when it creates only pending enrollme
 })
 it('identifies the verification flow in mail without putting the credential into the URL query', async () => {
   const e = await enroll(); await nominate(e)
-  const url = new URL(f.ctx.sent[0].url)
+  const url = new URL(f.ctx.sent[0].url!)
   expect(url.search).toBe('')
   expect(new URLSearchParams(url.hash.slice(1)).get('flow')).toBe('saml')
 })

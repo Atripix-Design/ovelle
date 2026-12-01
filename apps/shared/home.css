@@ -64,7 +64,12 @@
   display:flex; align-items:center; padding-block:clamp(4px, 1.2cqw, 8px); border-bottom:2px solid transparent;
 }
 .home-app-tabs > span[data-current] { color:var(--ov-text-brand); border-color:var(--ov-text-brand); }
-.home-app-scope { margin:clamp(5px, 1.55cqw, 10px) 0; color:var(--ov-text-secondary); }
+.home-app-roster-heading {
+  display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap;
+  gap:2px 8px; padding-block:clamp(6px, 1.55cqw, 10px);
+}
+.home-app-roster-heading h3 { margin:0; font-size:clamp(10px, 2.16cqw, 15px); line-height:1.2; font-weight:650; }
+.home-app-roster-heading p { margin:0; color:var(--ov-text-secondary); font-size:clamp(8px, 1.65cqw, 11px); font-variant-numeric:tabular-nums; }
 .home-app-roster {
   display:grid; margin:0; padding:0 clamp(7px, 1.9cqw, 13px); list-style:none;
   background:var(--ov-surface-default); border:1px solid var(--ov-border-default);

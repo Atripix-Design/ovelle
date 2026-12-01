@@ -335,13 +335,6 @@
   cursor: pointer;
   -webkit-app-region: no-drag;
 }
-.live-selectors {
-  display: flex;
-  gap: 18px;
-  flex-wrap: wrap;
-  margin-bottom: 20px;
-}
-.live-selectors label,
 .live-review label {
   display: flex;
   flex-direction: column;
@@ -349,7 +342,6 @@
   color: #536d80;
   font-weight: 600;
 }
-.live-selectors select,
 .live-review textarea {
   border: 1px solid #cddde5;
   border-radius: 8px;

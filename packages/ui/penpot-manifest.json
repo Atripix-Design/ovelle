@@ -4,6 +4,38 @@
   "package": "@ovelle/ui",
   "components": [
     {
+      "name": "Ovelle / Anchored dialog",
+      "export": "AnchoredDialog",
+      "source": "src/anchored-dialog.tsx",
+      "type": "VARIANT_CONTAINER",
+      "containerId": "b84657c8-151b-8084-8009-07ed09fd98db",
+      "page": {
+        "name": "13 Desktop workspace — Connected records",
+        "id": "b0bba1e7-a2a7-80b2-8009-06e68ad9e209"
+      },
+      "propertyMapping": {
+        "Material": "Solid and Soft glass are Penpot examples. Runtime material, continuous glassFrost and independent reduceTransparency control the actual backdrop.",
+        "Placement": "The desktop design shows the anchored state. The runtime flips sides or centers when it cannot fit next to the trigger.",
+        "Motion": "Runtime honors system and OvelleProvider reduced-motion preferences."
+      },
+      "linkedComponents": {
+        "Button": "a970804a-921a-5bf8-89d8-655da2c806e8",
+        "Field": "448f3f7a-12ba-59b0-9b01-9b01ef7ffdc7"
+      },
+      "variants": [
+        {
+          "properties": { "Material": "Solid" },
+          "mainInstanceId": "b84657c8-151b-8084-8009-07eca5da2c54",
+          "componentId": "b84657c8-151b-8084-8009-07eccb469c75"
+        },
+        {
+          "properties": { "Material": "Soft glass" },
+          "mainInstanceId": "b84657c8-151b-8084-8009-07ed0a055f21",
+          "componentId": "b84657c8-151b-8084-8009-07ed0a055f20"
+        }
+      ]
+    },
+    {
       "name": "Ovelle / Site footer",
       "export": "SiteFooter",
       "source": "src/site-footer.tsx",
@@ -16,11 +48,10 @@
       "propertyMapping": {
         "Size": "CSS responsive layout at 700 px. Mobile and Compact are width samples of the same responsive layout.",
         "Theme": "Ovelle settings provider theme.",
-        "Material": "material, glassFrost and reduceTransparency apply to SectionLabel and Switch. The tide and its sky remain opaque.",
+        "Material": "material, glassFrost and reduceTransparency apply to the motion Switch. The tide and its sky remain opaque.",
         "Motion": "Wave motion Switch / local preference, system and provider reduced motion."
       },
       "linkedComponents": {
-        "SectionLabel": "2d265e7b-9f2f-5123-b415-538873c81596",
         "Switch": "6b4856c9-33fa-5821-856e-7945a3f4e503"
       },
       "variants": [
@@ -93,6 +124,272 @@
           },
           "mainInstanceId": "77c95fc7-4c17-805c-8009-02585aa8116a",
           "componentId": "77c95fc7-4c17-805c-8009-02592dda8e5e"
+        }
+      ]
+    },
+    {
+      "name": "Ovelle / File upload",
+      "export": "FileUpload",
+      "source": "src/file-upload.tsx",
+      "type": "VARIANT_CONTAINER",
+      "containerId": "8cd19e0b-3df0-8073-8009-043bbf9c0705",
+      "page": {
+        "name": "05 Components",
+        "id": "2afdd151-2efd-80d3-8008-f3bd24d32ed7"
+      },
+      "propertyMapping": {
+        "State": "Native input and drag state, fileName, error and disabled props.",
+        "Theme": "Ovelle settings provider theme.",
+        "Material": "material; glassFrost and reduceTransparency are continuous runtime controls."
+      },
+      "variants": [
+        {
+          "properties": {
+            "State": "Default",
+            "Theme": "Light",
+            "Material": "Solid"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043bb74cfa1f",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043bb57540cb"
+        },
+        {
+          "properties": {
+            "State": "Drag over",
+            "Theme": "Light",
+            "Material": "Solid"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043bb94bc1af",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043bb76cbdbe"
+        },
+        {
+          "properties": {
+            "State": "Selected",
+            "Theme": "Light",
+            "Material": "Solid"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043bbb358d47",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043bb969e570"
+        },
+        {
+          "properties": {
+            "State": "Error",
+            "Theme": "Light",
+            "Material": "Solid"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043bbd51b08f",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043bbb4b2cd6"
+        },
+        {
+          "properties": {
+            "State": "Disabled",
+            "Theme": "Light",
+            "Material": "Solid"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043bbf7b22b5",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043bbd6e0712"
+        },
+        {
+          "properties": {
+            "State": "Focus",
+            "Theme": "Light",
+            "Material": "Solid"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043e84d7c764",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043e84d7c765"
+        },
+        {
+          "properties": {
+            "State": "Default",
+            "Theme": "Light",
+            "Material": "Glass"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ec55c4400",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ec55c4401"
+        },
+        {
+          "properties": {
+            "State": "Drag over",
+            "Theme": "Light",
+            "Material": "Glass"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ec62a971a",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ec62a971b"
+        },
+        {
+          "properties": {
+            "State": "Selected",
+            "Theme": "Light",
+            "Material": "Glass"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ec698ed9e",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ec698ed9f"
+        },
+        {
+          "properties": {
+            "State": "Error",
+            "Theme": "Light",
+            "Material": "Glass"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ec701373d",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ec701373e"
+        },
+        {
+          "properties": {
+            "State": "Disabled",
+            "Theme": "Light",
+            "Material": "Glass"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ec7c86a7b",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ec7c86a7c"
+        },
+        {
+          "properties": {
+            "State": "Focus",
+            "Theme": "Light",
+            "Material": "Glass"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ec8237772",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ec8237773"
+        },
+        {
+          "properties": {
+            "State": "Default",
+            "Theme": "Dark",
+            "Material": "Solid"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ec881e0f3",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ec881e0f4"
+        },
+        {
+          "properties": {
+            "State": "Drag over",
+            "Theme": "Dark",
+            "Material": "Solid"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ec8f80870",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ec8f80871"
+        },
+        {
+          "properties": {
+            "State": "Selected",
+            "Theme": "Dark",
+            "Material": "Solid"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ec970a47f",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ec970a480"
+        },
+        {
+          "properties": {
+            "State": "Error",
+            "Theme": "Dark",
+            "Material": "Solid"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ec9db03be",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ec9db03bf"
+        },
+        {
+          "properties": {
+            "State": "Disabled",
+            "Theme": "Dark",
+            "Material": "Solid"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043eca9c4036",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043eca9c4037"
+        },
+        {
+          "properties": {
+            "State": "Focus",
+            "Theme": "Dark",
+            "Material": "Solid"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ecb091d35",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ecb091d36"
+        },
+        {
+          "properties": {
+            "State": "Default",
+            "Theme": "Dark",
+            "Material": "Glass"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ecb7726bb",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ecb7726bc"
+        },
+        {
+          "properties": {
+            "State": "Drag over",
+            "Theme": "Dark",
+            "Material": "Glass"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ecc00db52",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ecc00db53"
+        },
+        {
+          "properties": {
+            "State": "Selected",
+            "Theme": "Dark",
+            "Material": "Glass"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ecc70914d",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ecc70914e"
+        },
+        {
+          "properties": {
+            "State": "Error",
+            "Theme": "Dark",
+            "Material": "Glass"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ecce82857",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ecce82858"
+        },
+        {
+          "properties": {
+            "State": "Disabled",
+            "Theme": "Dark",
+            "Material": "Glass"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ecd9588f3",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ecd9588f4"
+        },
+        {
+          "properties": {
+            "State": "Focus",
+            "Theme": "Dark",
+            "Material": "Glass"
+          },
+          "componentId": "8cd19e0b-3df0-8073-8009-043ece251d17",
+          "mainInstanceId": "8cd19e0b-3df0-8073-8009-043ece251d18"
+        }
+      ]
+    },
+    {
+      "name": "Ovelle / Demo pointer",
+      "export": "DemoPointer",
+      "source": "src/demo-pointer.tsx",
+      "type": "VARIANT_CONTAINER",
+      "containerId": "1fd7f453-7e21-80c5-8009-06d5f6c1e988",
+      "page": {
+        "name": "05 Components",
+        "id": "2afdd151-2efd-80d3-8008-f3bd24d32ed7"
+      },
+      "propertyMapping": {
+        "State": "Tracking and Pressed map to the pressed prop.",
+        "Motion": "The runtime uses curved travel between targets and snaps with reduced motion.",
+        "Material": "Solid decorative artwork. The library draws the original black, white, and blue art. The renderer uses a compact ink arrow, white edge, and smaller violet halo."
+      },
+      "variants": [
+        {
+          "properties": {
+            "State": "Tracking"
+          },
+          "mainInstanceId": "1fd7f453-7e21-80c5-8009-06d5f55a381c",
+          "componentId": "1fd7f453-7e21-80c5-8009-06d5f6023689"
+        },
+        {
+          "properties": {
+            "State": "Pressed"
+          },
+          "mainInstanceId": "1fd7f453-7e21-80c5-8009-06d5f6119e77",
+          "componentId": "1fd7f453-7e21-80c5-8009-06d5f6ab16df"
         }
       ]
     }

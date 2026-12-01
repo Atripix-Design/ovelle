@@ -4,8 +4,9 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import "./style.css";
 import ComponentPreview from "../../../../shared/ComponentPreview";
-import LiveWorkspace from "./LiveWorkspace";
+import { DemoAuth, FblaDemo, isDemoAuth } from "./FblaDemo";
 import "./workflow.css";
+import { DesktopAppearance } from "./desktop-appearance";
 import type { DesktopRelease } from "@ovelle/ui";
 declare global {
   interface Window {
@@ -30,10 +31,10 @@ if (platform === 'macos') {
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    {window.location.search.includes("components") ? (
+    {isDemoAuth ? <DemoAuth /> : window.location.search.includes("components") ? (
       <ComponentPreview />
     ) : (
-      <LiveWorkspace />
+      <DesktopAppearance><FblaDemo /></DesktopAppearance>
     )}
   </React.StrictMode>,
 );

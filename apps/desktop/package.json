@@ -39,6 +39,8 @@
   "build": {
     "appId": "com.ovelle.desktop",
     "productName": "Ovelle",
+    "protocols": [{ "name": "Ovelle", "schemes": ["ovelle"] }],
+    "icon": "icon.svg",
     "directories": {
       "output": "../../release/desktop"
     },
@@ -46,6 +48,7 @@
       "out/**/*",
       "package.json"
     ],
+    "extraResources": [{ "from": "../../migrations", "to": "migrations", "filter": ["*.sql"] }],
     "asar": true,
     "toolsets": {
       "wine": "1.0.1"
@@ -56,7 +59,12 @@
         "dmg"
       ],
       "category": "public.app-category.education",
-      "identity": null
+      "identity": null,
+      "extraResources": [{
+        "from": "../../scripts/dev-updater",
+        "to": "dev-updater",
+        "filter": ["updater.mjs", "manifest.mjs", "update-policy.mjs"]
+      }]
     },
     "win": {
       "target": [

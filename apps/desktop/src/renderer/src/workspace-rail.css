@@ -1,0 +1,80 @@
+/* OV-UI-001 — keep the workspace rail icon-only at every window width. */
+.workspace-rail {
+  position: sticky;
+  top: var(--workflow-header-height);
+  align-self: start;
+  box-sizing: border-box;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: clamp(3px, 1vh, 9px);
+  min-height: calc(100vh - var(--workflow-header-height));
+  padding: clamp(10px, 2.7vh, 24px) 0;
+  background: var(--ov-status-success-bg);
+  border-inline-end: 1px solid var(--ov-border-default);
+}
+
+.workspace-rail-entry {
+  position: relative;
+}
+
+.workspace-rail-button:not([aria-current="page"], :hover) > .ov-action-surface {
+  background: transparent;
+}
+
+.workspace-rail-button:not(:disabled):hover > .ov-action-surface {
+  background: var(--ov-surface-hover);
+}
+
+.workspace-rail-icon {
+  display: block;
+  width: 20px;
+  height: 20px;
+  background: currentColor;
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+}
+
+.workspace-rail-button[aria-current="page"] > .ov-action-surface {
+  color: var(--ov-text-on-brand);
+  background: var(--ov-action-brand);
+  box-shadow: none;
+}
+
+.workspace-rail-tooltip {
+  position: absolute;
+  inset-inline-start: calc(100% + 8px);
+  top: 50%;
+  z-index: 1;
+  padding: 5px 9px;
+  color: #fff;
+  background: #193244;
+  border-radius: 6px;
+  box-shadow: 0 3px 10px #172b3d2a;
+  visibility: hidden;
+  opacity: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  transform: translateY(-50%);
+}
+
+.workspace-rail-tooltip::before {
+  position: absolute;
+  inset: 0 100% 0 -8px;
+  content: "";
+}
+
+.workspace-rail-entry:not([data-tooltip-dismissed]):is(:hover, :has(button:focus-visible)) .workspace-rail-tooltip {
+  visibility: visible;
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-rail-tooltip {
+    transition: opacity 100ms ease 170ms, visibility 0s linear 170ms;
+  }
+}

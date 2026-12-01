@@ -1,0 +1,18 @@
+# Schedule calendar
+
+[Penpot prototype](https://design.penpot.app/?screen=viewer&file-id=51f2d744-23b9-8138-8008-f3bdd65662b2&page-id=b0bba1e7-a2a7-80b2-8009-06e68ad9e209&section=interactions&frame-id=b84657c8-151b-8084-8009-07e9caf8de18)
+
+The prototype on **13 Desktop workspace — Connected records** shows December's month overview, a selected shift with contextual editing, and a saved state. Open the December 14 shift to try it. The old Week board remains available as a design record. The prototype preserves linked navigation, buttons, and fields. The quick-edit board links to the public Ovelle Anchored dialog component, which has Solid and Soft glass variants. Some linked text slots have native editable display text over their original slots because the original compact controls did not render the longer values reliably.
+
+The concept borrows the anchored editor from [Apple Calendar](https://support.apple.com/guide/calendar/icalwr13-events/mac), December-at-a-glance density from [Fantastical](https://flexibits.com/fantastical), and compact arrows plus Today from [Google Calendar](https://support.google.com/calendar/answer/6110849). The critique kept Ovelle's own information architecture, reduced the importance of secondary metadata, kept a single paint color for published shifts, and separated the current-day mark from the selected-shift outline. The screen is a composition of reusable UI and app-owned schedule data.
+
+The Electron renderer applies the same calendar period to Month and Agenda. Month uses chronological rows, real dates, a visible day-count summary, and horizontal scroll at very small widths. Agenda is the alternate narrow-width view and opens the same editor. The calendar exposes all loaded events without burying them behind hover. Paginated results show a Load more control instead of claiming the first page is complete. The isolated FBLA demo schedules shifts on more than half the days of its current month and never seeds a connected workspace.
+
+The editor uses `AnchoredDialog`, `Field`, and `Button` from `@ovelle/ui`. A draft can update title, dates, times, and capacity. A published shift permits title changes, and dates and times can change only before it starts and before there are confirmed assignments or active offers. Published capacity is read-only. The backend enforces scope, authority, expected values and these write constraints at commit time. The saved design state is illustrative. Only a successful workflow write updates the application.
+
+The Penpot reference is a light wide-window composition. The renderer uses the live workspace shell, real backdrop sampling, continuous frost, reduced transparency and reduced motion. For a narrow window the arrow disappears when there is insufficient room to either side. Hover and focus are runtime states, not additional prototype steps.
+
+
+The month toolbar reserves equal flexible space on either side of the month so the heading stays centered over the grid even though Today and the view switch are different widths. At compact widths the month and arrows get their own row. Schedule scope appears beside New shift when there is room. Fixed program and location values are quiet metadata, while switchable values retain their labeled selectors.
+
+The edit popover moves only a few pixels from the selected shift and uses a short opacity transition on open and dismiss. Its fields stay still as users type. Invalid start or end fields explain what to fix, the primary action shows a pending state during saves, and reduced motion removes movement without removing feedback. Penpot represents the resting layout and materials. The Electron renderer verifies the reversible interaction and focus behavior.

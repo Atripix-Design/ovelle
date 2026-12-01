@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import Home from "../../shared/Home"
 import ComponentPreview from "../../shared/ComponentPreview"
 import DesktopApprovalPage from "./DesktopApprovalPage"
@@ -6,10 +6,24 @@ import AccountSignInPage from "./AccountSignInPage"
 import AccountLanding from "./AccountLanding"
 import AccountEnrollmentPage from "./AccountEnrollmentPage"
 import AccountVerifyContactPage from "./AccountVerifyContactPage"
+import AccountPasswordPage from "./AccountPasswordPage"
+import { approvalWindowIntent } from '../../shared/desktop-approval'
+import { readDesktopHandoff } from '../../shared/desktop-handoff-storage'
 import ImageCreditsPage from './ImageCreditsPage'
 import PolicyPage from './legal/PolicyPage'
 import { policyLinks } from './legal/policies'
 
+function ResumeDesktop() {
+  const started = useRef(false)
+  useEffect(() => {
+    // React Strict Mode replays effects; only issue the navigation once.
+    if (!started.current) {
+      started.current = true
+      window.location.replace('/desktop/authorize')
+    }
+  }, [])
+  return <p role="status">Returning to device approval…</p>
+}
 export default function App() {
   const { pathname, search, hash } = window.location
   const downloadEntry = pathname === '/download' || pathname === '/download/'
@@ -22,7 +36,13 @@ export default function App() {
   if (policy) return <PolicyPage href={policy.href}/>
   if (pathname === "/account/enroll") return <AccountEnrollmentPage/>;
   if (pathname === "/account/verify-contact") return <AccountVerifyContactPage/>;
-  if (pathname === "/account") return <AccountLanding/>;
+  if (pathname === "/account/password") return <AccountPasswordPage/>;
+  if (pathname === "/account") {
+    let hasHandoff = false
+    try { hasHandoff = Boolean(readDesktopHandoff(window.sessionStorage)) }
+    catch { /* A normal account visit must still work if storage is unavailable. */ }
+    return hasHandoff && !approvalWindowIntent(search) ? <ResumeDesktop/> : <AccountLanding/>
+  }
   if (pathname === "/account/sign-in") return <AccountSignInPage/>;
   if (pathname === "/desktop/authorize") return <DesktopApprovalPage/>;
   if (pathname === "/components") return <ComponentPreview/>;

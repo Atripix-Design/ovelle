@@ -1,0 +1,79 @@
+@layer components {
+  .ov-record-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 12px;
+    padding: 13px 16px;
+    color: var(--ov-text-primary);
+  }
+  .ov-record-leading { grid-column: 1; }
+  .ov-record-identity { grid-column: 2; min-width: 0; overflow-wrap: anywhere; }
+  .ov-record-title {
+    border: 0;
+    padding: 0;
+    color: var(--ov-text-brand);
+    background: none;
+    text-align: start;
+    font: inherit;
+    font-weight: 680;
+    cursor: pointer;
+  }
+  .ov-record-title:hover { text-decoration: underline; text-underline-offset: .2em; }
+  .ov-record-title:focus-visible { outline: 2px solid var(--ov-focus); outline-offset: 3px; }
+  .ov-record-subtitle, .ov-record-details { color: var(--ov-text-secondary); }
+  .ov-record-subtitle { font-size: .9em; margin-block-start: 4px; }
+  .ov-record-details { grid-column: 3; }
+  .ov-record-actions { grid-column: 4; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .ov-record-row[data-layout="tile"] {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: start;
+    background: var(--ov-surface-default);
+    border: 1px solid var(--ov-border-default);
+    border-radius: 10px;
+  }
+  .ov-record-row[data-layout="tile"] :is(.ov-record-details, .ov-record-actions) { grid-column: 1 / -1; }
+  .ov-record-dialog {
+    position: fixed;
+    inset: 0;
+    box-sizing: border-box;
+    width: min(var(--ov-record-width, 760px), calc(100% - 32px));
+    max-height: calc(100dvh - 32px);
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--ov-border-default);
+    border-radius: 16px;
+    color: var(--ov-text-primary);
+    background: var(--ov-surface-default);
+    overflow: hidden;
+  }
+  .ov-record-dialog[open] { display: flex; flex-direction: column; }
+  .ov-record-dialog::backdrop { background: #11243363; }
+  .ov-record-dialog[data-material$="glass"]:not([data-reduce-transparency]) {
+    background: rgb(var(--ov-surface-default-channels) / var(--ov-alpha));
+    backdrop-filter: blur(var(--ov-panel-blur)) saturate(var(--ov-saturation));
+  }
+  .ov-record-dialog-header, .ov-record-dialog-footer {
+    display: flex;
+    align-items: start;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 16px clamp(16px, 3vw, 28px);
+  }
+  .ov-record-dialog-header { border-block-end: 1px solid var(--ov-border-default); }
+  .ov-record-dialog-header h2 { margin: 0; font-size: clamp(20px, 2vw, 26px); line-height: 1.25; overflow-wrap: anywhere; }
+  .ov-record-dialog-header p { margin: 5px 0 0; color: var(--ov-text-secondary); }
+  .ov-record-dialog-body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: clamp(16px, 3vw, 28px); }
+  .ov-record-dialog-footer { justify-content: end; flex-wrap: wrap; border-block-start: 1px solid var(--ov-border-default); }
+  @media (max-width: 620px) {
+    .ov-record-row { grid-template-columns: auto minmax(0, 1fr); }
+    .ov-record-row :is(.ov-record-details, .ov-record-actions) { grid-column: 2; }
+  }
+}
+
+@layer components {
+  .ov-record-close { display: grid; place-items: center; flex: none; width: 36px; height: 36px; color: inherit; border: 0; border-radius: 8px; background: transparent; cursor: pointer; }
+  .ov-record-close svg { width: 20px; height: 20px; }
+  .ov-record-close:hover { background: var(--ov-surface-subtle); }
+  .ov-record-close:disabled { opacity: .5; cursor: default; }
+}

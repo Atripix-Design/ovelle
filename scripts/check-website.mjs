@@ -59,6 +59,10 @@ try {
     const preview = hero.locator('.home-app-excerpt');
     await hero.getByRole('img', { name: /day-of roster for Riverside cleanup/ }).waitFor();
     assert.equal(await preview.locator('img').count(), 0, 'The excerpt is not an image file');
+    const rosterHeading = preview.locator('.home-app-roster-heading');
+    assert.equal(await rosterHeading.locator('h3').innerText(), 'Riverside cleanup');
+    assert.equal(await rosterHeading.locator('p').innerText(), '2 on site · 1 expected');
+    assert.equal(await preview.locator('summary').count(), 0);
     assert.equal(await preview.locator('.home-app-row').count(), 3);
     assert.equal(await preview.locator('.home-app-row-action').count(), 3, 'The roster uses real controls as visual elements');
     const row = preview.locator('.home-app-row').first();
@@ -156,14 +160,10 @@ try {
     await faq.locator('summary').click(); assert.equal(await faq.getAttribute('open'), '');
     await faq.hover(); assert.equal(await faq.getAttribute('open'), '');
     await faq.locator('summary').click();
-    assert.equal(await page.locator('#questions').getByText('Can I explore Ovelle on the web?', { exact: true }).count(), 0);
-    assert.equal(await page.locator('#questions').getByText('Can I try Ovelle without an account?', { exact: true }).count(), 0);
-    const supportQuestion = page.locator('#questions summary').filter({ hasText: 'How do I get help with Ovelle?' });
-    await supportQuestion.click();
-    const support = page.locator('#questions').getByRole('link', { name: 'support@ovelle.org' });
-    await support.waitFor();
-    assert.equal(await support.getAttribute('href'), 'mailto:support@ovelle.org');
-    await supportQuestion.click();
+    const guestQuestion = page.locator('#questions summary').filter({ hasText: 'Can I try Ovelle without an account?' });
+    await guestQuestion.click();
+    await page.locator('#questions').getByText(/Choose Continue as a guest during desktop setup/).waitFor();
+    await guestQuestion.click();
     if (width < 768) {
       const nav = page.locator('.home-mobile-navigation');
       const panel = nav.locator('.ov-mobile-menu');

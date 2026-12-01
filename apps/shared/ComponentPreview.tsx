@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { GitHubLink, Button, Checkbox, ConfirmationDialog, DatePicker, DownloadAction, DownloadCard, EmptyState, FAQRow, FeatureCard, Field, FilterChip, IconAction, NavigationItem, OvelleProvider, Pagination, SectionLabel, SegmentedControl, Select, SiteFooter, SiteNavigationDesktop, SiteNavigationMobile, Skeleton, SkeletonRegion, StatusMessage, Switch } from '@ovelle/ui';
+import { GitHubLink, Button, Checkbox, ConfirmationDialog, DatePicker, DownloadAction, DownloadCard, EmptyState, FAQRow, FeatureCard, Field, FileUpload, FilterChip, IconAction, NavigationItem, OvelleProvider, Pagination, SectionLabel, SegmentedControl, Select, SiteFooter, SiteNavigationDesktop, SiteNavigationMobile, Skeleton, SkeletonRegion, StatusMessage, Switch } from '@ovelle/ui';
 import { websiteSpecimens } from './WebsiteSpecimens';
 import WebsiteVariants from './WebsiteVariants';
 import './component-preview.css';
@@ -20,11 +20,13 @@ function ComponentGallery() {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [glass, setGlass] = useState(false), [frost, setFrost] = useState(35), [opaque, setOpaque] = useState(false);
   const [date, setDate] = useState('2026-10-08'), [page, setPage] = useState(4);
+  const [fileName, setFileName] = useState('');
   const specimens: [string, ReactNode][] = [
     ...websiteSpecimens,
     ['Button', <Button>Save contact</Button>],
     ['Icon action', <IconAction label="Next"/>],
     ['Field', <Field label="Contact name" placeholder="Enter contact name" hint="Use the name your team will recognize."/>],
+    ['File upload', <FileUpload label="Example cover image" hint="JPEG, PNG or WebP · up to 1 MB" accept="image/jpeg,image/png,image/webp" fileName={fileName} onFile={file => setFileName(file.name)}/>],
     ['Select', <Select label="Contact status" hint="Filter the people in your workspace." options={[{ value: 'all', label: 'All contacts' }, { value: 'active', label: 'Active' }, { value: 'archived', label: 'Archived' }]}/>],
     ['Filter chip', <FilterChip>Active</FilterChip>],
     ['Checkbox', <Checkbox label="Include in reports"/>],

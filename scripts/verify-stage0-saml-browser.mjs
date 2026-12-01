@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
+import { build } from 'esbuild'
 import { browserEngines as engines, createBrowserHarness } from './stage0-browser-harness.mjs'
 
 const requested = process.argv.slice(2)
@@ -15,6 +16,24 @@ async function runBrowser(engine) {
     await db.prepare("INSERT INTO organizations(id,name,owner_account_id,created_by_account_id,created_at) VALUES('org-a','Fixture','d','d',?)").bind(now).run()
     await db.prepare("INSERT INTO identity_connections(id,organization_id,protocol,provider,issuer,created_at) VALUES('saml-a','org-a','saml','enterprise_saml','https://identity.example.test/saml',?)").bind(now).run()
     await db.prepare("INSERT INTO external_identities(id,account_id,connection_id,issuer,subject,saml_name_id_format,created_at) VALUES('linked','d','saml-a','https://identity.example.test/saml','stable-person-001','urn:oasis:names:tc:SAML:2.0:nameid-format:persistent',?)").bind(now).run()
+    // Exercise the actual sign-in component against the signed protocol fixture.
+    // Only the external Turnstile widget is simulated; the API and IdP callback
+    // use the real backend and browser navigation below.
+    const app = await build({ stdin: { contents: `import React from 'react'; import {createRoot} from 'react-dom/client'; import Page from './apps/web/src/AccountSignInPage'; createRoot(document.getElementById('root')).render(React.createElement(Page));`, resolveDir: process.cwd(), loader: 'tsx' }, bundle: true, format: 'esm', platform: 'browser', jsx: 'automatic', loader: { '.css': 'empty' }, write: false })
+    assert.equal((await controlRequest('subject', { subject: 'stable-person-001' })).status, 204)
+    const uiContext = await newContext(), ui = await uiContext.newPage()
+    await ui.addInitScript(() => { window.turnstile = { render: (_element, options) => { setTimeout(() => options.callback('fixture-only'), 0); return 'fixture-widget' }, remove: () => {}, reset: () => {} } })
+    await ui.route('**/account/sign-in', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><div id="root"></div><script type="module" src="/fixture-signin.js"></script>' }))
+    await ui.route('**/fixture-signin.js', route => route.fulfill({ status: 200, contentType: 'text/javascript', body: app.outputFiles[0].text }))
+    await ui.route('https://challenges.cloudflare.com/**', route => route.fulfill({ status: 200, contentType: 'text/javascript', body: '' }))
+    await ui.goto(origin + '/account/sign-in')
+    await ui.getByRole('button', { name: 'Continue with organization SSO' }).click()
+    await ui.getByLabel('Work email').fill('person@example.test')
+    await ui.getByRole('button', { name: 'Continue with SSO', exact: true }).click()
+    await ui.waitForURL(idp + '/sso**')
+    await ui.click('#submit'); await ui.waitForURL(origin + '/account')
+    assert.equal(await ui.evaluate(async () => (await fetch('/api/v1/me')).status), 200)
+    await uiContext.close()
     const start = async (subject = 'stable-person-001', referrer = 'origin') => {
       assert.equal((await controlRequest('subject', { subject, referrer })).status, 204)
       const context = await newContext(), page = await context.newPage()
@@ -98,7 +117,7 @@ async function runBrowser(engine) {
     await wrongMode.context.close()
 
     const enrollment = await start('new-browser-person'), beforeEnrollment = await counts()
-    await submit(enrollment.page, '/account/enroll')
+    await submit(enrollment.page, '/account/enroll?flow=saml')
     const pending = await counts()
     assert.equal(pending.accounts, beforeEnrollment.accounts); assert.equal(pending.sessions, beforeEnrollment.sessions)
     assert.equal(pending.saml_enrollments, beforeEnrollment.saml_enrollments + 1)
@@ -142,10 +161,10 @@ async function runBrowser(engine) {
     await enrollment.page.evaluate(async () => { try { await fetch('https://outside.example.test/') } catch { /* blocked by the fixture */ } })
     assert.deepEqual(denied, ['https://outside.example.test'])
     assert.equal(failures.length, 0, failures.join('; '))
-    const sources = ['scripts/verify-stage0-saml-browser.mjs', 'scripts/stage0-browser-proxy.mjs', 'scripts/stage0-browser-harness.mjs', 'tests/worker/stage0/browser-transport.ts', 'tests/worker/stage0/saml-browser-worker.ts', 'tests/worker/stage0/saml-fixture.ts', 'src/cloudflare/stage0/auth/saml/protocol.ts', 'src/cloudflare/stage0/auth/saml/authorization.ts', 'src/cloudflare/stage0/auth/saml/transactions.ts', 'src/cloudflare/stage0/auth/saml/routes.ts', 'src/cloudflare/stage0/auth/saml/enrollment.ts', 'src/cloudflare/stage0/auth/contact.ts', 'src/cloudflare/stage0/auth/web.ts', 'src/cloudflare/stage0/auth/http.ts', 'src/cloudflare/stage0/auth/sessions.ts', 'src/cloudflare/stage0/auth/limits.ts', 'src/cloudflare/stage0/db.ts', 'package-lock.json']
+    const sources = ['apps/web/src/AccountSignInPage.tsx', 'scripts/verify-stage0-saml-browser.mjs', 'scripts/stage0-browser-proxy.mjs', 'scripts/stage0-browser-harness.mjs', 'tests/worker/stage0/browser-transport.ts', 'tests/worker/stage0/saml-browser-worker.ts', 'tests/worker/stage0/saml-fixture.ts', 'src/cloudflare/stage0/auth/saml/protocol.ts', 'src/cloudflare/stage0/auth/saml/authorization.ts', 'src/cloudflare/stage0/auth/saml/transactions.ts', 'src/cloudflare/stage0/auth/saml/routes.ts', 'src/cloudflare/stage0/auth/saml/enrollment.ts', 'src/cloudflare/stage0/auth/contact.ts', 'src/cloudflare/stage0/auth/web.ts', 'src/cloudflare/stage0/auth/http.ts', 'src/cloudflare/stage0/auth/sessions.ts', 'src/cloudflare/stage0/auth/limits.ts', 'src/cloudflare/stage0/db.ts', 'package-lock.json']
     const sourceHashes = Object.fromEntries(await Promise.all(sources.map(async path => [path, createHash('sha256').update(await readFile(path)).digest('hex')])))
     console.log('SAML_BROWSER_VERIFIED ' + JSON.stringify({ engine, browser: browser.version(), scope: 'isolated loopback HTTPS + workerd + ephemeral D1',
-      observed: { method: callback.method, mode: callback.mode, dest: callback.dest, site: callback.site, binding: callback.binding }, negativeControls: ['replay', 'foreign-browser', 'wrong-origin', 'null-origin', 'cors-fetch', 'contact-csrf', 'foreign-mail', 'mail-reuse', 'external-network'], enrollment: true, sourceHashes, realProvider: false, realMail: false, trustedPublicTls: false }))
+      observed: { method: callback.method, mode: callback.mode, dest: callback.dest, site: callback.site, binding: callback.binding }, signInComponent: true, simulatedTurnstile: true, negativeControls: ['replay', 'foreign-browser', 'wrong-origin', 'null-origin', 'cors-fetch', 'contact-csrf', 'foreign-mail', 'mail-reuse', 'external-network'], enrollment: true, sourceHashes, realProvider: false, realMail: false, trustedPublicTls: false }))
   } finally { await harness.close() }
 }
 

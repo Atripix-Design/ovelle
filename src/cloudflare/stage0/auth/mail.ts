@@ -21,6 +21,18 @@ function compose(origin: string, sender: string, input: AuthEmail): EmailMessage
   if (!input || typeof input !== 'object') throw new Stage0Error('invalid_input')
   const { to, kind, url } = input
   const recipient = mailbox(to)
+  if (kind === 'signup_code' || kind === 'reset_code') {
+    const { code } = input
+    if (typeof code !== 'string' || !/^[0-9]{6}$/.test(code)) throw new Stage0Error('invalid_input')
+    const action = kind === 'reset_code' ? 'reset your Ovelle password' : 'verify your Ovelle email'
+    const guidance = 'Enter it in the Ovelle Account window. It expires within 15 minutes. If you did not request this, you can ignore this email.'
+    return {
+      from: { email: sender, name: 'Ovelle' }, to: { email: recipient, name: '' },
+      subject: kind === 'reset_code' ? 'Your Ovelle password reset code' : 'Your Ovelle verification code',
+      text: `Use this code to ${action}:\n\n${code}\n\n${guidance}`,
+      html: `<p>Use this code to ${action}:</p><p><strong>${code}</strong></p><p>${guidance}</p>`,
+    }
+  }
   // Only existing service destinations are supported. A future reset flow must
   // establish its credential authority and URL contract before adding a template.
   const path = kind === 'verification' ? '/account/verify-contact' : kind === 'staff_invitation' ? '/account/staff-invitation' : null
@@ -28,12 +40,15 @@ function compose(origin: string, sender: string, input: AuthEmail): EmailMessage
   const prefix = `${origin}${path}#token=`
   if (!url.startsWith(prefix)) throw new Stage0Error('invalid_input')
   const suffix = url.slice(prefix.length)
-  const token = kind === 'verification' && suffix.endsWith('&flow=saml') ? suffix.slice(0, -10) : suffix
+  const token = kind === 'verification' ? suffix.replace(/&flow=(?:saml|password|password-reset)$/, '') : suffix
   if (!secretPattern.test(token)) throw new Stage0Error('invalid_input')
   const verification = kind === 'verification'
-  const subject = verification ? 'Verify your Ovelle contact email' : 'Your Ovelle staff invitation'
-  const action = verification ? 'Review and confirm your contact email' : 'Review your staff invitation'
-  const explanation = verification
+  const reset = verification && suffix.endsWith('&flow=password-reset')
+  const subject = reset ? 'Reset your Ovelle password' : verification ? 'Verify your Ovelle contact email' : 'Your Ovelle staff invitation'
+  const action = reset ? 'Continue resetting your password' : verification ? 'Review and confirm your contact email' : 'Review your staff invitation'
+  const explanation = reset
+    ? 'This link expires within 15 minutes. Opening it does not reset your password; complete the steps in the browser where you started your request.'
+    : verification
     ? 'This link expires within 15 minutes and may expire sooner when your sign-in attempt ends. Opening it does not confirm your email; confirmation requires an explicit action in Ovelle.'
     : 'This invitation expires after 72 hours. Opening it does not grant access; acceptance requires the intended verified account in Ovelle.'
   return {

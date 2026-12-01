@@ -21,14 +21,17 @@ function freshProof(proof: VerifiedSamlIdentity, now: number): void {
 }
 /** Internal only: a future HTTP adapter must admit starts using exact Origin,
  * pre-login CSRF/Turnstile or authenticated CSRF, and a trusted edge IP. */
-export async function startSamlTransaction(ctx: RequestContext, inputSettings: SamlConnectionSettings, input: Start, budgetKey: Uint8Array, admission?: () => Promise<void>): Promise<{ authorizationUrl: string; browserBinding: string }> {
-  const settings = validateSamlConnection(inputSettings), purpose = input.purpose, ip = input.ip
+export async function startSamlTransaction(ctx: RequestContext, inputSettings: SamlConnectionSettings | (() => Promise<SamlConnectionSettings>), input: Start, budgetKey: Uint8Array, admission?: () => Promise<void>): Promise<{ authorizationUrl: string; browserBinding: string; connectionId: string }> {
+  const purpose = input.purpose, ip = input.ip
   const principal = input.principal ? Object.freeze({ ...input.principal }) : undefined
   if (!['login', 'link'].includes(purpose) || (purpose === 'link') !== Boolean(principal) || (principal && principal.transport !== 'browser')) throw new Stage0Error('invalid_input')
   if (principal) await assertIdentityLinkPrincipal(ctx, principal)
   await consumeSamlStartBudget(ctx, ip, budgetKey)
   // Charge durable capacity before the HTTP adapter performs Turnstile admission.
   if (admission) await admission()
+  // Resolve an email domain only after quota and browser verification; the
+  // submitted address selects a reviewed provider and is never identity proof.
+  const settings = validateSamlConnection(typeof inputSettings === 'function' ? await inputSettings() : inputSettings)
   const now = ctx.clock.now(), requestId = '_' + randomSecret(), relayState = randomSecret(), browserBinding = randomSecret()
   const settingsDigest = await samlSettingsDigest(ctx, settings)
   const relayDigest = await secretDigest(relayState), bindingDigest = await secretDigest(browserBinding)
@@ -42,7 +45,7 @@ export async function startSamlTransaction(ctx: RequestContext, inputSettings: S
     ctx.db.prepare(`INSERT INTO saml_transactions(request_id,relay_digest,binding_digest,settings_digest,organization_id,connection_id,connection_version,purpose,account_id,session_id,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
       .bind(requestId, relayDigest, bindingDigest, settingsDigest, settings.organizationId, settings.connectionId, settings.connectionVersion, purpose, principal?.accountId ?? null, principal?.sessionId ?? null, now, now + 300_000),
   ])
-  return { authorizationUrl, browserBinding }
+  return { authorizationUrl, browserBinding, connectionId: settings.connectionId }
 }
 /** Verify only a selected browser-bound request, then atomically consume it and
  * both issuer/message IDs with current identity/session effects and audit. No

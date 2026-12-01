@@ -12,10 +12,14 @@ import { createAuthMailer } from './auth/mail'
 import { createOidcSettingsResolver } from './auth/oidc/settings'
 import { handleOidcRequest } from './auth/oidc/routes'
 import { handleSamlRequest, type SamlHttpDependencies } from './auth/saml/routes'
+import { createSamlEmailResolver, createSamlSettingsResolver } from './auth/saml/settings'
 import { handlePasskeyRequest } from './auth/passkeys/routes'
 import { handleRecoveryCodeRequest, handleRecoveryRequest } from './auth/recovery-routes'
 import { handleDesktopAuthRequest } from './auth/desktop-routes'
 import { handleSessionRequest } from './auth/routes'
+import { handlePasswordRequest } from './auth/password-routes'
+import { validateOpaqueSetup, type OpaqueSetup } from './auth/password/proof'
+import type { SignupOpaqueServer } from './auth/password/signup-credential'
 import { authResponse, applyPrivateResponseHeaders } from './http/response'
 
 export interface Stage0BackendResources {
@@ -28,13 +32,16 @@ export interface Stage0BackendResources {
   /** Network seams are server-owned, never selected by HTTP fields or env flags. */
   providerFetch?: CustomFetch
   turnstileFetch?: SamlHttpDependencies['turnstileFetch']
+  /** Trusted composition only, never from a request or ordinary feature flag. */
+  password?: { setup: OpaqueSetup; ticketKey: Uint8Array; server: SignupOpaqueServer }
+  defer?: (work: Promise<unknown>) => void
 }
 export interface Stage0Backend {
   fetch(request: Request, trustedIp: string): Promise<Response>
   browser(request: Request, trustedIp: string): Promise<Response>
   desktop(request: Request, trustedIp: string): Promise<Response>
 }
-type Kind = 'oidc' | 'saml' | 'passkey' | 'recovery_codes' | 'recovery' | 'handoff' | 'session' | 'organization' | 'invitation' | 'staff'
+type Kind = 'oidc' | 'saml' | 'passkey' | 'password' | 'recovery_codes' | 'recovery' | 'handoff' | 'session' | 'organization' | 'invitation' | 'staff'
 
 function route(path: string, transport: Principal['transport']): Kind | null {
   if (transport === 'browser') {
@@ -42,6 +49,7 @@ function route(path: string, transport: Principal['transport']): Kind | null {
       || /^\/api\/v1\/auth\/(prelogin|enrollment(?:\/(contact|confirm))?)$/.test(path)) return 'oidc'
     if (/^\/api\/v1\/auth\/saml\/(start|link|callback|enrollment(?:\/(contact|confirm))?)$/.test(path)) return 'saml'
     if (/^\/api\/v1\/auth\/passkeys\/(register|login|step-up)\/(start|finish)$/.test(path)) return 'passkey'
+    if (/^\/api\/v1\/auth\/password\/(login|signup|reset)\/(start|status|confirm|registration|proof|finish)$/.test(path)) return 'password'
     if (path === '/api/v1/auth/recovery/codes') return 'recovery_codes'
     if (path === '/api/v1/auth/recovery/consume') return 'recovery'
     if (path === '/api/v1/auth/desktop/approve') return 'handoff'
@@ -51,7 +59,8 @@ function route(path: string, transport: Principal['transport']): Kind | null {
   if (/^\/api\/v1\/invitations\/(preview|accept)$/.test(path)
     || /^\/api\/v1\/organizations\/[^/]+\/invitations(?:\/[^/]+(?:\/(resend|revoke))?)?$/.test(path)) return 'invitation'
   if (/^\/api\/v1\/organizations\/[^/]+\/(memberships(?:\/[^/]+(?:\/(grants|volunteer-grants|revoke))?)?|ownership-transfer(?:\/[^/]+(?:\/(accept|revoke))?)?)$/.test(path)) return 'staff'
-  if (/^\/api\/v1\/organizations\/[^/]+\/volunteers(?:\/search)?$/.test(path)) return 'organization'
+  if (/^\/api\/v1\/organizations\/[^/]+\/event-drafts$/.test(path)) return 'organization'
+  if (/^\/api\/v1\/organizations\/[^/]+\/volunteers(?:\/[^/]+)?$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-readiness(?:\/(?:decision|evidence))?$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-hours(?:\/[^/]+\/(?:review|history|clarification))?$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-service-history$/.test(path)) return 'organization'
@@ -87,6 +96,17 @@ function admissionKey(input: unknown): Uint8Array {
 export function createStage0Backend(bindings: Record<string, unknown>, resources: Stage0BackendResources): Readonly<Stage0Backend> {
   const config = Object.freeze(loadStage0Config(bindings))
   const budgetKey = admissionKey(bindings.AUTH_ADMISSION_KEY)
+  const candidate = resources.password
+  let password: { setup: OpaqueSetup; ticketKey: Uint8Array; server: SignupOpaqueServer } | null = null
+  if (candidate) {
+    if (config.environment === 'production' || !(candidate.ticketKey instanceof Uint8Array) || candidate.ticketKey.byteLength !== 32
+      || candidate.ticketKey.every((byte, index) => byte === budgetKey[index]) || !candidate.server
+      || typeof candidate.server.startLogin !== 'function' || typeof candidate.server.finishLogin !== 'function' || typeof candidate.server.createRegistrationResponse !== 'function') throw new Stage0Error('configuration')
+    const setup = Object.freeze({ ...candidate.setup }); validateOpaqueSetup(setup)
+    const server = Object.freeze({ startLogin: candidate.server.startLogin.bind(candidate.server), finishLogin: candidate.server.finishLogin.bind(candidate.server),
+      createRegistrationResponse: candidate.server.createRegistrationResponse.bind(candidate.server) })
+    password = { setup, ticketKey: Uint8Array.from(candidate.ticketKey), server }
+  }
   const db = resources.db
   if (typeof db?.prepare !== 'function' || typeof db?.batch !== 'function') throw new Stage0Error('configuration')
   const mailer = createAuthMailer(config, resources.email)
@@ -94,11 +114,30 @@ export function createStage0Backend(bindings: Record<string, unknown>, resources
   const clock = Object.freeze({ now: resources.clock ? resources.clock.now.bind(resources.clock) : () => Date.now() })
   const ids = Object.freeze({ next: resources.ids ? resources.ids.next.bind(resources.ids) : () => crypto.randomUUID() })
   const { providerFetch, turnstileFetch } = resources
-  const getSamlSettings = resources.getSamlSettings ?? (async () => { throw new Stage0Error('configuration') })
+  const getSamlSettings = resources.getSamlSettings ?? createSamlSettingsResolver(db, bindings)
+  const getSamlSettingsByEmail = createSamlEmailResolver(bindings, getSamlSettings)
   const turnstileSecret = bindings.TURNSTILE_SECRET_KEY as string
 
+  // Presence is a runtime fail-closed guard, not a substitute for the reviewed
+  // migration manifest, backup, exact-schema audit or rollout verification.
+  async function passwordReady(): Promise<boolean> {
+    if (!password) return false
+    const required = [
+      'table:password_credential_records', 'table:password_credential_active', 'table:password_credential_events', 'table:password_registration_transactions',
+      'table:password_login_transactions', 'table:password_signup_transactions', 'table:password_reset_transactions', 'table:password_reset_events',
+      'trigger:password_credential_record_no_update', 'trigger:password_credential_record_no_delete', 'trigger:password_credential_active_initial',
+      'trigger:password_credential_active_version', 'trigger:password_credential_active_no_delete', 'trigger:password_credential_event_no_update',
+      'trigger:password_credential_event_no_delete', 'trigger:password_registration_immutable', 'trigger:password_login_immutable', 'trigger:password_signup_immutable',
+      'trigger:password_reset_immutable', 'trigger:password_reset_events_no_update', 'trigger:password_reset_events_no_delete',
+    ]
+    try {
+      const result = await db.prepare(`SELECT count(*) AS n FROM sqlite_master WHERE type||':'||name IN (${required.map(() => '?').join(',')})`).bind(...required).first<{ n: number }>()
+      return result?.n === required.length
+    } catch { return false }
+  }
+
   async function serve(transport: Principal['transport'], request: Request, trustedIp: string): Promise<Response> {
-    const ctx: RequestContext = { db, config, clock, ids, mailer, requestId: crypto.randomUUID() }
+    const ctx: RequestContext = { db, config, clock, ids, mailer, requestId: crypto.randomUUID(), defer: resources.defer }
     let response: Response
     try {
       // A server input is required even for reads: do not silently collapse a
@@ -112,9 +151,12 @@ export function createStage0Backend(bindings: Record<string, unknown>, resources
       if (url.hash || (url.search && !callbackQuery && !(kind === 'organization' && request.method === 'GET'))) throw new Stage0Error('invalid_input')
       const admission = { budgetKey, trustedIp }
       switch (kind) {
-        case 'oidc': response = await handleOidcRequest(ctx, request, { ...admission, turnstileSecret, turnstileSiteKey: typeof bindings.TURNSTILE_SITE_KEY === 'string' ? bindings.TURNSTILE_SITE_KEY : undefined, getSettings, providerFetch, turnstileFetch }); break
-        case 'saml': response = await handleSamlRequest(ctx, request, { ...admission, turnstileSecret, getSettings: getSamlSettings, turnstileFetch }); break
+        case 'oidc': response = await handleOidcRequest(ctx, request, { ...admission, turnstileSecret, turnstileSiteKey: typeof bindings.TURNSTILE_SITE_KEY === 'string' ? bindings.TURNSTILE_SITE_KEY : undefined, passwordEnabled: url.pathname === '/api/v1/auth/prelogin' && await passwordReady(), getSettings, providerFetch, turnstileFetch }); break
+        case 'saml': response = await handleSamlRequest(ctx, request, { ...admission, turnstileSecret, getSettings: getSamlSettings, getSettingsByEmail: getSamlSettingsByEmail, turnstileFetch }); break
         case 'passkey': response = await handlePasskeyRequest(ctx, request, { ...admission, turnstileSecret, turnstileFetch }); break
+        case 'password':
+          if (!password || !await passwordReady()) throw new Stage0Error('not_found')
+          response = await handlePasswordRequest(ctx, request, { ...admission, ...password, turnstileSecret, turnstileFetch }); break
         case 'recovery_codes': response = await handleRecoveryCodeRequest(ctx, request); break
         case 'recovery': response = await handleRecoveryRequest(ctx, request, admission); break
         case 'handoff': response = await handleDesktopAuthRequest(ctx, request, trustedIp, budgetKey); break

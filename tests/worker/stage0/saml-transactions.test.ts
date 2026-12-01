@@ -42,6 +42,27 @@ it('allows exactly one concurrent callback to create a session and audit', async
   expect(await f.execute('SELECT count(*) AS n FROM sessions').first('n')).toBe(1)
   expect(await f.execute('SELECT count(*) AS n FROM audit_events').first('n')).toBe(1)
 })
+it('binds assertion-only signature policy to the initial transaction', async () => {
+  const attempt = await flow()
+  await expect(completeSamlTransaction(f.ctx, { ...settings, signatureRequirement: 'assertion' }, attempt.input, '127.0.0.1', key)).rejects.toMatchObject({ code: 'unauthenticated' })
+  expect((await finish(attempt.input)).kind).toBe('signed_in')
+})
+it('prevents replay of a signed assertion even if an unsigned response ID changes', async () => {
+  const configured = { ...settings, signatureRequirement: 'assertion' as const }
+  const start = await startSamlTransaction(f.ctx, configured, { purpose: 'login', ip: '127.0.0.1' }, key)
+  const url = new URL(start.authorizationUrl), xml = inflateRawSync(Buffer.from(url.searchParams.get('SAMLRequest')!, 'base64')).toString()
+  const requestId = /\bID="([^"]+)"/.exec(xml)![1]
+  const response = signedSamlResponse({ now, callback: f.ctx.config.origin + '/api/v1/auth/saml/callback', audience: settings.audience, requestId, responseSigned: false })
+  const input = { relayState: url.searchParams.get('RelayState')!, browserBinding: start.browserBinding, response: encodedSaml(response) }
+  expect((await completeSamlTransaction(f.ctx, configured, input, '127.0.0.1', key)).kind).toBe('signed_in')
+  await expect(completeSamlTransaction(f.ctx, configured, { ...input, response: encodedSaml(response.replace('_response-one', '_changed-response')) }, '127.0.0.1', key)).rejects.toThrow()
+  const another = await startSamlTransaction(f.ctx, configured, { purpose: 'login', ip: '127.0.0.1' }, key)
+  const nextUrl = new URL(another.authorizationUrl), nextXml = inflateRawSync(Buffer.from(nextUrl.searchParams.get('SAMLRequest')!, 'base64')).toString()
+  const nextId = /\bID="([^"]+)"/.exec(nextXml)![1]
+  const reused = signedSamlResponse({ now, callback: f.ctx.config.origin + '/api/v1/auth/saml/callback', audience: settings.audience, requestId: nextId, responseId: '_different-response', assertionId: '_assertion-one', responseSigned: false })
+  await expect(completeSamlTransaction(f.ctx, configured, { relayState: nextUrl.searchParams.get('RelayState')!, browserBinding: another.browserBinding, response: encodedSaml(reused) }, '127.0.0.1', key)).rejects.toThrow()
+  expect(await f.execute('SELECT count(*) AS n FROM sessions').first('n')).toBe(1)
+})
 it('rejects swapped browser, RelayState and signed request evidence without consuming the valid request', async () => {
   const a = await flow(), b = await flow()
   for (const input of [{ ...a.input, browserBinding: b.input.browserBinding }, { ...a.input, relayState: b.input.relayState }, { ...a.input, response: b.input.response }]) await expect(finish(input)).rejects.toThrow()

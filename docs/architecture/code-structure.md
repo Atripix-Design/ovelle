@@ -1,7 +1,7 @@
 # Code structure contract
 
 This contract applies to all maintained Ovelle code: applications, shared packages,
-Worker backend, scripts, tests and design tooling. Existing Figma and runtime
+Worker backend, scripts, tests and design tooling. Existing Penpot and runtime
 verification requirements still apply. Passing the automated gate proves only the
 mechanical properties it checks, not that the whole codebase has good abstractions.
 
@@ -28,7 +28,7 @@ cleanup. Preserve current live-session SQL guards and transactional invariants.
   It must not import app code, backend policy, Node or Electron capabilities.
 - Shared app code owns routing-independent application composition and data loading.
   Web and renderer code may consume it; it cannot depend on either consumer.
-- Desktop main and preload own native capabilities. Renderer code cannot import
+- Desktop main and preload own native capabilities. The desktop-local-workflow zone composes the existing backend transport and domain against an isolated local database; it cannot select a hosted credential or endpoint. Renderer code cannot import
   them, even through type-only imports. Shared transport contracts should be
   platform-independent when extracted.
 - Worker code cannot import frontend, test or tooling implementations.
@@ -93,7 +93,7 @@ requires a removal condition. Preserve unrelated work.
 
 Run `npm run check:architecture` and `npm run test:architecture` for structural
 changes. Run relevant type checks and behavior tests; use integration tests for
-storage/native boundaries and existing Figma/loaded/skeleton checks for components.
+storage/native boundaries and relevant design-source/loaded/skeleton checks for components.
 A refactor must retain observable behavior, not merely compile. Never weaken tests
 or mock away the boundary used to claim success. Distinguish local, fixture, CI and
 live evidence. All CI remains self-hosted.
@@ -215,4 +215,4 @@ assembly. Predicate callbacks remain responsible for their live SQL conditions.
 including RGB channels, without changing the theme selectors or CSS layer. Package
 checks/builds reject drift; only the explicit generation command writes the artifact.
 Generator tests cover independent color conversions and invalid/colliding names.
-This does not establish current Figma parity or permit skipping design-source review.
+This does not establish current Penpot parity or permit skipping design-source review.

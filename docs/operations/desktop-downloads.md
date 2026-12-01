@@ -47,3 +47,31 @@ Desktop release and website deployment do not write database schemas. If a new
 environment needs download email, an authorized D1 operator applies
 `migrations/0001_download_email_limits.sql` separately using database-scoped
 credentials. Direct desktop downloads do not depend on email readiness.
+
+### Apple silicon development updater
+
+The per-user LaunchAgent checks development every 30 seconds. It waits for
+successful delivery of the branch head, then verifies the signed manifest and
+caches the package while Ovelle is busy. A cached package is verified again
+before mounting. The app grants a restart only after rechecking workspace
+state. An idle directory or schedule can restart while its window is in the
+background. Setup drafts, editors, dialogs, and native workflow commands defer
+replacement. A previously running app reopens in the background, and the
+previous bundle is retained for recovery.
+
+An owner can opt in on a specific Mac by setting
+`OVELLE_DEVELOPMENT_AUTO_QUIT=1` in that LaunchAgent. After package verification,
+the updater can request a normal macOS quit even when the app's restart gate
+declines. A declined quit leaves the installed bundle in place. Enable this
+only when app drafts can be discarded during an update.
+
+
+### Returning from browser sign-in
+
+After device approval and the loopback exchange, the browser displays **Open
+Ovelle**. Clicking it opens the installed app through the OS-registered
+`ovelle://open` handler. Chrome may prompt before launching the handler, subject
+to its settings and prior choices. The link brings Ovelle forward and never
+contains authentication data. If the browser does not launch the app, switch back
+to the app manually. The Mac bundle declares the protocol. The Windows portable
+build registers its launcher when first run.

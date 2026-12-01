@@ -2,6 +2,7 @@ import { browserTransport } from './browser-transport'
 import { inflateRawSync } from 'node:zlib'
 import type { RequestContext } from '../../../src/cloudflare/stage0/contracts'
 import { handleSamlRequest } from '../../../src/cloudflare/stage0/auth/saml/routes'
+import { createSamlEmailResolver, createSamlSettingsResolver } from '../../../src/cloudflare/stage0/auth/saml/settings'
 import { beginPrelogin } from '../../../src/cloudflare/stage0/auth/prelogin'
 import { handleSessionRequest } from '../../../src/cloudflare/stage0/auth/routes'
 import { encodedSaml, signedSamlResponse, persistent, publicKey, samlIssuer } from './saml-fixture'
@@ -58,15 +59,17 @@ export default { async fetch(request: Request, env: FixtureEnv): Promise<Respons
   if (['/', '/account', '/account/sign-in', '/account/enroll', '/account/verify-contact'].includes(url.pathname)) return html('')
   const ctx: RequestContext = { db: env.DB, config: { environment: 'development', origin: env.ORIGIN, rpId: 'dev.ovelle.org',
     emailFrom: 'fixture@example.test', enabled: false, passwordDecision: 'pending' }, clock: { now: Date.now }, ids: { next: () => crypto.randomUUID() },
-    requestId: crypto.randomUUID(), mailer: { async send(message) { mail.push({ url: message.url }); return { status: 'accepted', providerId: 'fixture-only' } } } }
+    requestId: crypto.randomUUID(), mailer: { async send(message) { if (message.url) mail.push({ url: message.url }); return { status: 'accepted', providerId: 'fixture-only' } } } }
   if (url.pathname === '/api/v1/auth/prelogin') {
     const initial = await beginPrelogin(ctx, request, key)
-    return Response.json({ csrfToken: initial.csrfToken }, { headers: { 'Set-Cookie': initial.cookie } })
+    return Response.json({ csrfToken: initial.csrfToken, siteKey: 'fixture-site-key' }, { headers: { 'Set-Cookie': initial.cookie } })
   }
   // Independent sequential scenarios use distinct trusted TEST-NET clients;
   // application quotas are unchanged and remain covered by D1 route tests.
+  const getSettings = createSamlSettingsResolver(env.DB, { AUTH_SAML_PROFILES: JSON.stringify([settings]) })
+  const getSettingsByEmail = createSamlEmailResolver({ AUTH_SAML_EMAIL_DOMAINS: JSON.stringify([{ domain: 'example.test', connectionId: 'saml-a' }]) }, getSettings)
   if (url.pathname.startsWith('/api/v1/auth/saml/')) return handleSamlRequest(ctx, request, { budgetKey: key, trustedIp: `192.0.2.${client}`,
-    turnstileSecret: 'fixture-only', getSettings: async () => settings,
+    turnstileSecret: 'fixture-only', getSettings, getSettingsByEmail,
     turnstileFetch: async () => Response.json({ success: true, hostname: 'dev.ovelle.org', action: 'saml_login', challenge_ts: new Date().toISOString() }) })
   return handleSessionRequest(ctx, request, 'browser')
 } }

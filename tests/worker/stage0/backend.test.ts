@@ -53,6 +53,27 @@ it('validates hosted configuration, mail binding and canonical stable admission 
   expect(() => createStage0Backend(backendEnv(), { db: f.db, email: {} as typeof email })).toThrowError('configuration')
 })
 
+it('advertises password only for trusted development composition with the complete schema', async () => {
+  const server = { createRegistrationResponse: () => ({ registrationResponse: 'G'.repeat(86) }),
+    startLogin: () => ({ serverLoginState: 'T'.repeat(171), loginResponse: 'L'.repeat(427) }), finishLogin: () => ({ sessionKey: 'K'.repeat(86) }) }
+  const password = { setup: { id: 'fixture', secret: 'S'.repeat(171) }, ticketKey: new Uint8Array(32).fill(7), server }
+  const resources = { db: f.db, email, clock: f.ctx.clock, ids: f.ctx.ids }
+  const without = createStage0Backend(backendEnv(), resources)
+  expect(await (await without.browser(req('/api/v1/auth/prelogin'), ip)).json()).not.toHaveProperty('passwordEnabled')
+  expect((await without.browser(req('/api/v1/auth/password/login/start', 'POST'), ip)).status).toBe(404)
+  const app = createStage0Backend(backendEnv(), { ...resources, password })
+  expect(await (await app.browser(req('/api/v1/auth/prelogin'), ip)).json()).toHaveProperty('passwordEnabled', true)
+  expect((await app.browser(req('/api/v1/auth/password/login/start', 'OPTIONS'), ip)).status).toBe(405)
+  expect((await app.desktop(req('/api/v1/auth/password/login/start', 'OPTIONS'), ip)).status).toBe(404)
+  await f.execute('DROP TRIGGER password_reset_events_no_delete').run()
+  expect(await (await app.browser(req('/api/v1/auth/prelogin'), ip)).json()).not.toHaveProperty('passwordEnabled')
+  expect((await app.browser(req('/api/v1/auth/password/login/start', 'POST'), ip)).status).toBe(404)
+  expect(() => createStage0Backend(backendEnv(), { ...resources, password: { ...password, ticketKey: new Uint8Array(32).fill(29) } })).toThrowError('configuration')
+  expect(() => createStage0Backend(backendEnv(), { ...resources, password: { ...password, setup: { id: 'bad setup', secret: 'S'.repeat(171) } } })).toThrowError('configuration')
+  const production = { ...backendEnv(), APP_ENV: 'production', AUTH_ORIGIN: 'https://ovelle.org', AUTH_RP_ID: 'ovelle.org' }
+  expect(() => createStage0Backend(production, { ...resources, password })).toThrowError('configuration')
+})
+
 it('routes every existing adapter family without exposing browser-only ceremonies to the native surface', async () => {
   const app = backend()
   for (const path of [...browserPaths, ...sharedPaths]) expect((await app.browser(req(path, 'OPTIONS'), ip)).status, path).toBe(405)

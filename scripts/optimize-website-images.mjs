@@ -14,7 +14,9 @@ const all = await files(root);
 // The Worker and sent emails reference these stable URLs outside Vite's
 // bundles. Keep their exact filenames and email-client-compatible formats.
 const emailAssets = path.join(root, 'email') + path.sep;
-const images = all.filter(file => !file.startsWith(emailAssets) && /\.(png|jpe?g)$/i.test(file));
+// Format is part of the browser fallback contract via <link type="image/png">.
+const pngFavicon = path.join(root, 'favicon-32.png');
+const images = all.filter(file => file !== pngFavicon && !file.startsWith(emailAssets) && /\.(png|jpe?g)$/i.test(file));
 const unsupported = all.filter(file => /\.(gif|tiff?|bmp)$/i.test(file));
 if (unsupported.length) throw new Error(`Unsupported images require review: ${unsupported.join(', ')}`);
 const replacements = new Map();

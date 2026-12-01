@@ -14,11 +14,16 @@
     "assets",
     "src/base.css",
     "src/controls.css",
+    "src/file-upload.css",
+    "src/workspace-folio.css",
+    "src/records.css",
+    "src/account-menu.css",
     "src/composites.css",
     "src/content.css",
     "src/github-link.css",
     "src/website.css",
-    "src/site-footer.css"
+    "src/site-footer.css",
+    "src/launch-view.css"
   ],
   "exports": {
     ".": {

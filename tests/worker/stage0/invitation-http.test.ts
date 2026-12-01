@@ -14,7 +14,7 @@ function request(path=root,method='GET',body?:unknown,session=owner,extra:Record
 }
 async function send(req:Request,transport:'browser'|'desktop'='browser'){return handleStaffInvitationRequest(f.ctx,req,transport,deps)}
 async function create(){const response=await send(request(root,'POST',{email:'new@example.test',preset:'coordinator',grants:[{action:'program.read',scope:{kind:'program_location',programId:'a1'}}]}));expect(response.status).toBe(201);return await response.json() as {id:string;version:number}}
-const secret=()=>new URL(f.ctx.sent.at(-1)!.url).hash.slice('#token='.length)
+const secret=()=>new URL(f.ctx.sent.at(-1)!.url!).hash.slice('#token='.length)
 beforeEach(async()=>{
   key=0;f=await databaseFixture()
   owner=await issueSession(f.ctx,{accountId:'a',method:'passkey'},'browser')

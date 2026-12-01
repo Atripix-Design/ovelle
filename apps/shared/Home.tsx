@@ -59,6 +59,7 @@ export default function Home({ desktop = false, emailSender, loadReleases, addit
   const stars = useGitHubStars();
   const [releases, setReleases] = useState<DesktopRelease[]>([]), [loading, setLoading] = useState(!desktop || !!loadReleases), [releaseError, setReleaseError] = useState(false);
   useEffect(() => { if (desktop && !loadReleases) return; const controller = new AbortController(); const catalog = loadReleases ? loadReleases() : fetch('/api/releases', { signal: controller.signal }).then(async response => { if (!response.ok) throw new Error('catalog'); const result = await response.json(); if (!Array.isArray(result.releases)) throw new Error('catalog'); return result.releases as DesktopRelease[]; }); catalog.then(result => { if (!controller.signal.aborted) setReleases(result); }).catch(error => { if (error.name !== 'AbortError' && !controller.signal.aborted) setReleaseError(true); }).finally(() => { if (!controller.signal.aborted) setLoading(false); }); return () => controller.abort(); }, [desktop, loadReleases]);
+  const onSite = exampleRoster.filter(person => person.present).length;
   const links = [{ label: 'Home', href: '#home', current: true }, { label: 'Features', href: '#connected' }, { label: 'Download', href: '#download' }];
   return <OvelleProvider theme="light" glassFrost={35}><div className="home" data-environment={environment} onClick={event => { const anchor = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[href^="#"]'); if (anchor?.hash && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); scrollToSection(anchor.hash.slice(1)); } }}>
     <main id="home" tabIndex={-1}>
@@ -72,7 +73,10 @@ export default function Home({ desktop = false, emailSender, loadReleases, addit
         <div className="home-app-tabs">
           {excerptTabs.map(label => <span key={label} data-current={label === 'Day-of roster' || undefined}>{label}</span>)}
         </div>
-        <details className="home-app-scope"><summary>Workspace scope</summary></details>
+        <header className="home-app-roster-heading">
+          <h3>Riverside cleanup</h3>
+          <p>{onSite} on site · {exampleRoster.length - onSite} expected</p>
+        </header>
         <ul className="home-app-roster">
           {exampleRoster.map(({ name, role, present }) => <li className="home-app-row" key={name}>
             <div className="home-app-person"><strong>{name}</strong><span>{role} · ready</span></div>
@@ -107,7 +111,7 @@ export default function Home({ desktop = false, emailSender, loadReleases, addit
         <div className="home-companion-stage"><CompanionExcerpt/></div>
       </div>
     </section>
-    <section id="questions" tabIndex={-1} className="home-questions"><SectionLabel>Questions</SectionLabel><h2>A few things you might be wondering.</h2><FAQRow number="01" question="How do I install Ovelle?" answer="On Mac, open the download and move Ovelle.app to Applications. Older ZIP downloads need to be unzipped first. On Windows, open the downloaded EXE."/><FAQRow number="02" question="How do I get help with Ovelle?" answer={<>Email <a href="mailto:support@ovelle.org">support@ovelle.org</a> for help installing or using the desktop app.</>}/><FAQRow number="03" question="Why should I choose you?" answer="Ovelle brings volunteer coordination and follow-up together in one desktop workspace for Mac and Windows."/></section>
+    <section id="questions" tabIndex={-1} className="home-questions"><SectionLabel>Questions</SectionLabel><h2>A few things you might be wondering.</h2><FAQRow number="01" question="How do I install Ovelle?" answer="On Mac, open the download and move Ovelle.app to Applications. Older ZIP downloads need to be unzipped first. On Windows, open the downloaded EXE."/><FAQRow number="02" question="Can I try Ovelle without an account?" answer="Yes. Choose Continue as a guest during desktop setup to open a workspace on your device. Guest records stay on that device."/><FAQRow number="03" question="Why should I choose you?" answer="Ovelle brings volunteer coordination and follow-up together in one desktop workspace for Mac and Windows."/></section>
     <section id="download" tabIndex={-1} className="home-download"><div className="home-download-options"><LoadingBoundary loading={loading} label="Loading available desktop downloads"><DeviceAwareDownloadCTA releases={releases.filter(release => release.available)}/></LoadingBoundary>{!loading && !releases.some(release => release.available) && <p role="status" className="home-release-note">{releaseError ? "Downloads are temporarily unavailable. Please try again later." : "No desktop builds are available yet."}</p>}</div><EmailDownloadLink className="home-download-mobile" onSend={emailSender ?? (async email => { const response = await fetch("/api/download-email", { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) }); if (!response.ok || !(await response.json()).sent) throw new Error('Email delivery unavailable'); })}/></section>
     </main>
     <SiteFooter homeHref="#home" tideMotion="static" groups={[footerProduct, footerResources(desktop, additionalFooterLinks)]}/>

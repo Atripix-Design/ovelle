@@ -1,0 +1,1 @@
+The workspace pantry photo is [People Preparing Food Packs](https://www.pexels.com/photo/people-preparing-food-packs-6995247/) by Julia M Cameron, used under the [Pexels License](https://www.pexels.com/license/). The packaged crop is the fallback when a shift or event has no uploaded banner.

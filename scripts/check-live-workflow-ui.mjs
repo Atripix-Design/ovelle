@@ -22,7 +22,8 @@ try {
           case 'organizations': return { organizations: [{ id: 'org', name: 'Org' }], nextCursor: null }
           case 'programs': return { programs: [{ id: 'p', name: 'Program' }] }
           case 'locations': return { locations: [{ id: 'l', name: 'Location' }] }
-          case 'schedule': return { occurrences: [{ id: 's', title: 'Shift', startsAt: 1700000000000, endsAt: 1700003600000, capacity: 2, assigned: 1, held: 0 }, ...(window.fixtureDraft ? [window.fixtureDraft] : [])], nextCursor: null }
+          case 'eventDrafts': return { events: [] }
+          case 'schedule': return { occurrences: [{ id: 's', title: 'Shift', startsAt: 1800010800000, endsAt: 1800014400000, status: 'published', canEdit: 1, canMove: 0, capacity: 2, assigned: 1, held: 0 }, ...(window.fixtureDraft ? [window.fixtureDraft] : [])], nextCursor: null }
           case 'createOccurrence': window.fixtureDraft = { id: 'draft', title: input.title, startsAt: input.startsAt, endsAt: input.endsAt, capacity: input.capacity, assigned: 0, held: 0, status: 'draft' }; return { id: 'draft' }
           case 'occurrence': return { roles: window.fixtureRoles, criteria: window.fixtureCriteria, truncated: false, criteriaTruncated: false }
           case 'createRole': window.fixtureRoles.push({ id: 'role', name: input.name, capacity: input.capacity }); return { id: 'role' }
@@ -60,16 +61,17 @@ try {
     await page.setViewportSize({ width: 1100, height: 850 })
   }
   await page.goto(process.env.OVELLE_DESKTOP_PREVIEW_URL || 'http://127.0.0.1:5175/', { waitUntil: 'networkidle' })
-  await page.getByLabel('Organization').selectOption('org')
-  await page.getByLabel('Program').selectOption('p')
-  await page.getByLabel('Location').selectOption('l')
+  const openPage = name => page.getByRole('navigation', { name: 'Workspace', exact: true }).getByRole('button', { name, exact: true }).click()
+  await openPage('Schedule')
+  await page.getByRole('button', { name: 'Agenda', exact: true }).click()
+  await page.getByRole('button', { name: 'New shift', exact: true }).click()
   await checkWidths()
   await page.getByLabel('Title', { exact: true }).fill('New shift')
   await page.getByLabel('Start', { exact: true }).fill('2027-01-10T10:00')
   await page.getByLabel('End', { exact: true }).fill('2027-01-10T12:00')
   await page.getByLabel('Capacity', { exact: true }).fill('2')
   await page.getByRole('button', { name: 'Create draft' }).click()
-  await page.getByRole('button', { name: /New shift.*Set up draft/ }).click()
+  await page.getByRole('dialog', { name: 'Edit shift draft' }).waitFor()
   await page.getByLabel('Role name').fill('Packer')
   await page.getByRole('button', { name: 'Add role' }).click()
   await page.getByLabel('Role for requirement').selectOption('role')
@@ -80,7 +82,8 @@ try {
   assert.equal((await page.evaluate(() => window.fixtureCalls)).filter(call => call.operation === 'publishOccurrence').length, 0)
   await page.getByRole('button', { name: 'Confirm publication' }).click()
   await page.waitForFunction(() => window.fixtureCalls.some(call => call.operation === 'publishOccurrence'))
-  await page.getByRole('button', { name: 'Readiness' }).click()
+  await openPage('Volunteers')
+  await page.getByRole('button', { name: 'Readiness', exact: true }).click()
   await page.getByRole('button', { name: /Avery.*Shift/ }).click()
   await checkWidths()
   await page.getByRole('button', { name: 'Record evidence for Waiver' }).click()
@@ -107,7 +110,8 @@ try {
   await page.getByRole('button', { name: 'Confirm assignment' }).click()
   await page.waitForFunction(() => window.fixtureCalls.some(call => call.operation === 'assign'))
   await page.getByRole('button', { name: 'Schedule' }).click()
-  await page.getByRole('button', { name: /Shift.*Open roster/ }).click()
+  await page.getByRole('button', { name: 'Shift', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Edit shift' }).getByRole('button', { name: 'Roster', exact: true }).click()
   await checkWidths()
   await page.getByRole('button', { name: 'Check in' }).click()
   await page.getByRole('button', { name: 'Check out' }).click()
@@ -128,7 +132,9 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Schedule' }).isDisabled(), true)
   const submitted = (await page.evaluate(() => window.fixtureCalls)).find(call => call.operation === 'submitHours')
   assert.equal(submitted.breakMinutes, 15); assert.equal(submitted.endAt - submitted.startAt, 120 * 60000)
-  await page.getByRole('button', { name: 'Readiness' }).click()
+  await openPage('Volunteers')
+  await page.getByRole('button', { name: 'Readiness', exact: true }).click()
+  await page.getByRole('button', { name: 'New volunteer', exact: true }).click()
   await page.getByLabel('Volunteer name').fill('Jordan')
   await page.getByRole('button', { name: 'Search existing volunteers' }).click()
   await page.getByText('No matches found in this scope.').waitFor()
@@ -140,6 +146,7 @@ try {
   await page.getByLabel('Review role').selectOption('role')
   await page.getByRole('button', { name: 'Open review' }).click()
   await page.waitForFunction(() => window.fixtureCalls.some(call => call.operation === 'openReadiness'))
+  await openPage('Schedule')
   await page.getByRole('button', { name: 'Coverage' }).click()
   await page.getByText('1/2 assigned', { exact: false }).waitFor()
   await page.getByRole('button', { name: 'Prepare offer' }).click()
@@ -159,10 +166,10 @@ try {
   await page.waitForFunction(() => window.fixtureCalls.some(call => call.operation === 'confirmOffer'))
   const acceptance = (await page.evaluate(() => window.fixtureCalls)).find(call => call.operation === 'confirmOffer')
   assert.equal(acceptance.offerId, 'offer'); assert.equal(acceptance.confirmationNote, 'Accepted by phone')
-  await page.getByRole('button', { name: 'Hours review' }).click()
-  await page.getByRole('button', { name: /Avery.*Shift/ }).click()
+  await openPage('Service hours')
+  await page.getByRole('button', { name: 'Avery', exact: true }).click()
   await checkWidths()
-  await page.getByRole('button', { name: 'Review approval' }).click()
+  await page.getByRole('button', { name: 'Approve hours', exact: true }).click()
   assert.equal((await page.evaluate(() => window.fixtureCalls)).filter(call => call.operation === 'reviewHours').length, 0)
   await page.getByRole('button', { name: 'Confirm approval' }).click()
   await page.waitForFunction(() => window.fixtureCalls.some(call => call.operation === 'reviewHours'))
@@ -175,23 +182,42 @@ try {
     window.ovelleWorkflow = { status: async () => ({ signedIn: true }), request: async input => {
       window.setupCalls.push(input)
       if (input.operation === 'organizations') return { organizations: window.setupCalls.some(call => call.operation === 'createOrganization') ? [{ id: 'new-org', name: 'New organization' }] : [], nextCursor: null }
-      if (input.operation === 'createOrganization') return { id: 'new-org' }
+      if (input.operation === 'createOrganization') return { id: 'new-org', name: input.name }
+      if (input.operation === 'programs') return { programs: [{id: 'program', name: 'Food pantry'}] }
+      if (input.operation === 'locations') return { locations: [] }
+      if (input.operation === 'createLocation') {
+        if (window.setupCalls.filter(call => call.operation === 'createLocation').length === 1) throw Error('Response lost')
+        return { id: 'service-location', name: input.name }
+      }
+      if (input.operation === 'schedule') return { occurrences: [], nextCursor: null }
+      if (input.operation === 'hours') return { submissions: [], nextCursor: null }
       throw Error('Unexpected request')
     } }
   })
   await newAccount.goto(process.env.OVELLE_DESKTOP_PREVIEW_URL || 'http://127.0.0.1:5175/', { waitUntil: 'networkidle' })
+  await newAccount.getByRole('heading', { name: 'Create your organization', exact: true }).waitFor()
   await newAccount.getByLabel('Organization name').fill('New organization')
   await newAccount.getByLabel('Organization contact email').fill('team@example.test')
-  await newAccount.getByLabel('Time zone').fill('America/New_York')
+  await newAccount.route('https://photon.komoot.io/api/**', route => route.abort())
+  await newAccount.getByLabel('Home office address').fill('123 Main Street')
   await newAccount.getByRole('button', { name: 'Continue', exact: true }).click()
-  await newAccount.getByLabel('First program').fill('Food pantry')
-  await newAccount.getByLabel('First location').fill('Main site')
+  await newAccount.getByLabel('Program title').fill('Food pantry')
+  await newAccount.getByLabel('Event address').fill('2 Event Street')
   await newAccount.getByRole('button', { name: 'Review details' }).click()
   assert.equal((await newAccount.evaluate(() => window.setupCalls)).filter(call => call.operation === 'createOrganization').length, 0)
   await newAccount.getByRole('button', { name: 'Create organization', exact: true }).click()
-  await newAccount.getByRole('option', { name: 'New organization' }).waitFor({ state: 'attached' })
+  await newAccount.locator('header.workflow-topbar').getByText('New organization', { exact: true }).waitFor()
+  await newAccount.getByRole('heading', { name: 'Today', exact: true }).waitFor()
   const created = (await newAccount.evaluate(() => window.setupCalls)).find(call => call.operation === 'createOrganization')
-  assert.equal(created.firstProgram, 'Food pantry'); assert.equal(created.timeZone, 'America/New_York')
+  assert.equal(created.firstProgram, 'Food pantry'); assert.equal(created.timeZone, await newAccount.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)); assert.equal(created.officeAddress, '123 Main Street')
+  await newAccount.getByRole('navigation', { name: 'Workspace', exact: true }).getByRole('button', { name: 'Schedule', exact: true }).click()
+  await newAccount.getByLabel('Service location name').fill('Community pantry')
+  await newAccount.getByRole('button', { name: 'Add location', exact: true }).click()
+  await newAccount.getByRole('button', { name: 'Retry adding location' }).click()
+  await newAccount.waitForFunction(() => window.setupCalls.filter(call => call.operation === 'createLocation').length === 2)
+  const locations = (await newAccount.evaluate(() => window.setupCalls)).filter(call => call.operation === 'createLocation')
+  assert.equal(locations[0].idempotencyKey, locations[1].idempotencyKey)
+  assert.equal(locations[1].name, 'Community pantry')
   await newAccount.close()
   const unavailable = await browser.newPage()
   await unavailable.addInitScript(() => { window.ovelleWorkflow = { status: async () => { throw Error('No handler') } } })

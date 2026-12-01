@@ -1,0 +1,250 @@
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { access, mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { _electron } from 'playwright'
+import { assertWorkspaceRail } from './assert-workspace-rail.mjs'
+
+const require = createRequire(import.meta.url)
+const userData = await mkdtemp(join(tmpdir(), 'ovelle-fbla-e2e-'))
+const app = await _electron.launch({
+  executablePath: require('electron'),
+  args: [fileURLToPath(new URL('../apps/desktop/out/main/index.js', import.meta.url)),
+    `--user-data-dir=${userData}`, '--disable-dev-shm-usage'],
+})
+try {
+  const page = await app.firstWindow()
+  const toggle = page.getByRole('button', { name: 'FBLA Demo', exact: true })
+  const account = page.getByRole('button', { name: 'Account menu', exact: true })
+  const setup = page.locator('.fbla-setup')
+  await app.evaluate(() => { globalThis.fetch = async () => { throw new Error('FBLA demo must run offline') } })
+  await page.getByRole('heading', { name: 'Create your organization' }).waitFor()
+  await page.getByLabel('Organization name').fill('Keep this draft')
+  assert.equal(await account.count(), 0)
+
+  for (const [width, height] of [[1100, 760], [640, 480]]) {
+    await page.setViewportSize({ width, height })
+    const { x, y, width: buttonWidth, height: buttonHeight } = await toggle.boundingBox()
+    assert.ok(x < 16 && height - (y + buttonHeight) < 16)
+    assert.ok(buttonWidth > 90 && x + buttonWidth < width)
+  }
+
+  await toggle.click()
+  const pointer = setup.locator('.ov-demo-pointer')
+  const name = setup.getByLabel('Organization name')
+  await pointer.waitFor()
+  assert.equal(await setup.locator('header').getByText('FBLA demo', { exact: true }).count(), 0)
+  const cursor = pointer.locator('img')
+  assert.deepEqual(await cursor.evaluate(async image => {
+    await image.decode()
+    const bounds = image.getBoundingClientRect()
+    const anchor = image.parentElement.getBoundingClientRect()
+    return [bounds.width, bounds.height, Math.round(anchor.x - bounds.x), Math.round(anchor.y - bounds.y)]
+  }), [36, 36, 7, 7])
+  const curve = await (await page.waitForFunction(() => {
+    const tip = document.querySelector('.fbla-setup .ov-demo-pointer')
+    const flight = tip?.getAnimations().find(animation => animation.playState === 'running')
+    const frames = flight?.effect.getKeyframes()
+    if (!frames?.length) return false
+    const points = frames.map(frame => new DOMMatrixReadOnly(frame.transform))
+    const first = points[0], last = points.at(-1), middle = points[Math.floor(points.length / 2)]
+    const dx = last.m41 - first.m41, dy = last.m42 - first.m42
+    const deviation = Math.abs(dx * (middle.m42 - first.m42) - dy * (middle.m41 - first.m41)) / Math.hypot(dx, dy)
+    const box = document.querySelector('.fbla-setup #demo-setup-name').getBoundingClientRect()
+    return { deviation, endX: last.m41 - box.left, endY: last.m42 - box.top - box.height / 2 }
+  })).jsonValue()
+  assert.ok(curve.deviation > 10, 'The first flight visibly arcs away from a straight interpolation')
+  assert.ok(Math.abs(curve.endX - 17) < 1 && Math.abs(curve.endY) < 1, 'The arrow lands at the field hotspot')
+  await page.waitForFunction(() => document.querySelector('.fbla-setup #demo-setup-name').value.length > 0)
+  await name.click()
+  await setup.waitFor({ state: 'detached' })
+  await toggle.waitFor()
+  assert.equal(await page.getByLabel('Organization name').inputValue(), 'Keep this draft')
+  await page.setViewportSize({ width: 1100, height: 760 })
+  await toggle.click()
+  await setup.locator('header').click()
+  await setup.waitFor({ state: 'detached' })
+  await toggle.waitFor()
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await toggle.click()
+  await page.waitForFunction(() => document.querySelector('.fbla-setup #demo-setup-name').value.length > 0)
+  assert.equal(await pointer.evaluate(tip => tip.getAnimations().length), 0)
+  assert.equal(await cursor.evaluate(image => getComputedStyle(image).transform), 'none')
+  await name.click()
+  await setup.waitFor({ state: 'detached' })
+  await toggle.waitFor()
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+
+  const authOpened = app.waitForEvent('window', { timeout: 25_000 })
+  await toggle.click()
+  await setup.getByText('Step 2 of 3 / Event').waitFor()
+  assert.equal(await setup.getByLabel('Organization name').count(), 0)
+  await setup.getByText('Step 3 of 3 / Account').waitFor()
+  const auth = await authOpened
+  await auth.getByRole('heading', { name: 'Sign in to the FBLA demo' }).waitFor()
+  const nativeWindow = await app.browserWindow(auth)
+  const layout = await nativeWindow.evaluate(win => ({ bounds: win.getBounds(), parent: win.getParentWindow().getBounds(), modal: win.isModal() }))
+  assert.ok(layout.modal && layout.bounds.height > layout.bounds.width && layout.bounds.width <= 460)
+  assert.ok(Math.abs(layout.bounds.x + layout.bounds.width / 2 - (layout.parent.x + layout.parent.width / 2)) < 3)
+  assert.equal(await auth.evaluate(() => typeof window.ovelleWorkflow), 'undefined')
+  assert.equal(await auth.evaluate(() => window.ovelleDemoAuth.authorize('somebody-else')), false)
+  const username = auth.getByLabel('Demo username')
+  const authClosed = auth.waitForEvent('close')
+  await username.click().catch(error => { if (!auth.isClosed()) throw error })
+  await authClosed
+  await setup.waitFor({ state: 'detached' })
+  await toggle.waitFor()
+  assert.equal(await page.getByLabel('Organization name').inputValue(), 'Keep this draft')
+
+  const resumed = app.waitForEvent('window', { timeout: 25_000 })
+  await toggle.click()
+  const newAuth = await resumed
+  await newAuth.getByRole('heading', { name: 'Sign in to the FBLA demo' }).waitFor()
+  const workspace = page.locator('[data-fbla-demo]')
+  await workspace.getByRole('heading', { name: 'Today' }).waitFor()
+  await assertWorkspaceRail(page, workspace)
+  assert.equal(await workspace.getByText('FBLA demo · Sample data', { exact: true }).count(), 0)
+  assert.equal(await account.count(), 0)
+  await workspace.getByRole('heading', { name: 'Community Pantry Distribution', exact: true }).waitFor()
+  await workspace.getByRole('button', { name: 'Fresh Produce Sort' }).waitFor()
+  await workspace.getByRole('button', { name: 'Neighborhood Delivery' }).waitFor()
+  await workspace.getByRole('button', { name: 'Review 2 submissions' }).waitFor()
+  const nav = workspace.getByRole('navigation', { name: 'Workspace' })
+  await nav.getByRole('button', { name: 'Schedule', exact: true }).click()
+  const grid = workspace.getByRole('region', { name: 'Monthly schedule' })
+  const activeDays = grid.locator('td:has(.schedule-entry)')
+  const today = new Date()
+  const daysInMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate()
+  await activeDays.first().waitFor()
+  assert.equal(await grid.getByRole('columnheader').count(), 7)
+  assert.equal(await grid.locator('td:not([data-outside])').count(), daysInMonth)
+  assert.ok(await activeDays.count() >= Math.ceil(daysInMonth / 2), 'Demo includes shifts across at least half the month')
+  assert.equal(await grid.locator('time[aria-current="date"]').count(), 1)
+  await workspace.getByRole('button', { name: 'Next month', exact: true }).click()
+  const next = new Date(today.getFullYear(), today.getMonth() + 1, 1)
+  const format = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' })
+  await grid.getByRole('table', { name: format.format(next) }).waitFor()
+  await workspace.locator('.schedule-month-toolbar').getByRole('button', { name: 'Today', exact: true }).click()
+  await grid.getByRole('table', { name: format.format(today) }).waitFor()
+
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  const toolbar = workspace.locator('.schedule-month-toolbar')
+  const [monthRect, gridRect, todayRect, prevRect, nextRect, scopeRect, newShiftRect] = await Promise.all([
+    toolbar.getByRole('heading').boundingBox(), grid.boundingBox(),
+    toolbar.getByRole('button', { name: 'Today', exact: true }).boundingBox(),
+    toolbar.getByRole('button', { name: 'Previous month' }).boundingBox(),
+    toolbar.getByRole('button', { name: 'Next month' }).boundingBox(),
+    workspace.getByRole('group', { name: 'Program and service location' }).boundingBox(),
+    workspace.getByRole('button', { name: 'New shift', exact: true }).boundingBox(),
+  ])
+  assert.ok(Math.abs(monthRect.x + monthRect.width / 2 - gridRect.x - gridRect.width / 2) <= 2, 'Month centered over grid')
+  assert.ok(todayRect.x < prevRect.x && prevRect.x < monthRect.x && monthRect.x < nextRect.x)
+  assert.ok(scopeRect.x + scopeRect.width <= newShiftRect.x && Math.abs(scopeRect.y + scopeRect.height / 2 - newShiftRect.y - newShiftRect.height / 2) <= 2)
+  const sample = grid.locator('tbody tr').nth(2).locator('button.schedule-entry').first()
+  await sample.waitFor()
+  const captures = process.env.OVELLE_DEMO_CALENDAR_ARTIFACTS
+  if (captures) await page.screenshot({ path: join(captures, 'calendar-electron.png') })
+  await sample.focus()
+  await sample.press('Enter')
+  const editor = page.getByRole('dialog', { name: 'Edit shift' })
+  const title = editor.getByLabel('Shift title')
+  await title.waitFor()
+  assert.equal(await title.evaluate(node => document.activeElement === node), true)
+  assert.equal(await sample.getAttribute('aria-expanded'), 'true')
+  const panel = page.locator('.schedule-editor-popover')
+  const hasMotion = await panel.evaluate(node => getComputedStyle(node).transitionDuration !== '0s')
+  assert.equal(hasMotion, true, 'The open dialog has an anchored transition')
+  await title.fill('Temporary edit during transition')
+  await panel.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)))
+  const animatedExit = await sample.evaluate(button => {
+    button.click()
+    const dialog = document.querySelector('.schedule-editor-popover')
+    const closing = dialog.inert && !dialog.matches(':popover-open') &&
+      dialog.getAnimations().some(animation => animation.transitionProperty === 'opacity')
+    button.click()
+    return closing
+  })
+  assert.equal(animatedExit, true, 'Closing takes the panel out of interaction while retaining its exit animation')
+  assert.equal(await title.inputValue(), 'Temporary edit during transition', 'Reopening keeps unsaved edits in the same panel')
+  await page.keyboard.press('Escape')
+  await editor.waitFor({ state: 'detached' })
+  assert.equal(await sample.evaluate(node => document.activeElement === node), true)
+  await sample.click()
+  await workspace.getByRole('heading', { name: format.format(today), exact: true }).click()
+  await editor.waitFor({ state: 'detached' })
+  await sample.click()
+  if (captures) await page.screenshot({ path: join(captures, 'quick-edit-electron.png'), animations: 'disabled' })
+  const savedTitle = 'FBLA calendar verification shift'
+  await title.fill(savedTitle)
+  const start = editor.getByLabel('Starts')
+  const end = editor.getByLabel('Ends')
+  const changeTimes = await start.evaluate(node => !node.readOnly)
+  let newStart
+  if (changeTimes) {
+    const originalEnd = await end.inputValue()
+    await end.fill(await start.inputValue())
+    assert.equal(await end.getAttribute('aria-invalid'), 'true')
+    assert.equal(await editor.getByRole('button', { name: 'Save changes', exact: true }).isDisabled(), true)
+    await end.fill(originalEnd)
+    const fifteenMinutesLater = value => {
+      const date = new Date(new Date(value).getTime() + 15 * 60000)
+      return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+    }
+    newStart = fifteenMinutesLater(await start.inputValue())
+    await start.fill(newStart)
+    await end.fill(fifteenMinutesLater(await end.inputValue()))
+  }
+  await editor.getByRole('button', { name: 'Save changes', exact: true }).click()
+  await grid.getByRole('button', { name: new RegExp(savedTitle) }).waitFor()
+  await page.getByText('Shift updated', { exact: true }).waitFor()
+
+  await page.setViewportSize({ width: 360, height: 640 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await workspace.getByRole('button', { name: 'Agenda', exact: true }).click()
+  await workspace.getByRole('button', { name: savedTitle, exact: true }).click()
+  assert.equal(await panel.evaluate(node => getComputedStyle(node).transitionDuration), '0s')
+  assert.equal(await title.inputValue(), savedTitle, 'The saved edit is returned by the local workflow and visible in Agenda')
+  if (newStart) assert.equal(await start.inputValue(), newStart, 'The edited start time is persisted')
+  const popoverBounds = await editor.boundingBox()
+  assert.ok(popoverBounds.x >= 0 && popoverBounds.x + popoverBounds.width <= 360)
+  assert.ok(popoverBounds.y >= 0 && popoverBounds.y + popoverBounds.height <= 640)
+  if (captures) await page.screenshot({ path: join(captures, 'quick-edit-compact-electron.png'), animations: 'disabled' })
+  await editor.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await page.setViewportSize({ width: 1100, height: 760 })
+  await workspace.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Giving', exact: true }).click()
+  await workspace.getByRole('heading', { name: 'Funds', exact: true }).waitFor()
+  assert.equal(await workspace.getByRole('list', { name: 'Funds', exact: true }).getByRole('listitem').count(), 2)
+  assert.equal(await workspace.getByText('$225.00 received · $150.00 pledged', { exact: true }).count(), 1)
+  const gifts = workspace.getByRole('list', { name: 'Gifts', exact: true })
+  assert.equal(await gifts.getByRole('listitem').count(), 4)
+  const giftFilters = workspace.getByRole('group', { name: 'Filter gifts' })
+  await giftFilters.getByRole('button', { name: 'Pledged', exact: true }).click()
+  assert.equal(await gifts.getByRole('listitem').count(), 1)
+  assert.equal(await gifts.getByText('Riverbend Book Club', { exact: true }).count(), 1)
+  await giftFilters.getByRole('button', { name: 'Received', exact: true }).click()
+  assert.equal(await gifts.getByRole('listitem').count(), 3)
+  await workspace.getByRole('button', { name: 'Open organization', exact: true }).click()
+  await workspace.getByRole('heading', { name: 'Administration', exact: true }).waitFor()
+  await workspace.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Volunteers', exact: true }).click()
+  const directory = workspace.getByRole('list', { name: 'Volunteer directory' })
+  for (const person of ['Amara Brooks', 'Mateo Rivera', 'Priya Shah', 'Jordan Ellis', 'Sofia Nguyen', 'Noah Williams']) {
+    await directory.getByText(person, { exact: true }).waitFor()
+  }
+  await workspace.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Service hours' }).click()
+  await workspace.getByRole('button', { name: 'Mateo Rivera', exact: true }).first().click()
+  await workspace.getByRole('button', { name: 'Pantry Packing', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Exit FBLA Demo' }).click()
+  assert.equal(await page.getByLabel('Organization name').inputValue(), 'Keep this draft')
+  await assert.rejects(page.evaluate(() => window.ovelleDemo.request({ operation: 'organizations' })), /FBLA demo is closed/)
+  const realStatus = await page.evaluate(() => window.ovelleWorkflow.status())
+  assert.equal(realStatus.signedIn, false)
+  assert.equal(realStatus.guestAvailable, false)
+  await assert.rejects(access(join(userData, 'guest-workspace.sqlite')), { code: 'ENOENT' })
+  console.log('FBLA demo passed in Electron: paced setup, click cancellation, centered username dialog, populated views, month navigation, keyboard quick-edit, saved shifts in Calendar and Agenda, and offline data isolation.')
+} finally {
+  await app.close()
+  await rm(userData, { recursive: true, force: true })
+}
