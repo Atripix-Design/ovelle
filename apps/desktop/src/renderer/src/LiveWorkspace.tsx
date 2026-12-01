@@ -18,7 +18,7 @@ import { WorkspaceRail } from "./WorkspaceRail";
 import type { WorkspaceView } from "./WorkspaceNavigation";
 import { useDesktopLaunch } from "./desktop-launch";
 import { EventDraftCard, ShiftRows, VolunteerDirectory, WorkspaceRecordIcon, WorkspaceToday } from "./WorkspaceRecords";
-import type { DirectoryReview, EventDraft, Shift, TodayData, Volunteer } from "./WorkspaceRecords";
+import type { EventDraft, Shift, TodayData, Volunteer } from "./WorkspaceRecords";
 import { WorkspaceAdministration } from "./WorkspaceAdministration";
 import type { Structure } from "./WorkspaceAdministration";
 import { WorkspaceHours } from "./WorkspaceHours";
@@ -168,7 +168,6 @@ export default function LiveWorkspace({ demo, demoToggle }: {
     [selectedShift, setSelectedShift] = useState<Shift | null>(null),
     [draft, setDraft] = useState<Shift | null>(null);
   const [volunteers, setVolunteers] = useState<Volunteer[]>([]);
-  const [directoryReviews, setDirectoryReviews] = useState<DirectoryReview[]>([]);
   const [addingVolunteer, setAddingVolunteer] = useState(false);
   const [addingShift, setAddingShift] = useState(false);
   const [useEventDraft, setUseEventDraft] = useState(false);
@@ -418,17 +417,6 @@ export default function LiveWorkspace({ demo, demoToggle }: {
       if (listQuery.current === input) listQuery.current = null;
     };
   }, [workflowRequest, org, program, location, screen, shift, revision, month]);
-
-  useEffect(() => {
-    setDirectoryReviews([]);
-    if (!workflowRequest || screen !== "directory" || !org || !program || !location) return;
-    let active = true;
-    // Readiness stays behind the review permission, separate from directory access.
-    void workflowRequest({ operation: "readiness", organizationId: org, programId: program, locationId: location })
-      .then(value => { if (active) setDirectoryReviews((value as { cases: DirectoryReview[] }).cases); })
-      .catch(() => {});
-    return () => { active = false; };
-  }, [workflowRequest, screen, org, program, location, revision]);
 
   const loadMore = async () => {
     const query = listQuery.current;
@@ -734,7 +722,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
       </section>
     ) : null
   );
-  const tabs = views.length > 1 && screen !== "person" && (
+  const tabs = page !== "volunteers" && views.length > 1 && screen !== "person" && (
     <nav className="workflow-tabs workspace-tabs" aria-label={`${label} views`}>
       {views.filter(([view]) => view !== "person" && !["intake", "duplicates", "groups", "access", "data-operations"].includes(view)).map(([view, title]) => (
         <button type="button" key={view} aria-current={tab === view ? "page" : undefined}
@@ -849,10 +837,9 @@ export default function LiveWorkspace({ demo, demoToggle }: {
             {readinessContext && programAndLocation && (
               <div className="workspace-review-context">{programAndLocation}</div>
             )}
-            {screen === "directory" && <VolunteerDirectory volunteers={volunteers} reviews={directoryReviews}
+            {screen === "directory" && <VolunteerDirectory volunteers={volunteers}
               context={programAndLocation} scoped={scoped} loading={loading} truncated={Boolean(cursor)}
               onOpen={person => openPerson(person.id)}
-              onReadiness={person => { setPersonId(person.id); setPersonReturn("directory"); navigate("readiness"); setReadinessFilter({ personId: person.id }); }}
               onMore={() => void loadMore()} />}
             {needsScope && scopeSetup}
             {onboardingEvent && screen === "schedule" && <EventDraftCard event={onboardingEvent} onSchedule={() => openConstructor(true)} />}
