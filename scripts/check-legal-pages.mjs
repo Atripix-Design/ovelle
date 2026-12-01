@@ -28,6 +28,7 @@ try {
         assert.equal(await page.title(), `${policy.title} | Ovelle`)
         for (const name of policy.sections) await article.getByRole('heading', { level: 2, name, exact: true }).waitFor()
         assert.equal(await article.getByRole('link', { name: 'Jeremy Mathew', exact: true }).getAttribute('href'), 'https://jeremy.md')
+        assert.match(await article.innerText(), /David Joesph/)
         assert.equal(await article.getByRole('link', { name: 'support@ovelle.org', exact: true }).getAttribute('href'), 'mailto:support@ovelle.org')
         assert.match(await article.innerText(), /FBLA.*Coding & Programming/s)
         assert.match(await article.innerText(), /Google or Microsoft/)

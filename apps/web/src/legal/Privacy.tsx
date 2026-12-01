@@ -1,6 +1,6 @@
 export function Privacy() {
   return <>
-    <p>This policy explains how the Ovelle website, desktop app, and hosted development features handle information. Ovelle is an independent student project created by <a href="https://jeremy.md">Jeremy Mathew</a> for the 2026–2027 Future Business Leaders of America (FBLA) Coding &amp; Programming competitive event. FBLA does not operate Ovelle or receive workspace records through the app.</p>
+    <p>This policy explains how the Ovelle website, desktop app, and hosted development features handle information. Ovelle is an independent student project created by <a href="https://jeremy.md">Jeremy Mathew</a> and David Joesph for the 2026–2027 Future Business Leaders of America (FBLA) Coding &amp; Programming competitive event. FBLA does not operate Ovelle or receive workspace records through the app.</p>
 
     <h2>Website, downloads, and support</h2>
     <p>Browsing the public site or downloading the desktop installer directly does not require an Ovelle account. Cloudflare handles website traffic and processes ordinary connection and request information, such as IP addresses and requested pages. The site can request a public repository star count from GitHub. Download links and, in development builds that include the updater, update requests may use GitHub Releases. GitHub receives ordinary network information when your browser or app connects to it.</p>

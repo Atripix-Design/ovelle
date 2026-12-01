@@ -1,6 +1,6 @@
 export function Terms() {
   return <>
-    <p>These terms apply to the Ovelle website, desktop app, and related online features. Ovelle was created by <a href="https://jeremy.md">Jeremy Mathew</a> for the 2026–2027 Future Business Leaders of America (FBLA) Coding &amp; Programming competitive event. It is an independent student project, not an official FBLA product. FBLA does not own or operate Ovelle.</p>
+    <p>These terms apply to the Ovelle website, desktop app, and related online features. Ovelle was created by <a href="https://jeremy.md">Jeremy Mathew</a> and David Joesph for the 2026–2027 Future Business Leaders of America (FBLA) Coding &amp; Programming competitive event. It is an independent student project, not an official FBLA product. FBLA does not own or operate Ovelle.</p>
 
     <h2>Using Ovelle</h2>
     <p>You may visit the website and install and use the desktop app for lawful volunteer coordination, evaluation, or education. If you do not agree to these terms, do not use Ovelle. If you act for an organization, you must have its permission to use Ovelle and handle its records. Use only accounts and workspaces you are authorized to access, keep your credentials secure, and tell us if you suspect misuse. Do not interfere with the service, bypass access controls, impersonate someone, or use Ovelle to send spam or collect information unlawfully.</p>
