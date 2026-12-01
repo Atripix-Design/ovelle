@@ -14,7 +14,7 @@
   .ov-status-message[data-tone="error"] .ov-status-content > strong { color:var(--ov-status-error); }
   .ov-status-body { font-size:12px; line-height:18px; letter-spacing:.1px; color:var(--ov-text-secondary); }
   .ov-status-icon,.ov-feature-icon,.ov-platform-icon,.ov-dialog-icon { display:flex; align-items:center; justify-content:center; width:20px; height:20px; flex:none; }
-  .ov-faq-row { width:640px; max-width:100%; border:0; border-radius:12px; padding:12px 16px; }
+  .ov-faq-row { width:640px; max-width:100%; border:0; border-radius:12px; padding:12px 16px; -webkit-user-select:none; user-select:none; }
   .ov-faq-row[data-material="liquid-glass"] { border:1px solid rgb(255 255 255 / .95); }
   .ov-faq-row:not([open]):hover { --ov-tint:var(--ov-surface-subtle-channels); }
   .ov-faq-row > summary { display:flex; align-items:center; gap:8px; height:40px; padding:0; list-style:none; cursor:pointer; }
