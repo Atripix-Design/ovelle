@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 192 192">
+  <title>Ovelle Current favicon</title>
+  <defs>
+    <linearGradient id="sky" x2=".45" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#F5FCFF"/>
+      <stop offset="1" stop-color="#BFE5F7"/>
+    </linearGradient>
+    <clipPath id="letter-clip">
+      <path clip-rule="evenodd" d="M96 42C126 42 144 63 144 96C144 129 126 150 96 150C66 150 48 129 48 96C48 63 66 42 96 42ZM96 63C79 63 70 75 70 96C70 117 79 129 96 129C113 129 122 117 122 96C122 75 113 63 96 63Z"/>
+    </clipPath>
+  </defs>
+  <circle cx="96" cy="96" r="87" fill="url(#sky)" stroke="#6BA9C9" stroke-width="7"/>
+  <g transform="translate(-17.28 -17.28) scale(1.18)" clip-path="url(#letter-clip)">
+    <path fill="#172B3D" d="M35 35H157V157H35Z"/>
+    <path fill="#006997" d="M36 103C65 78 110 125 156 88V160H36Z"/>
+  </g>
+</svg>

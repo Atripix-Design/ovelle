@@ -50,3 +50,17 @@ test('preserves the stable JPEG and PNG URLs and bytes used by email', async () 
     assert.deepEqual(await readFile(name), source);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test('keeps the browser favicon fallback in the PNG format declared by HTML', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'ovelle-favicon-'));
+  try {
+    const favicon = path.join(dir, 'favicon-32.png');
+    const png = await sharp({ create: { width: 32, height: 32, channels: 4, background: '#00598a' } }).png().toBuffer();
+    const markup = '<link rel="icon" type="image/png" href="/favicon-32.png">';
+    await writeFile(favicon, png);
+    await writeFile(path.join(dir, 'index.html'), markup);
+    execFileSync(process.execPath, [script, dir]);
+    assert.equal(await readFile(path.join(dir, 'index.html'), 'utf8'), markup);
+    assert.deepEqual(await readFile(favicon), png);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
