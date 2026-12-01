@@ -1,0 +1,7 @@
+.desktop-account-details, .desktop-account-settings { display: grid; gap: 16px; margin: 0; }
+.desktop-account-details > div { display: grid; gap: 2px; }
+.desktop-account-details dt { color: var(--ov-text-secondary); font-size: 13px; }
+.desktop-account-details dd { margin: 0; overflow-wrap: anywhere; }
+.desktop-account-frost { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
+.desktop-account-frost > input { grid-column: 1 / -1; width: 100%; margin: 0; accent-color: var(--ov-action-brand); }
+.desktop-account-frost > output { color: var(--ov-text-secondary); font-variant-numeric: tabular-nums; }

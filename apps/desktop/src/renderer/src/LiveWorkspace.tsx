@@ -1,6 +1,6 @@
 import type { DemoWorkspace } from "../../contracts/workflow";
 import { WorkspaceGiving } from "./WorkspaceGiving";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, EmptyState, Field, LaunchView, LoadingBoundary, RecordRow, Select, workspaceIcons, glassVariables, useOvelleSettings } from "@ovelle/ui";
 import ScheduleEditor from "./ScheduleEditor";
 import ReadinessEvidence from "./ReadinessEvidence";
@@ -22,6 +22,7 @@ import { WorkspaceHours } from "./WorkspaceHours";
 import { WorkspaceScopeField } from "./WorkspaceScopeField";
 import type { Hours } from "./WorkspaceHours";
 import { VolunteerProfile } from "./VolunteerProfile";
+import { DesktopAccount } from "./DesktopAccount";
 import "./workspace.css";
 
 declare const __OVELLE_ONBOARDING_PREVIEW__: boolean;
@@ -116,8 +117,9 @@ const emptyWorkspaceTitle: Partial<Record<WorkspaceView, string>> = {
 };
 
 /** Live data is always fetched through the fixed, main-process native bridge. */
-export default function LiveWorkspace({ demo }: {
-  demo?: { request: Bridge['request']; scope: DemoWorkspace }
+export default function LiveWorkspace({ demo, demoToggle }: {
+  demo?: { request: Bridge['request']; scope: DemoWorkspace };
+  demoToggle?: ReactNode;
 } = {}) {
   const demoMode = !!demo;
   const api = demoMode ? null : window.ovelleWorkflow;
@@ -137,6 +139,7 @@ export default function LiveWorkspace({ demo }: {
     [loading, setLoading] = useState(false),
     [error, setError] = useState("");
   const [guest, setGuest] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [guestAvailable, setGuestAvailable] = useState(false);
   const [newProgram, setNewProgram] = useState('');
   const pendingProgram = useRef<{ organizationId: string; name: string; key: string } | null>(null);
@@ -731,7 +734,8 @@ export default function LiveWorkspace({ demo }: {
   const scheduleContext = page === "schedule" && needsScope && (!scoped || !shiftFocused);
   const readinessContext = screen === "readiness" && (!scoped || !readinessFocused);
   const handoffInProgress = launchPhase === "fading";
-  const restartBusy = handoffInProgress || busy || error || demoMode || addingShift || draft ||
+  const showAccount = api && signedIn && !previewOpen && !holdingLaunch && !handoffInProgress;
+  const restartBusy = accountOpen || handoffInProgress || busy || error || demoMode || addingShift || draft ||
     addingVolunteer || locationPending || pendingProgram.current;
   const passiveWorkspaceView = hasWorkspace && (
     screen === "directory" || screen === "schedule" || screen === "opportunities"
@@ -765,11 +769,6 @@ export default function LiveWorkspace({ demo }: {
         )}
         {settingUp && !signedIn && !previewOpen && <button type="button" className="text-action"
           disabled={busy} onClick={() => void signIn()}>Sign in to an existing account</button>}
-        {!demoMode && signedIn && !previewOpen && (
-          <button className="text-action" disabled={busy} onClick={signOut}>
-            {guest ? 'Exit guest workspace' : 'Sign out'}
-          </button>
-        )}
       </header>
       {previewOpen ? (
         <OrganizationSetup key="preview" mode="preview" onFinish={closePreview} />
@@ -1279,6 +1278,11 @@ export default function LiveWorkspace({ demo }: {
 
   return <>
     {workspace}
+    {(showAccount || demoToggle) && <div className="desktop-corner-dock">
+      {showAccount && <DesktopAccount guest={guest} organization={organization?.name} busy={busy}
+        request={api.request} onSignOut={() => void signOut()} onOpenChange={setAccountOpen} />}
+      {demoToggle}
+    </div>}
     {launchPhase !== "finished" && <div className="desktop-launch" ref={launchOverlay}>
       <LaunchView />
     </div>}

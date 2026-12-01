@@ -46,6 +46,24 @@ test('allows only named workflow calls and keeps the bearer in main',async()=>{
  assert.deepEqual(JSON.parse(calls[5].init.body),{name:'Pantry'})
 })
 
+test('account profile projects identity from the active native session', async () => {
+ const calls=[]
+ let reply={...identity, ignored:token}
+ const service=createWorkflowService({origin,handoff:auth,openApproval:async()=>{},fetcher:async(url,init)=>{
+  calls.push({url,init})
+  return Response.json(reply)
+ }})
+ await assert.rejects(service.request({operation:'accountProfile'}),/Sign in required/)
+ await service.signIn()
+ await assert.rejects(service.request({operation:'accountProfile',accountId:'other'}),/Invalid/)
+ assert.deepEqual(await service.request({operation:'accountProfile'}),{displayName:'Volunteer',email:'volunteer@example.test'})
+ assert.equal(calls.length,1)
+ assert.equal(calls[0].url,`${origin}/api/v1/native/me`)
+ assert.equal(calls[0].init.headers.Authorization,`Bearer ${token}`)
+ reply={account:{displayName:'Unvalidated',email:'other@example.test'}}
+ await assert.rejects(service.request({operation:'accountProfile'}),/unavailable/)
+})
+
 test('revocation and concurrent sign-out cannot revive a native session',async()=>{
  let finish
  const handoff=()=>new Promise(resolve=>{finish=resolve})

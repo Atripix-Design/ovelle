@@ -17,10 +17,12 @@ const app = await _electron.launch({
 try {
   const page = await app.firstWindow()
   const toggle = page.getByRole('button', { name: 'FBLA Demo', exact: true })
+  const account = page.getByRole('button', { name: 'Account menu', exact: true })
   const setup = page.locator('.fbla-setup')
   await app.evaluate(() => { globalThis.fetch = async () => { throw new Error('FBLA demo must run offline') } })
   await page.getByRole('heading', { name: 'Create your organization' }).waitFor()
   await page.getByLabel('Organization name').fill('Keep this draft')
+  assert.equal(await account.count(), 0)
 
   for (const [width, height] of [[1100, 760], [640, 480]]) {
     await page.setViewportSize({ width, height })
@@ -81,6 +83,7 @@ try {
   await workspace.getByRole('heading', { name: 'Today' }).waitFor()
   await assertWorkspaceRail(page, workspace)
   assert.equal(await workspace.getByText('FBLA demo · Sample data', { exact: true }).count(), 0)
+  assert.equal(await account.count(), 0)
   await workspace.getByRole('heading', { name: 'Community Pantry Distribution', exact: true }).waitFor()
   await workspace.getByRole('button', { name: 'Fresh Produce Sort' }).waitFor()
   await workspace.getByRole('button', { name: 'Neighborhood Delivery' }).waitFor()

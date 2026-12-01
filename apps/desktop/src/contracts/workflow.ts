@@ -32,3 +32,5 @@ export type DemoWorkspace = {
   locationId: string
   giving: { funds: string[]; gifts: DemoGift[] }
 }
+
+export type AccountProfile = { displayName: string; email: string }

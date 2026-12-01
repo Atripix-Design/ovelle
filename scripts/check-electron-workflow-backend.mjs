@@ -17,6 +17,23 @@ import { _electron, chromium } from 'playwright'
 const origin='https://dev.ovelle.org',control=randomBytes(32).toString('hex')
 const bundle=await build({entryPoints:['tests/worker/stage0/desktop-workflow-fixture-worker.ts'],bundle:true,format:'esm',platform:'node',write:false,banner:{js:"import {createRequire} from 'node:module'; const require=createRequire('/script-0.mjs');"}})
 const runtime=new Miniflare(convertV4MiniflareOptions({modules:true,script:bundle.outputFiles[0].text,compatibilityDate:'2026-10-06',compatibilityFlags:['nodejs_compat'],d1Databases:['DB'],bindings:{CONTROL:control},outboundService:()=>new Response(null,{status:503})}))
+async function checkAccountMenu(page, db) {
+ const account = page.getByRole('button',{name:'Account menu',exact:true})
+ const accountActions = page.getByRole('group',{name:'Account actions'})
+ await account.click()
+ await accountActions.getByRole('button',{name:'Profile',exact:true}).click()
+ const profile = page.getByRole('dialog',{name:'Profile'})
+ await profile.getByText('Owner',{exact:true}).waitFor()
+ await profile.getByText('owner@example.test',{exact:true}).waitFor()
+ await profile.getByRole('button',{name:'Close',exact:true}).click()
+ await account.click()
+ await accountActions.getByRole('button',{name:'Sign Out',exact:true}).click()
+ await page.getByRole('heading',{name:'Create your organization'}).waitFor()
+ assert.equal(await account.count(), 0)
+ assert.equal(await page.evaluate(async()=> (await window.ovelleWorkflow.status()).signedIn), false)
+ assert.equal(await db.prepare("SELECT count(*) AS n FROM sessions WHERE transport='desktop' AND revoked_at IS NULL").first('n'), 0)
+ console.log('Electron account profile and session revocation passed.')
+}
 let server,app,browserApp,userData
 fixture: try {
  const db=await runtime.getD1Database('DB')
@@ -124,6 +141,11 @@ fixture: try {
  assert.deepEqual(focused,{invalid:0,valid:1})
  console.log('Browser handoff reached Electron, rendered the app link, and passed native focus event handling.')
  if (process.argv.includes('--handoff-only')) break fixture
+ if (process.argv.includes('--account-menu-only')) {
+  await page.reload()
+  await checkAccountMenu(page, db)
+  break fixture
+ }
  const result=await page.evaluate(async()=>{
   const api=window.ovelleWorkflow,scope={organizationId:'org-a',programId:'program',locationId:'site'}
   let sequence=0
@@ -279,8 +301,7 @@ fixture: try {
  await rail.getByRole('button',{name:'Service hours'}).click()
  await page.getByRole('button',{name:'Approved',exact:true}).click()
  await page.getByRole('listitem').getByRole('button',{name:'Fixture volunteer',exact:true}).waitFor()
- await page.getByRole('button',{name:'Sign out'}).click()
- await page.getByRole('heading',{name:'Create your organization'}).waitFor()
+ await checkAccountMenu(page, db)
  assert.equal(await db.prepare('SELECT count(*) AS n FROM volunteer_hours_decisions').first('n'),4)
  const uiApproved = await db.prepare(`SELECT d.approved_minutes FROM volunteer_hours_decisions d JOIN volunteer_hours_submissions h ON h.id=d.submission_id AND h.organization_id=d.organization_id JOIN volunteer_assignments a ON a.id=h.assignment_id AND a.organization_id=h.organization_id JOIN volunteer_occurrences o ON o.id=a.occurrence_id AND o.organization_id=a.organization_id WHERE o.title='UI-created shift revised' AND d.decision='approve'`).first('approved_minutes')
  assert.equal(uiApproved,45)

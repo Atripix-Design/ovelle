@@ -10,11 +10,17 @@ Design source is the Penpot page **10 Onboarding — Community Loop** in Ovelle 
 
 ## FBLA demo
 
-The fixed bottom-left button starts a separate run through Organization, Event,
+The fixed bottom-left FBLA Demo button starts a separate run through Organization, Event,
 and Account. The pointer follows the visible controls and types sample values.
 Clicking during autoplay exits the demo and restores the previous workspace.
 Keyboard input can stop autoplay for manual entry. The centered demo sign-in accepts `fbla-demo`.
-Exit from the corner button or with Escape to return to the prior screen.
+Exit from the corner button or with Escape to return to the prior screen. Outside
+the demo, active guest and account sessions have an avatar button directly above
+the launcher. Its popover opens **Profile**, **Settings**, or **Sign Out**.
+Profile shows the active identity and workspace. Appearance settings apply on
+this device. Sign Out ends the current session without deleting the guest workspace. The separate no-write onboarding preview entry
+is available only in development-origin builds explicitly opting in with
+`OVELLE_ONBOARDING_PREVIEW=1`.
 
 The demo uses a fresh in-memory SQLite workspace and the existing local workflow
 commands. The dashboard reads its sample records through the same workspace
@@ -28,7 +34,8 @@ uses the linked glass Button on the existing onboarding composition. The
 [account-window board](https://design.penpot.app/?screen=viewer&file-id=51f2d744-23b9-8138-8008-f3bdd65662b2&page-id=cb37fa3a-905d-809a-8009-024a1ada5579&frame-id=1fd7f453-7e21-80c5-8009-06d679a676a9)
 uses linked Field, Button, and Pressed pointer instances. The boards show
 static states. Typing, cancellation, native window placement, and the workspace
-handoff are implemented in Electron.
+handoff are implemented in Electron. The launcher board predates the account
+popover shown in the renderer.
 
 ## UX review
 

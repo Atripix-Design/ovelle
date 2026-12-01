@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, DemoPointer, Field, useOvelleSettings } from '@ovelle/ui'
 import { demoAuthQuery, demoUsername, type DemoWorkspace } from '../../contracts/workflow'
-import type { MouseEvent, ReactNode } from 'react'
+import type { MouseEvent } from 'react'
 import LiveWorkspace from './LiveWorkspace'
 import OrganizationSetup from './OrganizationSetup'
 import { useDemoPlayback } from './demo-playback'
@@ -84,7 +84,7 @@ export function DemoAuth() {
   </main>
 }
 
-export function FblaDemo({ children }: { children: ReactNode }) {
+export function FblaDemo() {
   const api = window.ovelleDemo
   const [active, setActive] = useState(false)
   const [playing, setPlaying] = useState(false)
@@ -146,9 +146,13 @@ export function FblaDemo({ children }: { children: ReactNode }) {
       if (started === generation.current) setWorking(false)
     }
   }
-  if (!canStart) return children
+  if (!canStart) return <LiveWorkspace />
+  const demoToggle = <Button ref={toggle} className="desktop-corner-dock__button" variant="secondary" material="liquid-glass"
+    onClick={active ? exit : start}>
+    {active ? 'Exit FBLA Demo' : 'FBLA Demo'}
+  </Button>
   return <>
-    <div hidden={active} inert={active}>{children}</div>
+    <div hidden={active} inert={active}><LiveWorkspace demoToggle={active ? undefined : demoToggle} /></div>
     {active && (scope
       ? <LiveWorkspace demo={{ request: api.request, scope }} />
       : <div className="workflow-app fbla-setup" data-organization-setup data-dev-update-safe="false"
@@ -158,11 +162,6 @@ export function FblaDemo({ children }: { children: ReactNode }) {
           <OrganizationSetup key={run} mode="demo" playing={playing} busy={working} error={error} onAuthenticate={authenticate}
             onPlaybackFailure={() => setPlaying(false)} />
         </div>)}
-    <div className="fbla-dock">
-      <Button ref={toggle} className="fbla-dock__button" variant="secondary" material="liquid-glass"
-        onClick={active ? exit : start}>
-        {active ? 'Exit FBLA Demo' : 'FBLA Demo'}
-      </Button>
-    </div>
+    {active && <div className="desktop-corner-dock">{demoToggle}</div>}
   </>
 }

@@ -247,3 +247,18 @@ Mount `RecordDialog` while editing a record and unmount it on close. The native 
   {editor}
 </RecordDialog>}
 ```
+
+### Account menu
+
+Use `AccountMenu` for an avatar-triggered account popover. Pass `title`, optional
+`subtitle`, and `onProfile`, `onSettings`, and `onSignOut` callbacks. The app owns
+identity, modal destinations, and sign-out. `signOutDisabled` keeps destructive
+navigation unavailable during a write. `onOpenChange` reports native popover
+visibility. The public Button and browser popover supply keyboard activation,
+light dismiss, and Escape. Continued Tab navigation uses normal button order.
+
+The popover defaults to soft glass and accepts shared `material`, `glassFrost`,
+and `reduceTransparency` props. It follows theme tokens and does not animate.
+`className` styles the wrapper and `panelClassName` styles the popover. The
+profile, settings, and sign-out actions have fixed meanings, so size, selected
+state, and tone variants are not needed.

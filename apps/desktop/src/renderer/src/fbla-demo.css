@@ -1,12 +1,16 @@
-.fbla-dock {
+.desktop-corner-dock {
   position: fixed;
   z-index: 21;
   bottom: 0;
   left: 0;
   padding: 0 0 9px 9px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
   -webkit-app-region: no-drag;
 }
-.fbla-dock__button {
+.desktop-corner-dock__button {
   width: auto;
   min-width: 0;
   height: 44px;
@@ -14,9 +18,9 @@
   box-shadow: 0 2px 12px rgb(23 43 61 / 11%);
   border-radius: var(--ov-radius-pill, 999px);
 }
-.fbla-dock__button:not(:disabled):active { width: auto; }
-.fbla-dock__button > .ov-action-surface,
-.fbla-dock__button:not(:disabled):active > .ov-action-surface {
+.desktop-corner-dock__button:not(:disabled):active { width: auto; }
+.desktop-corner-dock__button > .ov-action-surface,
+.desktop-corner-dock__button:not(:disabled):active > .ov-action-surface {
   height: 38px;
   padding: 0 14px;
   white-space: nowrap;

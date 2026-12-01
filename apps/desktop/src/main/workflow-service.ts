@@ -1,8 +1,10 @@
+import type { AccountProfile } from '../contracts/workflow.js'
 import type { ApprovalOpener } from './handoff.js'
 type Spec = {path:string; method:'GET'|'POST'|'PATCH'; query?:string[]; optionalQuery?:string[]; body?:string[]; optionalBody?:string[]}
 const scoped=['programId','locationId']
 const identity=[...scoped,'occurrenceId','roleId','personId']
 const specs:Record<string,Spec>={
+  accountProfile:{path:'/me',method:'GET'},
   organization:{path:'/organizations/:organizationId',method:'GET'},
   updateOrganization:{path:'/organizations/:organizationId',method:'PATCH',body:['name','contactEmail','timeZone','expectedVersion']},
   updateProgram:{path:'/organizations/:organizationId/programs/:programId',method:'PATCH',body:['name','expectedVersion']},
@@ -84,7 +86,7 @@ export function createWorkflowService(options:{origin:string;openApproval:Approv
       if(response.status===401){candidate=null;if(options.vault)await enqueue(async()=>started===generation && options.vault!.clear()).catch(()=>false);return}
       if(response.status===200 && /^application\/json(?:\s*;|\s*$)/i.test(response.headers.get('content-type') ?? '')){
         const identity=await readJson(response)
-        if(started===generation && saved.expiresAt>Date.now() && validRestoredIdentity(identity)){session=saved;candidate=null;persistent=true}
+        if(started===generation && saved.expiresAt>Date.now() && validNativeIdentity(identity)){session=saved;candidate=null;persistent=true}
       }
     } catch { /* Keep encrypted data for a later online attempt; do not trust it offline. */ }
   }
@@ -180,13 +182,19 @@ export function createWorkflowService(options:{origin:string;openApproval:Approv
     try {response=await fetcher(`${options.origin}/api/v1/native${path}${query.size?`?${query}`:''}`,{method:spec.method,headers,body,redirect:'error',signal:AbortSignal.timeout(15_000)})} catch {throw unavailable()}
     if(response.status===401){if(session===current){session=null;persistent=false;if(options.vault)await enqueue(()=>options.vault!.clear()).catch(()=>false)}throw new Error('Sign in required')}
     if(!response.ok){if(response.status===409)throw new Error('Workflow changed; refresh and retry');if(response.status===403 || response.status===404)throw new Error('Workflow unavailable or access denied');if(response.status===400)throw invalid();throw unavailable()}
+    if (operation === 'accountProfile') {
+      const value = await readJson(response, 8192)
+      if (!validNativeIdentity(value) || active() !== current || signingOut) throw unavailable()
+      const { displayName, email } = value.account
+      return { displayName, email } satisfies AccountProfile
+    }
     return readJson(response, operation === 'eventDrafts' || operation === 'occurrence' ? 1_500_000 : 1_048_576)
   }
   async function status(){await ready;if(signingOut)await signingOut;return {signedIn:!!active(),persistent}}
   return Object.freeze({signIn,signOut,status,request})
 }
 
-function validRestoredIdentity(value:unknown):boolean{
+function validNativeIdentity(value:unknown):value is { account: AccountProfile }{
   if(!value || typeof value!=='object' || Array.isArray(value))return false
   const body=value as Record<string,unknown>, account=body.account, session=body.session
   if(!account || typeof account!=='object' || Array.isArray(account) || !session || typeof session!=='object' || Array.isArray(session) || body.csrfToken!==null)return false
