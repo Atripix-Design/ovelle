@@ -26,7 +26,7 @@ export function registerDownloadHandlers(rendererURL: string): void {
 
   ipcMain.handle(downloadChannels.releases, async event => {
     trustedSender(event)
-    const response = await fetch('https://dev.ovelle.org/api/releases')
+    const response = await fetch('https://dev.ovelle.org/api/v1/releases')
     const body = await serviceEnvelope(response, 'Download catalog unavailable')
     if (!Array.isArray(body.releases)) throw new Error('Download catalog unavailable')
     return body.releases
@@ -35,7 +35,7 @@ export function registerDownloadHandlers(rendererURL: string): void {
   ipcMain.handle(downloadChannels.email, async (event, email: unknown) => {
     trustedSender(event)
     if (typeof email !== 'string' || email.length > 254) throw new Error('Invalid email')
-    const response = await fetch('https://dev.ovelle.org/api/download-email', {
+    const response = await fetch('https://dev.ovelle.org/api/v1/download-email', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email }),

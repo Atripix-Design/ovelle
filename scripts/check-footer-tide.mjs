@@ -9,8 +9,8 @@ try {
   // independent request is still pending as well as after its normal response.
   let releaseResponse;
   const allowRelease = new Promise(resolve => { releaseResponse = resolve; });
-  const releaseFinished = page.waitForResponse(response => response.url().endsWith('/api/releases'));
-  await page.route('**/api/releases', async route => {
+  const releaseFinished = page.waitForResponse(response => response.url().endsWith('/api/v1/releases'));
+  await page.route('**/api/v1/releases', async route => {
     await allowRelease;
     await route.fulfill({ json: { releases: [] } });
   });

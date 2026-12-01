@@ -17,7 +17,7 @@ try {
       window.scrollPositions = [];
       window.addEventListener('scroll', () => window.scrollPositions.push(window.scrollY));
     });
-    await page.route('**/api/releases', route => route.fulfill({ json: { releases: [
+    await page.route('**/api/v1/releases', route => route.fulfill({ json: { releases: [
       { platform: 'macOS', title: 'Mac', label: 'Download for Mac', href: 'https://example.com/ovelle.dmg', available: true },
       { platform: 'Windows', title: 'Windows', label: 'Download for Windows', href: 'https://example.com/ovelle.exe', available: true },
     ] } }));
@@ -179,7 +179,7 @@ try {
       assert.equal(await toggle.evaluate(node => node === document.activeElement), true);
       assert.equal(await panel.evaluate(node => node.inert), true);
       let attempts = 0;
-      await page.route('**/api/download-email', async route => { attempts++; await new Promise(r => setTimeout(r, 150)); await route.fulfill({ status: attempts === 1 ? 503 : 200, json: attempts === 1 ? {error:'Unavailable'} : {sent:true} }); });
+      await page.route('**/api/v1/download-email', async route => { attempts++; await new Promise(r => setTimeout(r, 150)); await route.fulfill({ status: attempts === 1 ? 503 : 200, json: attempts === 1 ? {error:'Unavailable'} : {sent:true} }); });
       await page.getByLabel('Email address').fill('invalid');
       await page.getByRole('button', { name:'Email me the link' }).click();
       await page.getByText('Enter a valid email address.', {exact:true}).waitFor();
