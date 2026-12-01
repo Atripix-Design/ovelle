@@ -15,7 +15,7 @@ export const workspacePages = {
     ['hours', 'Pending'], ['follow-up', 'Follow-up'], ['recognition', 'Approved'],
   ] },
   giving: { label: 'Giving', icon: workspaceIcons.giving, views: [
-    ['giving', 'Giving'],
+    ['giving', 'Giving'], ['external-connections', 'External connections'],
   ] },
   administration: { label: 'Administration', icon: workspaceIcons.administration, views: [
     ['administration', 'Organization'], ['access', 'My access'], ['data-operations', 'Data operations'],

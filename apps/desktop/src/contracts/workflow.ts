@@ -17,20 +17,10 @@ export const demoChannels = Object.freeze({
   cancel: 'ovelle:demo-cancel',
 })
 
-export type DemoGift = {
-  id: string
-  supporter: string
-  fund: string
-  cents: number
-  date: number
-  status: 'received' | 'pledged'
-}
-
 export type DemoWorkspace = {
   organizationId: string
   programId: string
   locationId: string
-  giving: { funds: string[]; gifts: DemoGift[] }
 }
 
 export type AccountProfile = { displayName: string; email: string }

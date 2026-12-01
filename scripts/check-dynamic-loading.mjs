@@ -29,7 +29,7 @@ try {
  const preview=page.locator('.preview-interactive');await preview.getByRole('button',{name:/Report date/}).click();
  const cells=await preview.locator('.ov-calendar-day').evaluateAll(ns=>ns.map(n=>({w:n.getBoundingClientRect().width,h:n.getBoundingClientRect().height})));
  assert.ok(cells.length>=28);for(const c of cells)assert.equal(c.w,c.h);
- await preview.getByRole('button', { name: /Report date/ }).locator('..').screenshot({path:'/tmp/ovelle-calendar-app.png'});
+ await preview.locator('.ov-date-group').filter({has:page.getByRole('button',{name:/Report date/})}).screenshot({path:'/tmp/ovelle-calendar-app.png'});
  await page.keyboard.press('Escape');
  await page.getByRole('switch',{name:'Liquid Glass',exact:true}).check();
  for(const dark of [false,true]) {await page.getByRole('switch',{name:'Dark theme',exact:true}).setChecked(dark);await page.locator('[data-variant-case="Checkbox"]').screenshot({path:`/tmp/ovelle-checkbox-${dark?'dark':'light'}.png`});}

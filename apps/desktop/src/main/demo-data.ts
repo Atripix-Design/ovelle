@@ -102,11 +102,14 @@ export async function seedDemoWorkspace(request: Request, details: Record<string
       await write('joinWaitlist', { ...occurrence, roleId, personId: people[5].id })
     }
   }
-  const funds = ['Community Pantry', 'Neighborhood Delivery']
-  return { ...scope, giving: { funds, gifts: [
-    { id: 'gift-1', supporter: 'Avery Morgan', fund: funds[0], cents: 7500, date: now - day, status: 'received' },
-    { id: 'gift-2', supporter: 'Riverbend Book Club', fund: funds[1], cents: 15000, date: now - 2 * day, status: 'pledged' },
-    { id: 'gift-3', supporter: 'Jordan Park', fund: funds[0], cents: 5000, date: now - 3 * day, status: 'received' },
-    { id: 'gift-4', supporter: 'Anonymous', fund: funds[1], cents: 10000, date: now - 5 * day, status: 'received' },
-  ] } }
+  const isoDate = (offset: number) => new Date(now + offset * day).toISOString().slice(0, 10)
+  for (const [supporter, fund, amountCents, offset, status] of [
+    ['Avery Morgan', 'Community Pantry', 7500, -1, 'received'],
+    ['Riverbend Book Club', 'Neighborhood Delivery', 15000, -2, 'pledged'],
+    ['Jordan Park', 'Community Pantry', 5000, -3, 'received'],
+    ['Anonymous', 'Neighborhood Delivery', 10000, -5, 'received'],
+  ] as const) {
+    await write('createGiving', { organizationId: scope.organizationId, supporter, fund, amountCents, date:isoDate(offset), status, intervalCount:null, intervalUnit:null })
+  }
+  return scope
 }

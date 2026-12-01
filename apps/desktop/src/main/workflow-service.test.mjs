@@ -5,6 +5,55 @@ const origin='https://dev.ovelle.org',token='T'.repeat(43)
 const auth=async()=>({token,expiresAt:Date.now()+60_000})
 const identity={account:{id:'account',email:'volunteer@example.test',displayName:'Volunteer',verifiedAt:1},session:{assurance:'authenticated',method:'oidc',authenticatedAt:1,passkeyVerifiedAt:null},csrfToken:null}
 
+test('opens only the fixed Square sandbox authorization URL outside the renderer',async()=>{
+ const opened=[],url=new URL('https://connect.squareupsandbox.com/oauth2/authorize')
+ for(const [key,value] of Object.entries({client_id:'sandbox-fixture',scope:'MERCHANT_PROFILE_READ PAYMENTS_READ',session:'false',state:'s'.repeat(43),redirect_uri:`${origin}/api/v1/giving/connections/square/callback`}))url.searchParams.set(key,value)
+ let reply=url.href
+ const service=createWorkflowService({origin,handoff:auth,openApproval:async()=>{},openProvider:async value=>{opened.push(value)},fetcher:async()=>Response.json({url:reply})})
+ await service.signIn()
+ const request={operation:'squareStart',organizationId:'org-a',idempotencyKey:'connection-key-1234'}
+ assert.deepEqual(await service.request(request),{opened:true})
+ assert.deepEqual(opened,[url.href])
+ reply=url.href.replace('connect.squareupsandbox.com','evil.example')
+ await assert.rejects(service.request(request),/unavailable/)
+ assert.equal(opened.length,1)
+})
+
+test('opens only the registered Stripe Marketplace authorization URL outside the renderer',async()=>{
+ const opened=[],url=new URL('https://marketplace.stripe.com/oauth/v2/authorize')
+ for(const [key,value] of Object.entries({client_id:'ca_fixture',state:'s'.repeat(43),redirect_uri:`${origin}/api/v1/giving/connections/stripe/callback`}))url.searchParams.set(key,value)
+ let reply=url.href
+ const service=createWorkflowService({origin,handoff:auth,openApproval:async()=>{},openProvider:async value=>{opened.push(value)},fetcher:async()=>Response.json({url:reply})})
+ await service.signIn()
+ const request={operation:'stripeStart',organizationId:'org-a',idempotencyKey:'connection-key-1234'}
+ assert.deepEqual(await service.request(request),{opened:true});assert.deepEqual(opened,[url.href])
+ reply=url.href.replace('marketplace.stripe.com','evil.example')
+ await assert.rejects(service.request(request),/unavailable/);assert.equal(opened.length,1)
+})
+
+test('opens only the fixed Blackbaud authorization URL outside the renderer',async()=>{
+ const opened=[],url=new URL('https://app.blackbaud.com/oauth/authorize')
+ for(const [key,value] of Object.entries({client_id:'fixture-app',redirect_uri:`${origin}/api/v1/giving/connections/justgiving/callback`,response_type:'code',state:'s'.repeat(43)}))url.searchParams.set(key,value)
+ let reply=url.href
+ const service=createWorkflowService({origin,handoff:auth,openApproval:async()=>{},openProvider:async value=>{opened.push(value)},fetcher:async()=>Response.json({url:reply})})
+ await service.signIn()
+ const request={operation:'justGivingStart',organizationId:'org-a',idempotencyKey:'connection-key-1234'}
+ assert.deepEqual(await service.request(request),{opened:true});assert.deepEqual(opened,[url.href])
+ reply=url.href.replace('app.blackbaud.com','evil.example')
+ await assert.rejects(service.request(request),/unavailable/);assert.equal(opened.length,1)
+})
+
+test('does not return a donation report after the native session signs out',async()=>{
+ let finish
+ const service=createWorkflowService({origin,handoff:auth,openApproval:async()=>{},fetcher:async url=>String(url).endsWith('/native/auth/logout')?new Response(null,{status:204}):new Promise(resolve=>{finish=resolve})})
+ await service.signIn()
+ const pending=service.request({operation:'justGivingPreview',organizationId:'org-a'})
+ while(!finish)await new Promise(resolve=>setImmediate(resolve))
+ await service.signOut()
+ finish(Response.json({donations:[{reference:'private'}]}))
+ await assert.rejects(pending,/unavailable/)
+})
+
 test('allows only named workflow calls and keeps the bearer in main',async()=>{
  const calls=[]
  const fetcher=async(url,init)=>{calls.push({url,init});return Response.json({occurrences:[{id:'shift'}]})}

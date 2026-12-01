@@ -16,7 +16,7 @@
     "check": "npm run check:architecture && npm run check:native-widgets && npm run check --workspaces && npm run check:worker && npm run check:stage0",
     "lint": "npm run lint --workspaces",
     "check:worker": "tsc -p tsconfig.worker.json",
-    "cf:deploy:dev": "npm run build -w @ovelle/ui && npm run build:development -w @ovelle/web && node scripts/ci/deploy-worker.mjs development",
+    "cf:deploy:dev": "npm run build -w @ovelle/ui && npm run build:development -w @ovelle/web && node scripts/ci/require-giving-schema.mjs development && node scripts/ci/deploy-worker.mjs development",
     "cf:deploy:prod": "npm run build -w @ovelle/ui && npm run build -w @ovelle/web && node scripts/ci/deploy-worker.mjs production",
     "check:figma": "node scripts/check-figma-fidelity.mjs",
     "check:components": "node scripts/check-content-components.mjs",

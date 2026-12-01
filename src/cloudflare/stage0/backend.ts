@@ -21,6 +21,15 @@ import { handlePasswordRequest } from './auth/password-routes'
 import { validateOpaqueSetup, type OpaqueSetup } from './auth/password/proof'
 import type { SignupOpaqueServer } from './auth/password/signup-credential'
 import { authResponse, applyPrivateResponseHeaders } from './http/response'
+import { handleSquareRequest } from './giving/square-routes'
+import type { SquareConnectionConfig } from './giving/square-connection'
+import { squareAuthorizationUrl } from './giving/square'
+import { handleStripeRequest } from './giving/stripe-routes'
+import { stripeAuthorizationUrl } from './giving/stripe'
+import type { StripeConnectionConfig } from './giving/stripe-connection'
+import { handleJustGivingRequest } from './giving/justgiving-routes'
+import { justGivingAuthorizationUrl } from './giving/justgiving'
+import type { JustGivingConnectionConfig } from './giving/justgiving-connection'
 
 export interface Stage0BackendResources {
   db: D1Database
@@ -35,15 +44,22 @@ export interface Stage0BackendResources {
   /** Trusted composition only, never from a request or ordinary feature flag. */
   password?: { setup: OpaqueSetup; ticketKey: Uint8Array; server: SignupOpaqueServer }
   defer?: (work: Promise<unknown>) => void
+  /** Trusted composition only. Absence leaves all Square routes unavailable. */
+  square?: SquareConnectionConfig
+  stripe?: StripeConnectionConfig
+  justGiving?: JustGivingConnectionConfig
 }
 export interface Stage0Backend {
   fetch(request: Request, trustedIp: string): Promise<Response>
   browser(request: Request, trustedIp: string): Promise<Response>
   desktop(request: Request, trustedIp: string): Promise<Response>
 }
-type Kind = 'oidc' | 'saml' | 'passkey' | 'password' | 'recovery_codes' | 'recovery' | 'handoff' | 'session' | 'organization' | 'invitation' | 'staff'
+type Kind = 'oidc' | 'saml' | 'passkey' | 'password' | 'recovery_codes' | 'recovery' | 'handoff' | 'session' | 'organization' | 'invitation' | 'staff' | 'square' | 'stripe' | 'justgiving'
 
 function route(path: string, transport: Principal['transport']): Kind | null {
+  if ((transport === 'browser' && path === '/api/v1/giving/connections/square/callback') || /^\/api\/v1\/organizations\/[^/]+\/giving\/connections\/square\/(status|preview|start|revoke|link|unlink)$/.test(path)) return 'square'
+  if ((transport === 'browser' && path === '/api/v1/giving/connections/stripe/callback') || /^\/api\/v1\/organizations\/[^/]+\/giving\/connections\/stripe\/(status|preview|start|retire|link|unlink)$/.test(path)) return 'stripe'
+  if ((transport === 'browser' && path === '/api/v1/giving/connections/justgiving/callback') || /^\/api\/v1\/organizations\/[^/]+\/giving\/connections\/justgiving\/(status|preview|start|retire)$/.test(path)) return 'justgiving'
   if (transport === 'browser') {
     if (/^\/api\/v1\/auth\/oidc\/(google|microsoft)\/(start|link|recovery|callback)$/.test(path)
       || /^\/api\/v1\/auth\/(prelogin|enrollment(?:\/(contact|confirm))?)$/.test(path)) return 'oidc'
@@ -59,6 +75,7 @@ function route(path: string, transport: Principal['transport']): Kind | null {
   if (/^\/api\/v1\/invitations\/(preview|accept)$/.test(path)
     || /^\/api\/v1\/organizations\/[^/]+\/invitations(?:\/[^/]+(?:\/(resend|revoke))?)?$/.test(path)) return 'invitation'
   if (/^\/api\/v1\/organizations\/[^/]+\/(memberships(?:\/[^/]+(?:\/(grants|volunteer-grants|revoke))?)?|ownership-transfer(?:\/[^/]+(?:\/(accept|revoke))?)?)$/.test(path)) return 'staff'
+  if (/^\/api\/v1\/organizations\/[^/]+\/giving(?:\/[^/]+\/end)?$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/event-drafts$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteers(?:\/[^/]+)?$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-readiness(?:\/(?:decision|evidence))?$/.test(path)) return 'organization'
@@ -96,6 +113,33 @@ function admissionKey(input: unknown): Uint8Array {
 export function createStage0Backend(bindings: Record<string, unknown>, resources: Stage0BackendResources): Readonly<Stage0Backend> {
   const config = Object.freeze(loadStage0Config(bindings))
   const budgetKey = admissionKey(bindings.AUTH_ADMISSION_KEY)
+  if (resources.square) {
+    const square=resources.square
+    try {
+      if (new URL(square.provider.redirectUri).origin !== config.origin || (config.environment === 'development' ? square.provider.environment !== 'sandbox' : config.environment === 'production' ? square.provider.environment !== 'production' : true)
+        || !(square.keyMaterial instanceof Uint8Array) || square.keyMaterial.length !== 32 || square.keyMaterial.every((byte,index)=>byte===budgetKey[index]) || !/^[A-Za-z0-9_-]{1,100}$/.test(square.keyVersion)) throw new Error()
+      squareAuthorizationUrl(square.provider,'validation-state-only-000000000000000000')
+    } catch { throw new Stage0Error('configuration') }
+  }
+  // Snapshot trusted configuration so later mutation of the resources object
+  // cannot switch provider endpoints or encryption keys during a request.
+  const square = resources.square ? { provider:Object.freeze({...resources.square.provider}), keyVersion:resources.square.keyVersion, keyMaterial:Uint8Array.from(resources.square.keyMaterial), fetcher:resources.square.fetcher } : undefined
+  if (resources.stripe) {
+    const stripe=resources.stripe
+    try {
+      if (new URL(stripe.provider.redirectUri).origin!==config.origin || (config.environment==='development'?stripe.provider.livemode:config.environment==='production'?!stripe.provider.livemode:true) || !(stripe.keyMaterial instanceof Uint8Array) || stripe.keyMaterial.length!==32 || stripe.keyMaterial.every((byte,index)=>byte===budgetKey[index]) || (square && stripe.keyMaterial.every((byte,index)=>byte===square.keyMaterial[index])) || !/^[A-Za-z0-9_-]{1,100}$/.test(stripe.keyVersion))throw new Error()
+      stripeAuthorizationUrl(stripe.provider,stripe.installLink,'A'.repeat(43))
+    } catch {throw new Stage0Error('configuration')}
+  }
+  const stripe=resources.stripe?{provider:Object.freeze({...resources.stripe.provider}),installLink:resources.stripe.installLink,keyVersion:resources.stripe.keyVersion,keyMaterial:Uint8Array.from(resources.stripe.keyMaterial),fetcher:resources.stripe.fetcher}:undefined
+  if(resources.justGiving){
+    const candidate=resources.justGiving
+    try {
+      if(new URL(candidate.provider.redirectUri).origin!==config.origin || (config.environment==='development'?(candidate.provider.host!=='development'||candidate.provider.realm!=='staging'):config.environment==='production'?(candidate.provider.host!=='production'||candidate.provider.realm!=='production'):true) || !(candidate.keyMaterial instanceof Uint8Array) || candidate.keyMaterial.length!==32 || candidate.keyMaterial.every((byte,index)=>byte===budgetKey[index]) || (square && candidate.keyMaterial.every((byte,index)=>byte===square.keyMaterial[index])) || (stripe && candidate.keyMaterial.every((byte,index)=>byte===stripe.keyMaterial[index])) || !/^[A-Za-z0-9_-]{1,100}$/.test(candidate.keyVersion))throw new Error()
+      justGivingAuthorizationUrl(candidate.provider,'A'.repeat(43))
+    }catch{throw new Stage0Error('configuration')}
+  }
+  const justGiving=resources.justGiving?{provider:Object.freeze({...resources.justGiving.provider}),keyVersion:resources.justGiving.keyVersion,keyMaterial:Uint8Array.from(resources.justGiving.keyMaterial),fetcher:resources.justGiving.fetcher}:undefined
   const candidate = resources.password
   let password: { setup: OpaqueSetup; ticketKey: Uint8Array; server: SignupOpaqueServer } | null = null
   if (candidate) {
@@ -147,7 +191,7 @@ export function createStage0Backend(bindings: Record<string, unknown>, resources
       if (url.origin !== config.origin) throw new Stage0Error('forbidden')
       const kind = route(url.pathname, transport)
       if (!kind) throw new Stage0Error('not_found')
-      const callbackQuery = kind === 'oidc' && url.pathname.endsWith('/callback') && request.method === 'GET'
+      const callbackQuery = (kind === 'oidc' || kind === 'square' || kind === 'stripe' || kind === 'justgiving') && url.pathname.endsWith('/callback') && request.method === 'GET'
       if (url.hash || (url.search && !callbackQuery && !(kind === 'organization' && request.method === 'GET'))) throw new Stage0Error('invalid_input')
       const admission = { budgetKey, trustedIp }
       switch (kind) {
@@ -164,6 +208,15 @@ export function createStage0Backend(bindings: Record<string, unknown>, resources
         case 'organization': response = await handleOrganizationRequest(ctx, request, transport); break
         case 'invitation': response = await handleStaffInvitationRequest(ctx, request, transport, admission); break
         case 'staff': response = await handleStaffAccessRequest(ctx, request, transport); break
+        case 'square':
+          if (!square) throw new Stage0Error('not_found')
+          response = await handleSquareRequest(ctx, request, transport, square); break
+        case 'stripe':
+          if (!stripe) throw new Stage0Error('not_found')
+          response = await handleStripeRequest(ctx, request, transport, stripe); break
+        case 'justgiving':
+          if (!justGiving) throw new Stage0Error('not_found')
+          response = await handleJustGivingRequest(ctx, request, transport, justGiving); break
       }
     } catch (error) {
       const safe = error instanceof Stage0Error ? error : new Stage0Error('configuration')
