@@ -423,3 +423,7 @@
 .workspace-state:is([data-state="blocked"], [data-state="requirements_missing"]) { color: var(--ov-status-error); background: var(--ov-status-error-bg); }
 .workspace-command-error { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-block-start: 12px; }
 .workspace-command-error p { margin: 0; }
+
+.workspace-hours-empty { display: grid; justify-items: center; text-align: center; gap: 10px; padding: 42px 24px 48px; }
+.workspace-hours-empty h3 { margin: 0; font-size: 1rem; }
+.workspace-hours-empty p { max-width: 32rem; margin: 0; color: var(--ov-text-secondary); line-height: 1.5; }

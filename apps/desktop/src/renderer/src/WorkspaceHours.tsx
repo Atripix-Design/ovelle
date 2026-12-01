@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Button, EmptyState, LoadingBoundary, RecordDialog, RecordRow } from '@ovelle/ui'
-import { formatHours, Initials } from './WorkspaceRecords'
+import { Button, LoadingBoundary, RecordDialog, RecordRow, workspaceIcons } from '@ovelle/ui'
+import { formatHours, Initials, WorkspaceRecordIcon } from './WorkspaceRecords'
 import type { Scope } from './WorkspaceRecords'
 import { useWorkspaceCommand, WorkspaceCommandError } from './useWorkspaceCommand'
 
@@ -110,7 +110,11 @@ export function WorkspaceHours({ records, loading, cursor, onMore, selectedId, s
         <ul className="workspace-record-list">{rows.map(item => <li key={item.id} data-selected={item.id === selected?.id || undefined}>
           <RecordRow title={item.name} subtitle={item.title} leading={<Initials name={item.name} />} details={formatHours(duration(item))} onOpen={() => select(item.id)} />
         </li>)}</ul>
-        {!rows.length && <EmptyState material="solid" align="start" title={cursor ? 'No matching records on this page' : 'No submitted hours'} />}
+        {!rows.length && <div className="workspace-hours-empty">
+          <WorkspaceRecordIcon icon={workspaceIcons.hours} />
+          <h3>{cursor ? 'No matching records on this page' : view === 'follow-up' ? 'Nothing needs clarification' : view === 'recognition' ? 'No approved hours yet' : 'No hours to review'}</h3>
+          <p>{cursor ? 'Load more submissions to continue looking.' : view === 'follow-up' ? 'Hours you request more information about will appear here.' : view === 'recognition' ? 'Approved submissions will appear here.' : 'Submitted volunteer hours will appear here for review.'}</p>
+        </div>}
         {cursor && <div className="workspace-section-empty"><Button size="compact" variant="secondary" onClick={onMore}>Load more submissions</Button></div>}
       </section>
       {selected ? <HoursDetail key={JSON.stringify([scope.organizationId, scope.programId, scope.locationId, selected.id, selected.state])} record={selected} {...detail} />

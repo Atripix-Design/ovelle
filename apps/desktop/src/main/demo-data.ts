@@ -6,7 +6,17 @@ type Scope = { programId: string; locationId: string }
 type Organization = { id: string; initialScope: Scope }
 const demoShiftNames = ['Donation Intake', 'Fresh Produce Sort', 'Pantry Packing', 'Neighborhood Delivery',
   'Community Pantry Distribution', 'Inventory Count', 'Volunteer Orientation']
-const volunteers = ['Amara Brooks', 'Mateo Rivera', 'Priya Shah', 'Jordan Ellis', 'Sofia Nguyen', 'Noah Williams']
+const volunteers = [
+  'Amara Brooks', 'Mateo Rivera', 'Priya Shah', 'Jordan Ellis', 'Sofia Nguyen', 'Noah Williams',
+  'Aaliyah Carter', 'Ethan Kim', 'Isabella Flores', 'Caleb Johnson', 'Maya Patel', 'Lucas Brown',
+  'Zoe Thompson', 'Oliver Garcia', 'Nia Robinson', 'Henry Wilson', 'Layla Martinez', 'Daniel Lee',
+  'Grace Anderson', 'Elijah Davis', 'Ava Hernandez', 'Samuel Moore', 'Chloe Jackson', 'Isaac Taylor',
+  'Leila Adams', 'Benjamin Clark', 'Aria Lewis', 'Julian Walker', 'Nora Hall', 'Gabriel Young',
+  'Mila King', 'Owen Wright', 'Elena Scott', 'Sebastian Green', 'Hannah Baker', 'David Nelson',
+  'Camila Hill', 'Nathan Perez', 'Naomi Mitchell', 'Aaron Roberts', 'Lily Turner', 'Adrian Phillips',
+  'Ivy Campbell', 'Christopher Parker', 'Ruby Evans', 'Miles Edwards', 'Alice Collins', 'Leo Stewart',
+  'Miriam Morris', 'Evan Reed',
+]
 
 /** Replay ordinary workflow commands against the demo's private in-memory SQLite.
  * A failed seed is discarded before any workspace becomes available to the renderer. */
@@ -17,7 +27,7 @@ export async function seedDemoWorkspace(request: Request, details: Record<string
   const scope = { organizationId: organization.id, ...organization.initialScope }
   const { events } = await request({ operation: 'eventDrafts', ...scope }) as { events: { id: string; title: string }[] }
   const event = events[0]
-  const people = []
+  const people: { id: string }[] = []
   for (const displayName of volunteers) {
     people.push(await write<{ id: string }>('createVolunteer', { ...scope, displayName }))
   }
@@ -31,7 +41,7 @@ export async function seedDemoWorkspace(request: Request, details: Record<string
   const shifts = [
     { title: event.title, startsAt: nextStart, capacity: 8, onboardingEventId: event.id, team: people.slice(0, 3) },
     { title: 'Fresh Produce Sort', startsAt: localDay(1, 12), capacity: 6, team: people.slice(3, 5) },
-    { title: 'Neighborhood Delivery', startsAt: localDay(2, 13), capacity: 4, team: people.slice(4) },
+    { title: 'Neighborhood Delivery', startsAt: localDay(2, 13), capacity: 4, team: people.slice(4, 6) },
     { title: 'Pantry Packing', startsAt: localDay(-2, 10), capacity: 6, team: people.slice(0, 3) },
   ]
   const gridMonth = today.getMonth()
@@ -40,17 +50,19 @@ export async function seedDemoWorkspace(request: Request, details: Record<string
   const scheduledDays = new Set(shifts.map(s => s.startsAt).filter(inMonth).map(dayNumber))
   const daysInMonth = new Date(today.getFullYear(), gridMonth + 1, 0).getDate()
   // Fill alternating days first so the demo illustrates the whole month, even
-  // when opened near its end. These shifts intentionally have no assignments.
+  // when opened near its end. Teams taper as the month progresses.
   const dayOrder = Array.from({ length: daysInMonth }, (_, index) => index + 1)
     .sort((a, b) => (b % 2) - (a % 2) || a - b)
   for (const number of dayOrder) {
     if (scheduledDays.size >= Math.ceil(daysInMonth / 2) + 1) break
     if (scheduledDays.has(number)) continue
     const start = new Date(today.getFullYear(), gridMonth, number, 9 + number % 5).getTime()
-    shifts.push({ title: demoShiftNames[number % demoShiftNames.length], startsAt: start, capacity: 6 + number % 5, team: [] })
+    const teamSize = Math.max(1, 5 - Math.floor((number - 1) / 7))
+    const team = Array.from({ length: teamSize }, (_, index) => people[(number * 3 + index) % people.length])
+    shifts.push({ title: demoShiftNames[number % demoShiftNames.length], startsAt: start, capacity: 6 + number % 5, team })
     scheduledDays.add(number)
   }
-  for (const { team, ...shift } of shifts) {
+  for (const [shiftIndex, { team, ...shift }] of shifts.entries()) {
     const endsAt = shift.startsAt + 3 * hour
     const { id: occurrenceId } = await write<{ id: string }>('createOccurrence', { ...scope, ...shift, endsAt })
     const occurrence = { ...scope, occurrenceId }
@@ -61,7 +73,7 @@ export async function seedDemoWorkspace(request: Request, details: Record<string
       await write('openReadiness', identity)
       await write('decideReadiness', { ...identity, state: 'ready', evidenceNote: 'Volunteer orientation completed.' })
       const { id: assignmentId } = await write<{ id: string }>('assign', identity)
-      if (endsAt < now) {
+      if (endsAt < now && shiftIndex < 4) {
         const assignment = { ...scope, assignmentId }
         await write('checkIn', assignment)
         await write('checkOut', assignment)
