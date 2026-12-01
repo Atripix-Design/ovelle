@@ -9,6 +9,7 @@ try {
   for (const [width, reducedMotion, entry, destination] of [
     [1440, 'no-preference', '/download?source=website', '/?source=website#download'],
     [390, 'no-preference', '/download', '/#download'],
+    [320, 'reduce', '/download', '/#download'],
     [390, 'reduce', '/download/', '/#download'],
     [1440, 'reduce', '/#download', '/#download'],
   ]) {
@@ -25,6 +26,9 @@ try {
     await page.waitForURL(new URL(destination, base).href, { timeout: 5000 });
     await page.waitForFunction(() => document.activeElement?.id === 'download');
     const options = page.getByRole('group', { name: 'Download platform' });
+    const controlBoxes = await options.getByRole('button').evaluateAll(buttons => buttons.map(button => { const { left, right, top } = button.getBoundingClientRect(); return { left, right, top }; }));
+    assert.equal(new Set(controlBoxes.map(box => box.top)).size, 1, `Download controls stay on one line at ${width}px`);
+    assert.ok(controlBoxes.every(box => box.left >= 0 && box.right <= width), `Download controls fit at ${width}px`);
     await options.getByRole('button', { name: 'All downloads' }).click();
     await page.getByRole('link', { name: 'Download for Mac' }).waitFor();
     const apple = page.locator('.ov-download-card [data-platform-mark="macOS"]');
