@@ -38,7 +38,7 @@ try {
           case 'assign': return { id: 'assignment' }
           case 'checkIn': return {}
           case 'checkOut': return {}
-          case 'submitHours': await new Promise(resolve => setTimeout(resolve, 300)); return { id: 'submission' }
+          case 'submitHours': if (window.fixtureCalls.filter(call => call.operation === 'submitHours').length === 1) throw Error('Connection lost'); await new Promise(resolve => setTimeout(resolve, 300)); return { id: 'submission' }
           case 'waitlist': { if (window.fixtureWaitlistDenied) throw Error('Not permitted'); const offered = window.fixtureCalls.some(call => call.operation === 'offerWaitlist'); return { entries: [{ id: 'w', name: 'Morgan', role: 'Volunteer', readiness: 'ready', state: offered ? 'offered' : 'waiting', offerId: offered ? 'offer' : null, offerExpiresAt: offered ? Date.now() + 86400000 : null }], nextCursor: null } }
           case 'offerWaitlist': return { id: 'offer' }
           case 'confirmOffer': return { id: 'assignment' }
@@ -129,12 +129,24 @@ try {
   await page.getByLabel('Unpaid break minutes').fill('15')
   await checkWidths()
   await page.getByRole('button', { name: 'Review submission' }).click()
+  let confirmation = page.getByRole('dialog', { name: 'Confirm hours submission' })
+  await confirmation.waitFor()
+  assert.equal(await page.locator('dialog[open]').count(), 2)
+  await confirmation.getByRole('button', { name: 'Back' }).click()
+  await confirmation.waitFor({ state: 'detached' })
+  assert.equal(await page.getByRole('dialog', { name: 'Submit hours for Avery' }).count(), 1)
+  await page.getByRole('button', { name: 'Review submission' }).click()
+  confirmation = page.getByRole('dialog', { name: 'Confirm hours submission' })
   assert.equal((await page.evaluate(() => window.fixtureCalls)).filter(call => call.operation === 'submitHours').length, 0)
-  await page.getByRole('button', { name: 'Confirm submission' }).click()
-  await page.waitForFunction(() => window.fixtureCalls.some(call => call.operation === 'submitHours'))
-  assert.equal(await page.getByRole('button', { name: 'Schedule' }).isDisabled(), true)
-  await page.waitForFunction(() => window.hoursRefreshing === true)
-  assert.equal(await page.getByRole('button', { name: 'Schedule' }).isDisabled(), true)
+  await confirmation.getByRole('button', { name: 'Confirm submission' }).click()
+  await confirmation.getByRole('alert').waitFor()
+  await confirmation.getByRole('button', { name: 'Retry submission' }).click()
+  await page.waitForFunction(() => window.fixtureCalls.filter(call => call.operation === 'submitHours').length === 2)
+  const hourAttempts = (await page.evaluate(() => window.fixtureCalls)).filter(call => call.operation === 'submitHours')
+  assert.equal(hourAttempts[0].idempotencyKey, hourAttempts[1].idempotencyKey)
+  assert.equal(await confirmation.getByRole('button', { name: 'Retry submission' }).isDisabled(), true)
+  await confirmation.waitFor({ state: 'detached' })
+  assert.equal(await page.locator('dialog[open]').count(), 0)
   const submitted = (await page.evaluate(() => window.fixtureCalls)).find(call => call.operation === 'submitHours')
   assert.equal(submitted.breakMinutes, 15); assert.equal(submitted.endAt - submitted.startAt, 120 * 60000)
   await openPage('Schedule')
