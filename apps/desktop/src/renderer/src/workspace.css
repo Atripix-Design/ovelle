@@ -29,110 +29,6 @@
   min-height: calc(100vh - var(--workflow-header-height));
 }
 
-.workspace-rail {
-  position: sticky;
-  top: var(--workflow-header-height);
-  align-self: start;
-  box-sizing: border-box;
-  z-index: 1;
-  display: grid;
-  justify-items: center;
-  align-content: start;
-  gap: clamp(3px, 1vh, 9px);
-  min-height: calc(100vh - var(--workflow-header-height));
-  padding: clamp(10px, 2.7vh, 24px) 0;
-  background: #edf2f0;
-  border-inline-end: 1px solid #dde6e3;
-}
-
-.workspace-rail-entry {
-  position: relative;
-}
-
-.workspace-rail-button.ov-icon-action {
-  --workspace-icon-size: 20px;
-  --workspace-icon-box: 42px;
-  width: var(--workspace-icon-box);
-  min-width: var(--workspace-icon-box);
-  height: var(--workspace-icon-box);
-  min-height: var(--workspace-icon-box);
-  padding: 0;
-  border-radius: 12px;
-}
-
-.workspace-rail-button.ov-icon-action > .ov-action-surface {
-  flex: 1 1 auto;
-  width: 100%;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  border-radius: inherit;
-  background: transparent;
-  box-shadow: none;
-  color: inherit;
-}
-
-.workspace-rail-button.ov-icon-action:focus-visible {
-  outline: 2px solid var(--ov-focus);
-  outline-offset: 1px;
-}
-
-.workspace-rail-button:not(:disabled):hover > .ov-action-surface {
-  background: var(--ov-surface-hover);
-}
-
-.workspace-rail-icon {
-  display: block;
-  width: var(--workspace-icon-size);
-  height: var(--workspace-icon-size);
-  background: currentColor;
-  mask-position: center;
-  mask-repeat: no-repeat;
-  mask-size: contain;
-}
-
-.workspace-rail-button[aria-current="page"] > .ov-action-surface {
-  color: var(--ov-text-brand);
-  background: var(--ov-surface-selected);
-}
-
-.workspace-rail-tooltip {
-  position: absolute;
-  inset-inline-start: calc(100% + 8px);
-  top: 50%;
-  z-index: 1;
-  padding: 5px 9px;
-  color: #fff;
-  background: #193244;
-  border-radius: 6px;
-  box-shadow: 0 3px 10px #172b3d2a;
-  visibility: hidden;
-  opacity: 0;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.4;
-  white-space: nowrap;
-  transform: translateY(-50%);
-}
-
-.workspace-rail-tooltip::before {
-  position: absolute;
-  inset: 0 100% 0 -8px;
-  content: "";
-}
-
-.workspace-rail-entry:not([data-tooltip-dismissed]):is(:hover, :has(button:focus-visible)) .workspace-rail-tooltip {
-  visibility: visible;
-  opacity: 1;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .workspace-rail-tooltip {
-    transition: opacity 100ms ease 170ms, visibility 0s linear 170ms;
-  }
-}
-
 .workspace-content.workflow-main {
   box-sizing: border-box;
   width: min(100%, 1440px);
@@ -287,9 +183,6 @@
     --workspace-rail-width: 46px;
     --workspace-inset: 12px;
   }
-  .workspace-rail-button.ov-icon-action {
-    --workspace-icon-box: 36px;
-  }
 }
 
 .workspace-view-switch,
@@ -399,7 +292,6 @@
 
 /* Desktop workspace compositions follow the Connected records Penpot page. */
 .workflow-app[data-workspace] {
-  --workspace-rail-width: 220px;
   --workspace-inset: clamp(18px, 2.4vw, 44px);
   color: var(--ov-text-primary);
   background: var(--ov-surface-canvas);
@@ -410,13 +302,8 @@
   border-block-end: 1px solid var(--ov-border-default);
 }
 
-.workspace-wordmark { inline-size: calc(var(--workspace-rail-width) - 40px); flex: none; }
+.workspace-wordmark { inline-size: auto; flex: none; }
 .workspace-top-scope { max-width: min(28vw, 260px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ov-text-secondary); }
-.workspace-rail { justify-items: stretch; padding-inline: 14px; background: var(--ov-status-success-bg); border-inline-end: 1px solid var(--ov-border-default); }
-.workspace-rail-button.ov-button { width: 100%; min-width: 0; }
-.workspace-rail-button > .ov-action-surface { width: 100%; justify-content: flex-start; gap: 12px; padding-inline: 12px; }
-.workspace-rail-icon { flex: none; width: 19px; height: 19px; background-color: currentColor; }
-.workspace-rail-tooltip { display: none; }
 .workspace-content.workflow-main { width: min(100%, 1920px); padding-block-start: clamp(24px, 4vh, 48px); }
 .workspace-page-heading h1 { font-size: clamp(28px, 3vw, 46px); }
 .workspace-content .workflow-card.workspace-record-panel { padding: 0; border: 0; background: transparent; }
@@ -491,16 +378,11 @@
 .workspace-draft-roles { margin-block-start: 24px; border-block-start: 1px solid var(--ov-border-default); padding-block-start: 18px; }
 
 @media (max-width: 1100px) {
-  .workflow-app[data-workspace] { --workspace-rail-width: 164px; }
   .workspace-week-day { min-height: 185px; }
 }
 
 @media (max-width: 870px) {
   .workflow-app[data-workspace] { --workspace-rail-width: 56px; }
-  .workspace-rail { padding-inline: 5px; }
-  .workspace-rail-button > .ov-action-surface { justify-content: center; padding-inline: 0; }
-  .workspace-rail-label { display: none; }
-  .workspace-rail-tooltip { display: block; }
   .workspace-wordmark { inline-size: auto; }
   .workspace-today, .workspace-hours { grid-template-columns: minmax(0, 1fr); }
 }
@@ -528,18 +410,6 @@
 }
 .workflow-app[data-workspace] .ov-button[data-size="compact"]:not(.workspace-rail-button) > .ov-action-surface {
   padding-inline: 12px;
-}
-.workspace-rail-button > .ov-action-surface > span {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.workspace-rail-button[aria-current="page"] > .ov-action-surface {
-  background: var(--ov-surface-selected);
-  box-shadow: inset 3px 0 0 var(--ov-text-brand);
-}
-.workspace-rail-button:not([aria-current="page"], :hover) > .ov-action-surface {
-  background: transparent;
 }
 .workspace-today .workspace-event-feature img { aspect-ratio: 8 / 5; }
 .workspace-form .ov-field-group { width: 100%; }

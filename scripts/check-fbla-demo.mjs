@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { _electron } from 'playwright'
+import { assertWorkspaceRail } from './assert-workspace-rail.mjs'
 
 const require = createRequire(import.meta.url)
 const userData = await mkdtemp(join(tmpdir(), 'ovelle-fbla-e2e-'))
@@ -73,6 +74,7 @@ try {
   await auth.getByRole('button', { name: 'Open demo workspace' }).click()
   const workspace = page.locator('[data-fbla-demo]')
   await workspace.getByRole('heading', { name: 'Today' }).waitFor()
+  await assertWorkspaceRail(page, workspace)
   assert.equal(await workspace.getByText('FBLA demo · Sample data', { exact: true }).count(), 0)
   await workspace.getByRole('heading', { name: 'Community Pantry Distribution', exact: true }).waitFor()
   await workspace.getByRole('button', { name: 'Fresh Produce Sort' }).waitFor()

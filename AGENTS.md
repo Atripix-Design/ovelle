@@ -13,6 +13,8 @@
 
 ## Shared website and desktop UI
 
+- **OV-UI-001 — explicit owner requirement from Jeremy Mathew on December 1, 2026.** Keep the Electron workspace sidebar icon-only at every width, with accessible destination names and tooltips on hover and keyboard focus. Do not override or remove this requirement without Jeremy's explicit removal request. The project Codex hook protects its implementation and regression test. The owner can review, trust, or disable the hook in Codex Settings > Hooks. See `.codex/design-constraints.json`.
+
 - Keep decorative demo, sample-data, and preview badges out of the app interface. Label demo controls and prompts when the label helps someone take an action.
 
 - Use 1920×1080 for primary design boards and visual reference captures. Verify responsive layouts separately at smaller sizes.

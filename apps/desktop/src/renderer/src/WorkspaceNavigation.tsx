@@ -1,5 +1,4 @@
-import { useState } from 'react'
-import { Button, workspaceIcons } from '@ovelle/ui'
+import { workspaceIcons } from '@ovelle/ui'
 
 export const workspacePages = {
   today: { label: 'Today', icon: workspaceIcons.today, views: [['today', 'Today']] },
@@ -29,7 +28,7 @@ export type WorkspacePage = keyof typeof workspacePages
 type PageConfiguration = (typeof workspacePages)[WorkspacePage]
 type RecordPage = Extract<PageConfiguration, { records: unknown }>['records'][number]
 export type WorkspaceView = PageConfiguration['views'][number][0] | RecordPage[0]
-const pages = Object.keys(workspacePages) as WorkspacePage[]
+export const pages = Object.keys(workspacePages) as WorkspacePage[]
 
 export function workspaceRoute(view: WorkspaceView) {
   for (const page of pages) {
@@ -42,32 +41,4 @@ export function workspaceRoute(view: WorkspaceView) {
     }
   }
   return { page: 'today' as const, config: workspacePages.today, tab: 'today' as const, record: undefined, destinations: [] }
-}
-
-export function WorkspaceRail({ page, onNavigate, disabled }: {
-  page: WorkspacePage; onNavigate: (view: WorkspaceView) => void; disabled: boolean
-}) {
-  const [dismissed, setDismissed] = useState<WorkspacePage | null>(null)
-  return (
-    <nav aria-label="Workspace" className="workspace-rail">
-      {pages.map(key => {
-        const { icon, label, views } = workspacePages[key]
-        return (
-          <div key={key} className="workspace-rail-entry"
-            data-tooltip-dismissed={dismissed === key || undefined}
-            onPointerEnter={() => setDismissed(null)}
-            onFocus={() => setDismissed(null)}
-            onKeyDown={event => { if (event.key === 'Escape') setDismissed(key) }}>
-            <Button variant="quiet" aria-label={label} size="compact" tone="neutral" material="solid"
-              className="workspace-rail-button" aria-current={page === key ? 'page' : undefined}
-              disabled={disabled} onClick={() => onNavigate(views[0][0])}>
-              <span className="workspace-rail-icon" aria-hidden="true" style={{ maskImage: `url("${icon}")` }} />
-              <span className="workspace-rail-label">{label}</span>
-            </Button>
-            <span className="workspace-rail-tooltip" aria-hidden="true">{label}</span>
-          </div>
-        )
-      })}
-    </nav>
-  )
 }
