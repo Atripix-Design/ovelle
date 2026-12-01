@@ -7,7 +7,6 @@ import type { WorkspaceView } from './WorkspaceNavigation'
 export type Scope = { organizationId: string; programId: string; locationId: string }
 export type Shift = { id: string; title: string; startsAt: number; endsAt: number; assigned: number; capacity: number; held: number; status: string; canEdit?: number; canMove?: number }
 export type Volunteer = { id: string; displayName: string }
-export type DirectoryReview = { personId: string; role: string; title: string; state: string; startsAt: number; reviewedAt: number | null }
 export type EventDraft = { id: string; title: string; address: string; description: string; banner: string | null }
 export type ServiceRecord = { submissionId: string; personId: string; name: string; title: string; role: string; approvedMinutes: number; approvedAt: number }
 export type TodayData = { shifts: Shift[] | null; pending: number | null; hoursPartial: boolean }
@@ -115,19 +114,14 @@ export function WorkspaceRecordIcon({ icon }: { icon: string }) {
   return <span aria-hidden="true" className="workspace-record-icon" style={{ maskImage: `url("${icon}")` }} />
 }
 
-export function VolunteerDirectory({ volunteers, reviews, onOpen, onReadiness, onMore, truncated, context, scoped, loading }: {
-  volunteers: Volunteer[]; reviews: DirectoryReview[]; context: ReactNode; scoped: boolean; loading: boolean
-  onOpen: (person: Volunteer) => void; onReadiness: (person: Volunteer) => void; truncated: boolean; onMore: () => void
+export function VolunteerDirectory({ volunteers, onOpen, onMore, truncated, context, scoped, loading }: {
+  volunteers: Volunteer[]; context: ReactNode; scoped: boolean; loading: boolean
+  onOpen: (person: Volunteer) => void; truncated: boolean; onMore: () => void
 }) {
   const [search, setSearch] = useState('')
   const [layout, setLayout] = useState<'line' | 'tile'>('line')
   const term = search.trim().toLocaleLowerCase()
   const matches = volunteers.filter(person => person.displayName.toLocaleLowerCase().includes(term))
-  const recent = new Map<string, DirectoryReview>()
-  for (const review of reviews) {
-    const previous = recent.get(review.personId)
-    if (!previous || (review.reviewedAt ?? review.startsAt) > (previous.reviewedAt ?? previous.startsAt)) recent.set(review.personId, review)
-  }
   return <div className="workspace-directory-view">
     {(scoped || context) && <div className="workspace-directory-toolbar">
       {scoped && <div className="workspace-directory-view-tools">
@@ -142,15 +136,8 @@ export function VolunteerDirectory({ volunteers, reviews, onOpen, onReadiness, o
     </div>}
     {scoped && <LoadingBoundary loading={loading} label="Loading volunteer directory">
       {matches.length ? <ul className="workspace-record-list" data-layout={layout} aria-label="Volunteer directory">
-        {matches.map(person => {
-          const review = recent.get(person.id)
-          return <li key={person.id}><RecordRow title={person.displayName}
-            leading={<Initials name={person.displayName} />} layout={layout} onOpen={() => onOpen(person)}
-            subtitle={review && `${review.role} · ${review.title}`}
-            actions={review && <Button size="compact" variant="quiet" aria-label={`Readiness for ${person.displayName}`} onClick={() => onReadiness(person)}>
-              <span className="workspace-state" data-state={review.state}>{review.state.replaceAll('_', ' ')}</span>
-            </Button>} /></li>
-        })}
+        {matches.map(person => <li key={person.id}><RecordRow title={person.displayName}
+          leading={<Initials name={person.displayName} />} layout={layout} onOpen={() => onOpen(person)} /></li>)}
       </ul> : <EmptyState material="solid" align="start" title={term ? 'No matching volunteers' : 'No volunteers yet'} />}
       {truncated && <Button className="workspace-directory-more" size="compact" variant="secondary" onClick={onMore}>Load more volunteers</Button>}
     </LoadingBoundary>}
