@@ -43,7 +43,7 @@
     /* Reserve the tide band after the longest column, including wrapped links. */
     padding-block: clamp(48px, 6vw, 78px) calc(var(--ov-footer-tide-height) - var(--ov-footer-meta-height) + 16px);
   }
-  .ov-footer-brand { display: grid; justify-items: start; gap: 12px; }
+  .ov-footer-brand { display: grid; justify-items: start; gap: 12px; -webkit-user-select: none; user-select: none; }
   .ov-site-footer .ov-footer-wordmark {
     font-size: clamp(72px, 10vw, 130px);
     font-weight: 600;
