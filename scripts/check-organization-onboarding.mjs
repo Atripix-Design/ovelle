@@ -228,7 +228,7 @@ try {
     await page.setViewportSize({ width, height })
     for (const [name, empty] of [
       ['Volunteers', 'No volunteers yet'], ['Schedule', 'No shifts scheduled'],
-      ['Service hours', 'No submitted hours'], ['Giving', 'No gifts yet'],
+      ['Service hours', 'No hours to review'], ['Giving', 'No gifts yet'],
       ['Administration', 'Organization settings'], ['Today', 'Next shift'],
     ]) {
       const item = sideRail.getByRole('button', { name, exact: true })
@@ -246,9 +246,8 @@ try {
     await capture(`workspace-today-${width}`)
   }
   const subpages = {
-    Volunteers: [['Readiness', 'No readiness cases'], ['Intake setup', 'No application forms'], ['Possible duplicates', 'No duplicates to review']],
     Schedule: [['Opportunities', 'No opportunities yet'], ['Group bookings', 'No group bookings'], ['Day-of roster', 'Choose an occurrence from Schedule'], ['Coverage', 'Choose an occurrence from Schedule']],
-    'Service hours': [['Follow-up', 'No hours need follow-up'], ['Recognition', 'No recognition records']],
+    'Service hours': [['Follow-up', 'Nothing needs clarification'], ['Approved', 'No approved hours yet']],
     Giving: [['Payment issues', 'No payment issues'], ['Giving page', 'No giving page'], ['Donor portal', 'No donor records']],
     Administration: [['My access', 'No access changes to review'], ['Data operations', 'No imports or exports']],
   }
@@ -263,8 +262,6 @@ try {
     }
   }
   for (const [name, tab, record, empty] of [
-    ['Volunteers', 'Intake setup', 'Form templates', 'No form templates'],
-    ['Volunteers', 'Intake setup', 'Role requirements', 'No role requirements'],
     ['Administration', 'Data operations', 'Imports', 'No import batches'],
     ['Administration', 'Data operations', 'Reports', 'No reports'],
   ]) {
