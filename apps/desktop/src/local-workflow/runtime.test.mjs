@@ -55,7 +55,10 @@ test('guest workflow creates and reopens an isolated local organization', async 
     assert.equal((await patch(shiftPath, shiftEdit, 'local-test-edit-shift-stale')).status, 409)
     const role = await write(`/volunteer-occurrences/${occurrence}/roles`, { name: 'Volunteer', capacity: 5 })
     await write(`/volunteer-occurrences/${occurrence}/publish`, {})
-    assert.equal((await patch(shiftPath, { ...shiftEdit, expectedTitle: 'Edited shift', expectedCapacity: 6 }, 'local-test-edit-shift-locked')).status, 409)
+    const publishedEdit = { ...shiftEdit, title: 'Published shift', expectedTitle: 'Edited shift', expectedCapacity: 6 }
+    assert.equal((await patch(shiftPath, { ...publishedEdit, capacity: 7 }, 'local-test-published-capacity')).status, 409)
+    const renamed = await patch(shiftPath, publishedEdit, 'local-test-published-title')
+    assert.equal(renamed.status, 200, await renamed.clone().text())
     const person = await write('/volunteers', { displayName: 'Local Volunteer' })
     const personPath = `/volunteers/${person.id}`
     const personEdit = { displayName: 'Local Volunteer Updated', expectedName: 'Local Volunteer' }
@@ -69,6 +72,8 @@ test('guest workflow creates and reopens an isolated local organization', async 
     await write('/volunteer-readiness', identity)
     await write('/volunteer-readiness/decision', { ...identity, state: 'ready', evidenceNote: 'Checked locally' })
     const assignment = await write('/volunteer-assignments', identity)
+    const committedMove = { ...publishedEdit, expectedTitle: publishedEdit.title, startsAt: startsAt + 60_000, endsAt: endsAt + 60_000 }
+    assert.equal((await patch(shiftPath, committedMove, 'local-test-published-move')).status, 409)
     await write(`/volunteer-assignments/${assignment.id}/check-in`, {})
     await write(`/volunteer-assignments/${assignment.id}/check-out`, {})
     const submission = await write(`/volunteer-assignments/${assignment.id}/hours`, { startAt: 0, endAt: 60_000, breakMinutes: 0 })
@@ -114,7 +119,7 @@ test('guest workflow creates and reopens an isolated local organization', async 
     const restoredHours = await history.json()
     assert.equal(restoredHours.submission.state, 'approved')
     assert.equal(restoredHours.submission.name, 'Local Volunteer Updated')
-    assert.equal(restoredHours.submission.title, 'Edited shift')
+    assert.equal(restoredHours.submission.title, publishedEdit.title)
     assert.ok(restoredHours.decisions.some(item => item.decision === 'approve'))
     reopened.close()
   } finally { await rm(dir, { recursive: true, force: true }) }
