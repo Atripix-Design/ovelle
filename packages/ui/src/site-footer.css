@@ -92,7 +92,8 @@
     line-height: 1.4;
     text-decoration: none;
   }
-  .ov-site-footer a:hover { color: var(--ov-text-brand); text-decoration: underline; }
+  .ov-site-footer a:hover { color: var(--ov-text-brand); }
+  .ov-site-footer a:not(.ov-footer-wordmark):hover { text-decoration: underline; }
   .ov-site-footer :is(a, .ov-footer-motion):focus-visible,
   .ov-site-footer .ov-footer-motion:has(input:focus-visible) {
     outline: 2px solid var(--ov-border-focus);
@@ -121,6 +122,6 @@
   }
   @media (forced-colors: active) {
     .ov-footer-tide { display: none; }
-    .ov-site-footer a { text-decoration: underline; }
+    .ov-site-footer a:not(.ov-footer-wordmark) { text-decoration: underline; }
   }
 }
