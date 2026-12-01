@@ -234,3 +234,16 @@ network progress, success and cancellation belong to the caller's workflow.
 `className`, follows the active brand colors and never intercepts pointer events.
 Use `reduceMotion` to suppress position animation. The arrow uses a solid fill
 for contrast, so glass and transparency variants do not apply.
+
+### Record rows and dialogs
+
+Use `RecordRow` inside list items for an identity, optional leading visual, metadata, and contextual actions. Its `line` and `tile` layouts can show the same record with different densities. `onOpen` makes the title a keyboard-operable button. Place secondary controls in `actions` so they are never nested in the title button.
+
+Mount `RecordDialog` while editing a record and unmount it on close. The native dialog supplies modal focus and Escape handling. Pass `busy` during a save, use `footer` for persistent actions, and use `bodyClassName` to arrange form groups. The body scrolls independently on short windows. Material settings use the provider or explicit overrides. Record rows are solid content with no glass treatment. Neither component animates by default.
+
+```tsx
+<li><RecordRow title={record.name} subtitle={record.detail} onOpen={openEditor} /></li>
+{editing && <RecordDialog title="Edit record" busy={saving} onClose={closeEditor}>
+  {editor}
+</RecordDialog>}
+```

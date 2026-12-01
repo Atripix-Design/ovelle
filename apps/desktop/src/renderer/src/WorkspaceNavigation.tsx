@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import { IconAction, workspaceIcons } from '@ovelle/ui'
+import { Button, workspaceIcons } from '@ovelle/ui'
 
 export const workspacePages = {
   today: { label: 'Today', icon: workspaceIcons.today, views: [['today', 'Today']] },
   volunteers: { label: 'Volunteers', icon: workspaceIcons.volunteers, views: [
-    ['directory', 'Directory'], ['readiness', 'Readiness'], ['intake', 'Intake setup'], ['duplicates', 'Possible duplicates'],
+    ['directory', 'Directory'], ['person', 'Volunteer record'], ['readiness', 'Readiness'], ['intake', 'Intake setup'], ['duplicates', 'Possible duplicates'],
   ], records: [
     ['form-templates', 'Form templates', 'intake'], ['role-requirements', 'Role requirements', 'intake'],
   ] },
@@ -13,10 +13,10 @@ export const workspacePages = {
     ['roster', 'Day-of roster'], ['coverage', 'Coverage'],
   ] },
   hours: { label: 'Service hours', icon: workspaceIcons.hours, views: [
-    ['hours', 'Review queue'], ['follow-up', 'Follow-up'], ['recognition', 'Recognition'],
+    ['hours', 'Pending'], ['follow-up', 'Follow-up'], ['recognition', 'Approved'],
   ] },
   giving: { label: 'Giving', icon: workspaceIcons.giving, views: [
-    ['giving', 'Gifts'], ['payment-issues', 'Payment issues'], ['giving-page', 'Giving page'], ['donor-portal', 'Donor portal'],
+    ['giving', 'Giving'],
   ] },
   administration: { label: 'Administration', icon: workspaceIcons.administration, views: [
     ['administration', 'Organization'], ['access', 'My access'], ['data-operations', 'Data operations'],
@@ -58,10 +58,12 @@ export function WorkspaceRail({ page, onNavigate, disabled }: {
             onPointerEnter={() => setDismissed(null)}
             onFocus={() => setDismissed(null)}
             onKeyDown={event => { if (event.key === 'Escape') setDismissed(key) }}>
-            <IconAction label={label} size="compact" tone="neutral" material="solid"
+            <Button variant="quiet" aria-label={label} size="compact" tone="neutral" material="solid"
               className="workspace-rail-button" aria-current={page === key ? 'page' : undefined}
-              disabled={disabled} onClick={() => onNavigate(views[0][0])}
-              icon={<span className="workspace-rail-icon" style={{ maskImage: `url("${icon}")` }} />} />
+              disabled={disabled} onClick={() => onNavigate(views[0][0])}>
+              <span className="workspace-rail-icon" aria-hidden="true" style={{ maskImage: `url("${icon}")` }} />
+              <span className="workspace-rail-label">{label}</span>
+            </Button>
             <span className="workspace-rail-tooltip" aria-hidden="true">{label}</span>
           </div>
         )

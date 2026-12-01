@@ -77,3 +77,5 @@ export type { TideRibbonsProps } from './tide-ribbons.js';
 export { WorkspaceFolio } from './workspace-folio.js';
 export type { WorkspaceFolioProps } from './workspace-folio.js';
 export { DemoPointer, type DemoPointerProps } from './demo-pointer.js';
+export { RecordDialog, RecordRow } from './records.js';
+export type { RecordDialogProps, RecordRowProps } from './records.js';

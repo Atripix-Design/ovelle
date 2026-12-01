@@ -66,7 +66,7 @@ export async function listHours(ctx: RequestContext, principal: Principal, organ
   const b = new Bindings()
   const allowed = volunteerWritePredicate(b,principal,organizationId,{kind:'program_location',programId,locationId},'hours.review',ctx.clock.now())
   const after=position?`AND (o.starts_at<${b.add(position.time)} OR (o.starts_at=${b.add(position.time)} AND h.id>${b.add(position.ids[0])}))`:''
-  const rows = await ctx.db.prepare(`SELECT h.id,h.state,h.start_at AS startAt,h.end_at AS endAt,h.break_minutes AS breakMinutes,
+  const rows = await ctx.db.prepare(`SELECT h.id,h.state,a.person_id AS personId,o.id AS occurrenceId,h.start_at AS startAt,h.end_at AS endAt,h.break_minutes AS breakMinutes,
     p.display_name AS name,o.title,o.starts_at AS occurrenceStart,t.checked_in_at AS checkedInAt,t.checked_out_at AS checkedOutAt
     FROM volunteer_hours_submissions h JOIN volunteer_assignments a ON a.organization_id=h.organization_id AND a.id=h.assignment_id
     JOIN volunteer_people p ON p.organization_id=a.organization_id AND p.id=a.person_id

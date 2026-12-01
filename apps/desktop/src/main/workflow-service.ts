@@ -3,6 +3,13 @@ type Spec = {path:string; method:'GET'|'POST'|'PATCH'; query?:string[]; optional
 const scoped=['programId','locationId']
 const identity=[...scoped,'occurrenceId','roleId','personId']
 const specs:Record<string,Spec>={
+  organization:{path:'/organizations/:organizationId',method:'GET'},
+  updateOrganization:{path:'/organizations/:organizationId',method:'PATCH',body:['name','contactEmail','timeZone','expectedVersion']},
+  updateProgram:{path:'/organizations/:organizationId/programs/:programId',method:'PATCH',body:['name','expectedVersion']},
+  updateLocation:{path:'/organizations/:organizationId/locations/:locationId',method:'PATCH',body:['name','expectedVersion']},
+  volunteer:{path:'/organizations/:organizationId/volunteers/:personId',method:'GET',query:scoped},
+  updateVolunteer:{path:'/organizations/:organizationId/volunteers/:personId',method:'PATCH',body:[...scoped,'displayName','expectedName']},
+  updateOccurrence:{path:'/organizations/:organizationId/volunteer-occurrences/:occurrenceId',method:'PATCH',body:[...scoped,'title','startsAt','endsAt','capacity','expectedTitle','expectedStartsAt','expectedEndsAt','expectedCapacity']},
   organizations:{path:'/me/organizations',method:'GET',optionalQuery:['limit','cursor']},
   createOrganization:{path:'/organizations',method:'POST',body:['name','contactEmail','timeZone','firstProgram','officeAddress'],optionalBody:['firstEventAddress','firstEventDescription','firstEventBanner']},
   eventDrafts:{path:'/organizations/:organizationId/event-drafts',method:'GET',query:scoped},

@@ -60,7 +60,7 @@ function route(path: string, transport: Principal['transport']): Kind | null {
     || /^\/api\/v1\/organizations\/[^/]+\/invitations(?:\/[^/]+(?:\/(resend|revoke))?)?$/.test(path)) return 'invitation'
   if (/^\/api\/v1\/organizations\/[^/]+\/(memberships(?:\/[^/]+(?:\/(grants|volunteer-grants|revoke))?)?|ownership-transfer(?:\/[^/]+(?:\/(accept|revoke))?)?)$/.test(path)) return 'staff'
   if (/^\/api\/v1\/organizations\/[^/]+\/event-drafts$/.test(path)) return 'organization'
-  if (/^\/api\/v1\/organizations\/[^/]+\/volunteers(?:\/search)?$/.test(path)) return 'organization'
+  if (/^\/api\/v1\/organizations\/[^/]+\/volunteers(?:\/[^/]+)?$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-readiness(?:\/(?:decision|evidence))?$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-hours(?:\/[^/]+\/(?:review|history|clarification))?$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-service-history$/.test(path)) return 'organization'

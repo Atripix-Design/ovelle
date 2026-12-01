@@ -288,7 +288,7 @@ it('restricts the roster to attendance managers and excludes private evidence',a
  expect((await send(request(path,'GET',undefined,coordinator))).status).toBe(404)
  await f.execute("INSERT INTO volunteer_grants VALUES('md-a','org-a','attendance.manage','a1','ax')").run()
  const response=await send(request(path,'GET',undefined,coordinator));expect(response.status).toBe(200)
- expect(await response.json()).toEqual({occurrence:{id:'s',title:'Shift',startsAt:100,endsAt:200},volunteers:[{assignmentId:'assignment',name:'Volunteer',role:'Volunteer',readiness:'ready',checkedInAt:null,checkedOutAt:null,presence:'expected',presenceEventId:null}],truncated:false,nextCursor:null,summary:{expected:1,onSite:0,departed:0,canceled:0,noShow:0},observedAt:f.ctx.clock.now()})
+ expect(await response.json()).toEqual({occurrence:{id:'s',title:'Shift',startsAt:100,endsAt:200},volunteers:[{assignmentId:'assignment',personId:'p',name:'Volunteer',role:'Volunteer',readiness:'ready',checkedInAt:null,checkedOutAt:null,presence:'expected',presenceEventId:null}],truncated:false,nextCursor:null,summary:{expected:1,onSite:0,departed:0,canceled:0,noShow:0},observedAt:f.ctx.clock.now()})
  expect((await send(request(`${root}/volunteer-occurrences/s/roster?programId=a1&locationId=ay`,'GET',undefined,coordinator))).status).toBe(404)
 })
 it('pages the complete roster and counts presence across all pages',async()=>{
@@ -423,7 +423,7 @@ it('returns one scoped hours queue with attendance evidence only to reviewers',a
  expect(await (await send(request(path,'GET',undefined,coordinator))).json()).toEqual({submissions:[],truncated:false,nextCursor:null})
  await f.execute("INSERT INTO volunteer_grants VALUES('md-a','org-a','hours.review','a1','ax')").run()
  const result=await (await send(request(path,'GET',undefined,coordinator))).json()
- expect(result).toEqual({submissions:[{id:'h',state:'pending',startAt:0,endAt:7200000,breakMinutes:0,name:'Volunteer',title:'Shift',occurrenceStart:100,checkedInAt:100,checkedOutAt:200}],truncated:false,nextCursor:null})
+ expect(result).toEqual({submissions:[{id:'h',state:'pending',personId:'p',occurrenceId:'s',startAt:0,endAt:7200000,breakMinutes:0,name:'Volunteer',title:'Shift',occurrenceStart:100,checkedInAt:100,checkedOutAt:200}],truncated:false,nextCursor:null})
 })
 it('pages approved service records without including submissions awaiting review',async()=>{
  await f.execute("INSERT INTO volunteer_occurrences VALUES('s','org-a','a1','ax','Shift',100,200,102,'published')").run()

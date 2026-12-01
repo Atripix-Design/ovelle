@@ -43,9 +43,28 @@ test('guest workflow creates and reopens an isolated local organization', async 
       assert.ok(result.ok, `${path}: ${result.status} ${await result.clone().text()}`)
       return result.json()
     }
+    const group = `/organizations/${organization.id}`
+    const patch = (path, body, key) => send(group + path, 'PATCH', { ...scope, ...body }, key)
+    const shiftEdit = { title: 'Edited shift', startsAt, endsAt, capacity: 6, expectedTitle: payload.title, expectedStartsAt: startsAt, expectedEndsAt: endsAt, expectedCapacity: 5 }
+    const shiftPath = `/volunteer-occurrences/${occurrence}`
+    for (let index = 0; index < 2; index++) {
+      const edited = await patch(shiftPath, shiftEdit, 'local-test-edit-occurrence')
+      assert.equal(edited.status, 200, await edited.clone().text())
+      assert.equal((await edited.json()).id, occurrence)
+    }
+    assert.equal((await patch(shiftPath, shiftEdit, 'local-test-edit-shift-stale')).status, 409)
     const role = await write(`/volunteer-occurrences/${occurrence}/roles`, { name: 'Volunteer', capacity: 5 })
     await write(`/volunteer-occurrences/${occurrence}/publish`, {})
+    assert.equal((await patch(shiftPath, { ...shiftEdit, expectedTitle: 'Edited shift', expectedCapacity: 6 }, 'local-test-edit-shift-locked')).status, 409)
     const person = await write('/volunteers', { displayName: 'Local Volunteer' })
+    const personPath = `/volunteers/${person.id}`
+    const personEdit = { displayName: 'Local Volunteer Updated', expectedName: 'Local Volunteer' }
+    for (let index = 0; index < 2; index++) {
+      const edited = await patch(personPath, personEdit, 'local-test-edit-volunteer')
+      assert.equal(edited.status, 200, await edited.clone().text())
+      assert.equal((await edited.json()).id, person.id)
+    }
+    assert.equal((await patch(personPath, personEdit, 'local-test-edit-volunteer-stale')).status, 409)
     const identity = { occurrenceId: occurrence, roleId: role.id, personId: person.id }
     await write('/volunteer-readiness', identity)
     await write('/volunteer-readiness/decision', { ...identity, state: 'ready', evidenceNote: 'Checked locally' })
@@ -72,9 +91,16 @@ test('guest workflow creates and reopens an isolated local organization', async 
       assert.equal(response.status, 200, `${path}: ${await response.clone().text()}`)
       assert.ok(Array.isArray((await response.json())[collection]), `${path}: missing ${collection}`)
     }
+    const profile = await (await send(group + personPath + '?' + query)).json()
+    assert.deepEqual(profile, { id: person.id, displayName: 'Local Volunteer Updated', editable: true })
+    const roster = await (await send(group + shiftPath + '/roster?' + query)).json()
+    assert.equal(roster.volunteers[0].personId, person.id)
+    const queue = await (await send(group + '/volunteer-hours?' + query)).json()
+    assert.equal(queue.submissions[0].occurrenceId, occurrence)
+    assert.equal(queue.submissions[0].personId, person.id)
     const search = await send(`/organizations/${organization.id}/volunteers/search`, 'POST', { ...scope, search: 'Local' })
     assert.equal(search.status, 200, await search.clone().text())
-    assert.ok((await search.json()).volunteers.some(item => item.displayName === 'Local Volunteer'))
+    assert.ok((await search.json()).volunteers.some(item => item.displayName === 'Local Volunteer Updated'))
     runtime.close()
     const reopened = await openGuestRuntime(db, migrations)
     const directory = await reopened.fetch('https://dev.ovelle.org/api/v1/native/me/organizations', { headers: { Authorization: `Bearer ${reopened.session.token}` } })
@@ -87,6 +113,8 @@ test('guest workflow creates and reopens an isolated local organization', async 
     assert.equal(history.status, 200, await history.clone().text())
     const restoredHours = await history.json()
     assert.equal(restoredHours.submission.state, 'approved')
+    assert.equal(restoredHours.submission.name, 'Local Volunteer Updated')
+    assert.equal(restoredHours.submission.title, 'Edited shift')
     assert.ok(restoredHours.decisions.some(item => item.decision === 'approve'))
     reopened.close()
   } finally { await rm(dir, { recursive: true, force: true }) }

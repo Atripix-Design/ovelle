@@ -45,8 +45,9 @@ export async function getHoursHistory(ctx:RequestContext,principal:Principal,org
  if(position && position.time!==0)throw new Stage0Error('invalid_input')
  await loadLiveSession(ctx,principal)
  const b=new Bindings(),allowed=volunteerWritePredicate(b,principal,org,{kind:'program_location',programId,locationId},'hours.review',ctx.clock.now())
- const detailQuery=ctx.db.prepare(`SELECT h.id,h.state,h.start_at AS startAt,h.end_at AS endAt,h.break_minutes AS breakMinutes,p.display_name AS name,o.title,
- original.checked_in_at AS originalCheckIn,original.checked_out_at AS originalCheckOut,current.checked_in_at AS currentCheckIn,current.checked_out_at AS currentCheckOut
+ const detailQuery=ctx.db.prepare(`SELECT h.id,h.state,h.start_at AS startAt,h.end_at AS endAt,h.break_minutes AS breakMinutes,a.person_id AS personId,o.id AS occurrenceId,p.display_name AS name,o.title,
+ original.checked_in_at AS originalCheckIn,original.checked_out_at AS originalCheckOut,current.checked_in_at AS currentCheckIn,current.checked_out_at AS currentCheckOut,
+ current.checked_in_at AS checkedInAt,current.checked_out_at AS checkedOutAt
  FROM volunteer_hours_submissions h JOIN volunteer_assignments a ON a.organization_id=h.organization_id AND a.id=h.assignment_id
  JOIN volunteer_occurrences o ON o.organization_id=a.organization_id AND o.id=a.occurrence_id JOIN volunteer_people p ON p.organization_id=a.organization_id AND p.id=a.person_id
  LEFT JOIN volunteer_attendance original ON original.organization_id=a.organization_id AND original.assignment_id=a.id

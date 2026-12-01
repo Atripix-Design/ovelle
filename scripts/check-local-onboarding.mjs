@@ -261,7 +261,7 @@ try {
   await page.emulateMedia({ reducedMotion: null })
   await page.getByRole('button', { name: 'Continue as a guest' }).click()
   await page.getByText('Bring your neighbors', { exact: true }).waitFor({ timeout: 15000 })
-  assert.equal(await page.getByText('2 Event Street, Tampa', { exact: true }).count(), 1)
+  assert.equal(await page.locator('.onboarding-event-card').getByText('2 Event Street, Tampa', { exact: true }).count(), 1)
   assert.equal(await page.locator('.onboarding-event-card img').count(), 1)
   await app.close(); app = undefined
   page = await launch()
@@ -280,7 +280,13 @@ try {
   await page.getByText('No matches found in this scope.').waitFor()
   await page.getByRole('button', { name: 'Review new volunteer' }).click()
   await page.getByRole('button', { name: 'Confirm new volunteer' }).click()
-  await page.getByRole('list', { name: 'Volunteer directory' }).getByText('Local Volunteer').waitFor()
+  await page.getByRole('heading', { name: 'Local Volunteer', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Edit volunteer', exact: true }).click()
+  await page.getByLabel('Volunteer name').fill('Local Volunteer Updated')
+  await page.getByRole('button', { name: 'Save changes', exact: true }).click()
+  await page.getByRole('heading', { name: 'Local Volunteer Updated', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await page.getByRole('list', { name: 'Volunteer directory' }).getByText('Local Volunteer Updated').waitFor()
   await page.getByRole('button', { name: 'Readiness', exact: true }).click()
   await page.getByText('No readiness cases', { exact: true }).waitFor()
   await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Service hours' }).click()
@@ -293,7 +299,16 @@ try {
   await page.getByLabel('Start', { exact: true }).fill(localDate(start))
   await page.getByLabel('End', { exact: true }).fill(localDate(end))
   await page.getByRole('button', { name: 'Create draft', exact: true }).click()
-  await page.getByText('Draft created. Select it below to add roles.').waitFor()
+  const editShift = page.getByRole('dialog', { name: 'Edit shift draft' })
+  await editShift.waitFor()
+  await editShift.getByLabel('Title', { exact: true }).fill('Updated Local Shift')
+  await editShift.getByRole('button', { name: 'Save changes' }).click()
+  await editShift.getByRole('button', { name: 'Save changes' }).waitFor({ state: 'hidden' })
+  await editShift.getByLabel('Role name', { exact: true }).fill('Pantry volunteer')
+  await editShift.getByRole('button', { name: 'Add role', exact: true }).click()
+  await editShift.getByRole('button', { name: 'Review publication' }).click()
+  await editShift.getByRole('button', { name: 'Confirm publication' }).click()
+  await editShift.waitFor({ state: 'hidden' })
   const savedEvent = await page.evaluate(async () => {
     const api = window.ovelleWorkflow
     const organization = (await api.request({ operation: 'organizations' })).organizations[0]
@@ -302,11 +317,72 @@ try {
     const location = locations.find(item => item.name === '2 Event Street, Tampa')
     const scope = { organizationId: organization.id, programId: program.id, locationId: location.id }
     const schedule = await api.request({ operation: 'schedule', ...scope, from: Date.now(), until: Date.now() + 86400000 })
-    return api.request({ operation: 'occurrence', ...scope, occurrenceId: schedule.occurrences[0].id })
+    const occurrenceId = schedule.occurrences[0].id
+    const result = await api.request({ operation: 'occurrence', ...scope, occurrenceId })
+    const people = (await api.request({ operation: 'volunteers', ...scope })).volunteers
+    const person = people.find(item => item.displayName === 'Local Volunteer Updated')
+    const identity = { ...scope, occurrenceId, roleId: result.roles[0].id, personId: person.id }
+    for (const [operation, fields] of [['openReadiness', {}], ['decideReadiness', { state: 'ready', evidenceNote: 'Confirmed locally' }], ['assign', {}]]) {
+      await api.request({ operation, ...identity, ...fields, idempotencyKey: crypto.randomUUID() })
+    }
+    return result
   })
+  assert.equal(savedEvent.occurrence.title, 'Updated Local Shift')
   assert.equal(savedEvent.occurrence.eventDescription, 'Bring your neighbors')
   assert.match(savedEvent.occurrence.eventBanner, /^data:image\/webp;base64,/)
   assert.equal(savedEvent.occurrence.eventAddress, '2 Event Street, Tampa')
+  const workspace = page.getByRole('navigation', { name: 'Workspace', exact: true })
+  await workspace.getByRole('button', { name: 'Today', exact: true }).click()
+  await page.getByRole('button', { name: 'Open roster', exact: true }).click()
+  await page.getByRole('button', { name: 'Local Volunteer Updated', exact: true }).click()
+  await page.getByRole('heading', { name: 'Local Volunteer Updated', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await page.getByRole('button', { name: 'Check in', exact: true }).click()
+  await page.getByRole('button', { name: 'Check out', exact: true }).click()
+  await page.getByRole('button', { name: 'Submit hours', exact: true }).click()
+  const submitHours = page.getByRole('dialog', { name: 'Submit hours for Local Volunteer Updated' })
+  await submitHours.getByLabel('Hours start').fill(localDate(new Date(Date.now() - 2 * 3_600_000)))
+  await submitHours.getByLabel('Hours end').fill(localDate(new Date(Date.now() - 3_600_000)))
+  await submitHours.getByRole('button', { name: 'Review submission' }).click()
+  await submitHours.getByRole('button', { name: 'Confirm submission' }).click()
+  await page.getByRole('button', { name: 'Approve hours' }).click()
+  await page.getByRole('button', { name: 'Confirm approval' }).click()
+  await page.getByRole('heading', { name: 'Approved submissions' }).waitFor()
+  await page.getByRole('heading', { name: 'Local Volunteer Updated' }).getByRole('button').click()
+  await page.getByRole('button', { name: 'Open hours', exact: true }).click()
+  await page.getByRole('heading', { name: 'Approved submissions' }).waitFor()
+  await workspace.getByRole('button', { name: 'Giving', exact: true }).click()
+  await page.getByRole('button', { name: 'Open organization' }).click()
+  await page.getByRole('button', { name: 'Edit organization', exact: true }).click()
+  const organizationEditor = page.getByRole('dialog', { name: 'Edit organization' })
+  await organizationEditor.getByLabel('Contact email').fill('updated@example.org')
+  await organizationEditor.getByRole('button', { name: 'Save changes' }).click()
+  await organizationEditor.waitFor({ state: 'hidden' })
+  const pending = [
+    { kind: 'program', name: 'Volunteer outreach', updated: 'Pantry outreach' },
+    { kind: 'location', name: 'Harbor West', updated: 'West Annex' },
+  ]
+  for (const { kind, name, updated } of pending) {
+    const field = kind === 'program' ? 'Program name' : 'Location name'
+    await page.getByRole('button', { name: `New ${kind}`, exact: true }).click()
+    const create = page.getByRole('dialog', { name: `New ${kind}`, exact: true })
+    await create.getByLabel(field).fill(name)
+    await create.getByRole('button', { name: `Create ${kind}`, exact: true }).click()
+    const row = page.getByRole('listitem').filter({ hasText: name })
+    await row.getByRole('button', { name: `Edit ${kind}`, exact: true }).click()
+    const edit = page.getByRole('dialog', { name: `Edit ${kind}`, exact: true })
+    await edit.getByLabel(field).fill(updated)
+    await edit.getByRole('button', { name: 'Save changes', exact: true }).click()
+    await page.getByRole('listitem').filter({ hasText: updated }).waitFor()
+  }
+  const settings = await page.evaluate(async () => {
+    const api = window.ovelleWorkflow
+    const organizationId = (await api.request({ operation: 'organizations' })).organizations[0].id
+    const organization = await api.request({ operation: 'organization', organizationId })
+    return organization
+  })
+  assert.equal(settings.contactEmail, 'updated@example.org')
+
   await page.getByRole('button', { name: 'Exit guest workspace' }).click()
   await page.getByRole('heading', { name: 'Create your organization' }).waitFor()
   await page.getByLabel('Organization name').fill('Unsaved new details')
@@ -318,7 +394,7 @@ try {
   await page.getByRole('button', { name: 'Continue as a guest' }).click()
   await page.getByText('Local Harbor', { exact: true }).first().waitFor()
   await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Volunteers' }).click()
-  await page.getByRole('list', { name: 'Volunteer directory' }).getByText('Local Volunteer').waitFor()
+  await page.getByRole('list', { name: 'Volunteer directory' }).getByText('Local Volunteer Updated').waitFor()
   await app.close(); app = undefined
   page = await launch(skipData)
   await page.getByRole('heading', { name: 'Create your organization' }).waitFor()

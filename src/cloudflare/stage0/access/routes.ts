@@ -1,3 +1,4 @@
+import { getVolunteer, updateVolunteer, updateOccurrenceDraft } from '../volunteer/record-edits'
 import type {CommandContext,Principal,RequestContext} from '../contracts'
 import {Stage0Error} from '../errors'
 import {authenticateRequest} from '../auth/http'
@@ -24,6 +25,7 @@ import {getOrganizationPolicies,listAccessAudit,listAccessibleOrganizations,type
 
 type Route = {kind:'event-drafts';organizationId:string} | {kind:'create'} | {kind:'directory'} | {kind:'organization';organizationId:string}
  | {kind:'person-create';organizationId:string}
+ | {kind:'person-record';organizationId:string;personId:string}
  | {kind:'person-search';organizationId:string}
  | {kind:'readiness';organizationId:string}
  | {kind:'readiness-decision';organizationId:string}
@@ -62,6 +64,8 @@ function route(path:string):Route|null{
  if(path==='/api/v1/me/organizations')return {kind:'directory'}
  const search=/^\/api\/v1\/organizations\/([^/]+)\/volunteers\/search$/.exec(path)
  if(search)return {kind:'person-search',organizationId:segment(search[1])}
+ const personRecord=/^\/api\/v1\/organizations\/([^/]+)\/volunteers\/([^/]+)$/.exec(path)
+ if(personRecord)return {kind:'person-record',organizationId:segment(personRecord[1]),personId:segment(personRecord[2])}
  const person=/^\/api\/v1\/organizations\/([^/]+)\/volunteers$/.exec(path)
  if(person)return {kind:'person-create',organizationId:segment(person[1])}
  const readinessDecision=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-readiness\/decision$/.exec(path)
@@ -143,11 +147,11 @@ export async function handleOrganizationRequest(ctx:RequestContext,request:Reque
  try{
   const url=new URL(request.url),matched=route(url.pathname)
   if(!matched)return authResponse(ctx,{error:'not_found'},404)
-  const methods=matched.kind==='schedule'||matched.kind==='readiness'||matched.kind==='person-create'||matched.kind==='criterion-evidence'||matched.kind==='waitlist'?['GET','POST']:matched.kind==='create'||(matched.kind==='person-search'||matched.kind==='assignment'||matched.kind==='walk-in'||matched.kind==='assignment-cancel'||matched.kind==='checkin'||matched.kind==='checkout'||matched.kind==='presence'||matched.kind==='hours-review'||matched.kind==='hours-clarification'||matched.kind==='hours-submit'||matched.kind==='correction-request'||matched.kind==='correction-resolve'||matched.kind==='readiness-decision'||matched.kind==='criterion-create'||matched.kind==='role-create'||matched.kind==='publish'||matched.kind==='waitlist-offer'||matched.kind==='waitlist-leave'||matched.kind==='offer-action')?['POST']:matched.kind==='organization'?['GET','PATCH']:
+  const methods=matched.kind==='schedule'||matched.kind==='readiness'||matched.kind==='person-create'||matched.kind==='criterion-evidence'||matched.kind==='waitlist'?['GET','POST']:matched.kind==='create'||(matched.kind==='person-search'||matched.kind==='assignment'||matched.kind==='walk-in'||matched.kind==='assignment-cancel'||matched.kind==='checkin'||matched.kind==='checkout'||matched.kind==='presence'||matched.kind==='hours-review'||matched.kind==='hours-clarification'||matched.kind==='hours-submit'||matched.kind==='correction-request'||matched.kind==='correction-resolve'||matched.kind==='readiness-decision'||matched.kind==='criterion-create'||matched.kind==='role-create'||matched.kind==='publish'||matched.kind==='waitlist-offer'||matched.kind==='waitlist-leave'||matched.kind==='offer-action')?['POST']:(matched.kind==='organization'||matched.kind==='person-record'||matched.kind==='occurrence')?['GET','PATCH']:
    matched.kind==='programs'||matched.kind==='locations'?matched.resourceId?['GET','PATCH']:['GET','POST']:['GET']
   if(!methods.includes(request.method))return authResponse(ctx,{error:'method_not_allowed'},405,{Allow:methods.join(', ')})
   const read=request.method==='GET'
-  const selectors=query(url,!read?[]:matched.kind==='criterion-evidence'?['programId','locationId','occurrenceId','roleId','personId']:matched.kind==='service-history'?['programId','locationId','personId','cursor']:matched.kind==='hours-history'||matched.kind==='roster'||matched.kind==='waitlist'||matched.kind==='corrections'||matched.kind==='hours-queue'||matched.kind==='readiness'||matched.kind==='person-create'?['programId','locationId','cursor']:matched.kind==='occurrence'||matched.kind==='event-drafts'?['programId','locationId']:matched.kind==='schedule'?['programId','locationId','from','until','cursor']:matched.kind==='directory'||matched.kind==='audit'?['limit','cursor']:matched.kind==='programs'?['locationId']:matched.kind==='locations'?['programId']:[])
+  const selectors=query(url,!read?[]:matched.kind==='criterion-evidence'?['programId','locationId','occurrenceId','roleId','personId']:matched.kind==='service-history'?['programId','locationId','personId','cursor']:matched.kind==='hours-history'||matched.kind==='roster'||matched.kind==='waitlist'||matched.kind==='corrections'||matched.kind==='hours-queue'||matched.kind==='readiness'||matched.kind==='person-create'?['programId','locationId','cursor']:matched.kind==='occurrence'||matched.kind==='event-drafts'||matched.kind==='person-record'?['programId','locationId']:matched.kind==='schedule'?['programId','locationId','from','until','cursor']:matched.kind==='directory'||matched.kind==='audit'?['limit','cursor']:matched.kind==='programs'?['locationId']:matched.kind==='locations'?['programId']:[])
   const principal=await authenticateRequest(ctx,request,transport)
   if(matched.kind==='event-drafts')return authResponse(ctx,await listOnboardingEvents(ctx,principal,matched.organizationId,selectors.programId,selectors.locationId))
   if(matched.kind==='hours-history')return authResponse(ctx,await getHoursHistory(ctx,principal,matched.organizationId,matched.submissionId,selectors))
@@ -203,6 +207,15 @@ export async function handleOrganizationRequest(ctx:RequestContext,request:Reque
   if(matched.kind==='hours-queue')return authResponse(ctx,await listHours(ctx,principal,matched.organizationId,selectors.programId,selectors.locationId,selectors.cursor))
   if(matched.kind==='service-history')return authResponse(ctx,await listServiceHistory(ctx,principal,matched.organizationId,selectors))
   if(matched.kind==='roster')return authResponse(ctx,await readRoster(ctx,principal,matched.organizationId,matched.occurrenceId,selectors))
+  if(matched.kind==='person-record'){
+   if(read)return authResponse(ctx,await getVolunteer(ctx,principal,matched.organizationId,matched.personId,selectors))
+   const parsed=exactObject(await boundedJsonBody(request,16_384),['programId','locationId','displayName','expectedName'],true)
+   return authResponse(ctx,await updateVolunteer({...ctx,principal,idempotencyKey:request.headers.get('Idempotency-Key')??''},{...parsed,organizationId:matched.organizationId,personId:matched.personId}))
+  }
+  if(matched.kind==='occurrence'&&!read){
+   const parsed=exactObject(await boundedJsonBody(request,16_384),['programId','locationId','title','startsAt','endsAt','capacity','expectedTitle','expectedStartsAt','expectedEndsAt','expectedCapacity'],true)
+   return authResponse(ctx,await updateOccurrenceDraft({...ctx,principal,idempotencyKey:request.headers.get('Idempotency-Key')??''},{...parsed,organizationId:matched.organizationId,occurrenceId:matched.occurrenceId}))
+  }
   if(matched.kind==='occurrence')return authResponse(ctx,await getOccurrence(ctx,principal,matched.organizationId,matched.occurrenceId,selectors))
   if(matched.kind==='schedule'&&read)return authResponse(ctx,await listSchedule(ctx,principal,matched.organizationId,selectors))
   if(matched.kind==='schedule'){

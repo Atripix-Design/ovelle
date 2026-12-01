@@ -12,14 +12,15 @@ export function endOfWeek(week: Date) {
   return shiftDay(week, 7)
 }
 
-type CalendarEntry = { id: string; title: string; startsAt: number; endsAt: number }
+type CalendarEntry = { id: string; title: string; startsAt: number; endsAt: number; assigned: number; capacity: number; status: string }
 
-export function ScheduleWeek<T extends CalendarEntry>({ week, entries, onWeekChange, onOpen }: {
-  week: Date; entries: readonly T[]; onWeekChange: (week: Date) => void; onOpen: (entry: T) => void
+export function ScheduleWeek<T extends CalendarEntry>({ week, entries, selectedId, onWeekChange, onOpen }: {
+  week: Date; entries: readonly T[]; selectedId?: string; onWeekChange: (week: Date) => void; onOpen: (entry: T) => void
 }) {
   const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
   const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric' })
   const today = new Date().toDateString()
+  const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
   return (
     <div className="workspace-week">
       <div className="workspace-week-toolbar">
@@ -39,7 +40,10 @@ export function ScheduleWeek<T extends CalendarEntry>({ week, entries, onWeekCha
           return (
             <section key={date.toDateString()} className="workspace-week-day" aria-label={date.toDateString()} data-today={current || undefined}>
               <h2>{dayFormat.format(date)}</h2>
-              {shifts.map(entry => <button type="button" key={entry.id} onClick={() => onOpen(entry)}>{entry.title}</button>)}
+              {shifts.map(entry => <button type="button" key={entry.id} aria-pressed={entry.id === selectedId} data-status={entry.status} onClick={() => onOpen(entry)}>
+                <strong>{entry.title}</strong><span>{time.formatRange(entry.startsAt, entry.endsAt)}</span>
+                <span>{entry.status === 'draft' ? 'Draft' : `${entry.assigned} of ${entry.capacity} assigned`}</span>
+              </button>)}
             </section>
           )
         })}

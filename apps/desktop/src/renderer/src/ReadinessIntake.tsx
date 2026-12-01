@@ -11,6 +11,7 @@ export default function ReadinessIntake({ request, scope, occurrenceId, onOpened
   const [roles, setRoles] = useState<Option[]>([]), [people, setPeople] = useState<Option[]>([])
   const [role, setRole] = useState(''), [person, setPerson] = useState('')
   const [peopleVersion, setPeopleVersion] = useState(0)
+  const [addingVolunteer, setAddingVolunteer] = useState(false)
   const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState(''), [partial, setPartial] = useState(false)
   useEffect(() => {
     let active = true
@@ -39,7 +40,9 @@ export default function ReadinessIntake({ request, scope, occurrenceId, onOpened
     <label>Volunteer <select value={person} disabled={loading || busy} onChange={e => setPerson(e.target.value)}><option value="">Choose volunteer</option>{people.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
     <label>Review role <select value={role} disabled={loading || busy} onChange={e => setRole(e.target.value)}><option value="">Choose role</option>{roles.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
     <Button disabled={loading || busy || !person || !role} onClick={() => void open()}>Open review</Button>
-    <VolunteerSetup request={request} scope={scope} onBusyChange={onBusyChange} onCreated={() => setPeopleVersion(v => v + 1)} />
+    <Button variant="secondary" disabled={busy} onClick={() => setAddingVolunteer(true)}>New volunteer</Button>
+    {addingVolunteer && <VolunteerSetup request={request} scope={scope} onClose={() => setAddingVolunteer(false)}
+      onSaved={() => { setAddingVolunteer(false); setPeopleVersion(v => v + 1) }} />}
     {error && <p role="alert">{error}</p>}
   </div>
 }
