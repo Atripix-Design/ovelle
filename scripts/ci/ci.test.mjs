@@ -7,6 +7,16 @@ import { join, resolve } from 'node:path'
 const root = resolve(import.meta.dirname, '../..')
 const node = process.execPath
 
+test('branch pushes coalesce without canceling a running workflow', async () => {
+  const { load } = await import('js-yaml')
+  const workflow = load(readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8'))
+  assert.equal(workflow.concurrency.group, "ci-${{ github.event_name }}-${{ github.event_name == 'push' && github.ref || github.event.pull_request.head.sha || github.run_id }}")
+  assert.equal(workflow.concurrency['cancel-in-progress'], false)
+  // GitHub's default single pending slot replaces older waiting runs.
+  assert.equal(workflow.concurrency.queue, undefined)
+  assert.equal(workflow.jobs.deploy.concurrency['cancel-in-progress'], false)
+})
+
 test('website delivery never requires database write access', () => {
   const dir = mkdtempSync(join(root, '.ci-email-db-test-'))
   try {
