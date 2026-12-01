@@ -3,7 +3,7 @@ import { principalFromRow, type SessionRow, loadLiveSession } from '../auth/sess
 import { randomSecret, secretDigest, secretPattern } from '../auth/secrets'
 import { Bindings, guardedBatch } from '../db'
 import { Stage0Error } from '../errors'
-import { givingOwnerPredicate } from './policy'
+import { givingOwnerPredicate, givingRefreshStaleMs } from './policy'
 import { stripeAuthorizationUrl, stripeExchangeCode, type StripeConfig } from './stripe'
 import { sealStripeToken } from './stripe-vault'
 
@@ -14,8 +14,8 @@ export async function stripeConnectionStatus(ctx:RequestContext,principal:Princi
   await loadLiveSession(ctx,principal)
   const b=new Bindings(),owner=givingOwnerPredicate(b,principal,organizationId,ctx.clock.now())
   if(!await ctx.db.prepare(`SELECT 1 WHERE ${owner}`).bind(...b.values).first())throw new Stage0Error('not_found')
-  const q=new Bindings(),policy=givingOwnerPredicate(q,principal,organizationId,ctx.clock.now()),org=q.add(organizationId)
-  const row=await ctx.db.prepare(`SELECT c.state_digest, EXISTS(SELECT 1 FROM giving_stripe_refreshes r WHERE r.state_digest=c.state_digest AND r.status='claimed') AS refreshing, EXISTS(SELECT 1 FROM giving_stripe_refreshes r WHERE r.state_digest=c.state_digest AND r.status='unknown') AS attention FROM giving_stripe_connections c WHERE c.organization_id=${org} AND NOT EXISTS(SELECT 1 FROM giving_stripe_retirements x WHERE x.state_digest=c.state_digest) AND (${policy})`).bind(...q.values).first<{state_digest:string;refreshing:number;attention:number}>()
+  const q=new Bindings(),policy=givingOwnerPredicate(q,principal,organizationId,ctx.clock.now()),org=q.add(organizationId),cutoff=q.add(ctx.clock.now()-givingRefreshStaleMs)
+  const row=await ctx.db.prepare(`SELECT c.state_digest, EXISTS(SELECT 1 FROM giving_stripe_refreshes r WHERE r.state_digest=c.state_digest AND r.status='claimed' AND r.started_at>${cutoff}) AS refreshing, EXISTS(SELECT 1 FROM giving_stripe_refreshes r WHERE r.state_digest=c.state_digest AND (r.status='unknown' OR (r.status='claimed' AND r.started_at<=${cutoff}))) AS attention FROM giving_stripe_connections c WHERE c.organization_id=${org} AND NOT EXISTS(SELECT 1 FROM giving_stripe_retirements x WHERE x.state_digest=c.state_digest) AND (${policy})`).bind(...q.values).first<{state_digest:string;refreshing:number;attention:number}>()
   return row?{authorization:row.refreshing?'refreshing':row.attention?'attention_required':'authorization_saved',authorizationId:row.state_digest}:{authorization:'not_authorized'}
 }
 function validate(config:StripeConnectionConfig) {
@@ -67,7 +67,10 @@ export async function retireStripeConnection(ctx:RequestContext,principal:Princi
   const b=new Bindings(),owner=givingOwnerPredicate(b,principal,organizationId,ctx.clock.now()),org=b.add(organizationId),expected=b.add(authorizationId)
   const row=await ctx.db.prepare(`SELECT c.state_digest FROM giving_stripe_connections c WHERE c.organization_id=${org} AND c.state_digest=${expected} AND (${owner}) AND NOT EXISTS(SELECT 1 FROM giving_stripe_retirements r WHERE r.state_digest=c.state_digest)`).bind(...b.values).first<{state_digest:string}>()
   if(!row)throw new Stage0Error('not_found')
-  const c=new Bindings(),policy=givingOwnerPredicate(c,principal,organizationId,ctx.clock.now()),id=c.add(row.state_digest)
-  const guard=`(${policy}) AND EXISTS(SELECT 1 FROM giving_stripe_connections WHERE state_digest=${id}) AND NOT EXISTS(SELECT 1 FROM giving_stripe_retirements WHERE state_digest=${id}) AND NOT EXISTS(SELECT 1 FROM giving_stripe_refreshes WHERE state_digest=${id} AND status='claimed')`
-  await guardedBatch(ctx,guard,c.values,[ctx.db.prepare('INSERT INTO giving_stripe_retirements(state_digest,actor_account_id,session_id,retired_at) VALUES(?,?,?,?)').bind(row.state_digest,principal.accountId,principal.sessionId,ctx.clock.now())])
+  const now=ctx.clock.now(),c=new Bindings(),policy=givingOwnerPredicate(c,principal,organizationId,now),id=c.add(row.state_digest),cutoff=c.add(now-givingRefreshStaleMs)
+  const guard=`(${policy}) AND EXISTS(SELECT 1 FROM giving_stripe_connections WHERE state_digest=${id}) AND NOT EXISTS(SELECT 1 FROM giving_stripe_retirements WHERE state_digest=${id}) AND NOT EXISTS(SELECT 1 FROM giving_stripe_refreshes WHERE state_digest=${id} AND status='claimed' AND started_at>${cutoff})`
+  await guardedBatch(ctx,guard,c.values,[
+    ctx.db.prepare("UPDATE giving_stripe_refreshes SET status='unknown',finished_at=? WHERE state_digest=? AND status='claimed' AND started_at<=?").bind(now,row.state_digest,now-givingRefreshStaleMs),
+    ctx.db.prepare('INSERT INTO giving_stripe_retirements(state_digest,actor_account_id,session_id,retired_at) VALUES(?,?,?,?)').bind(row.state_digest,principal.accountId,principal.sessionId,now),
+  ])
 }

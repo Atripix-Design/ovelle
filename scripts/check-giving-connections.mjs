@@ -20,10 +20,12 @@ import '/apps/desktop/src/renderer/src/workspace.css'
 import { WorkspaceConnections } from '/apps/desktop/src/renderer/src/WorkspaceConnections.tsx'
 const id='a'.repeat(64)
 window.fixtureCalls=[]
+window.fixtureStatuses={stripe:'authorization_saved',justGiving:'authorization_saved'}
 const request=async input=>{
   window.fixtureCalls.push(input)
   if(input.operation==='squareStatus')return {authorization:'authorized',authorizationId:id}
-  if(input.operation==='stripeStatus'||input.operation==='justGivingStatus')return {authorization:'authorization_saved',authorizationId:id}
+  if(input.operation==='stripeStatus')return {authorization:window.fixtureStatuses.stripe,authorizationId:id}
+  if(input.operation==='justGivingStatus')return {authorization:window.fixtureStatuses.justGiving,authorizationId:id}
   if(input.operation==='giving')return {records:[{id:'gift',supporter:'Example donor',fund:'Pantry',amountCents:800,date:'2026-11-01',status:'received',intervalCount:null,intervalUnit:null}],truncated:false}
   if(input.operation==='stripePreview')return {createdLt:1796000000,unlinkedRefundCount:0,unlinkedDisputeCount:0,payments:[{id:'ch_test',status:'succeeded',paid:true,amount:1000,currency:'USD',created:1795000000,netAmount:800,refundConsistency:'matched',disputeCount:0,hasUnsettledRefund:false,donorMatch:'not_identified',match:null}]}
   if(input.operation==='squarePreview')return {beginTime:'2026-09-01T00:00:00Z',endTime:'2026-12-01T00:00:00Z',unlinkedRefundCount:0,payments:[{id:'payment',status:'COMPLETED',amount:800,currency:'USD',createdAt:'2026-11-01T00:00:00Z',netAmount:800,refundConsistency:'matched',donorMatch:'not_identified',match:null}]}
@@ -60,6 +62,16 @@ createRoot(document.getElementById('root')).render(<div className="workflow-app"
   await dialog.getByRole('option',{name:/Example donor/}).click()
   await dialog.getByRole('button',{name:'Confirm match'}).click()
   assert.ok((await page.evaluate(()=>window.fixtureCalls)).some(call=>call.operation==='stripeLink' && call.chargeId==='ch_test' && call.recordId==='gift'))
+  await page.evaluate(()=>{window.fixtureStatuses.stripe='attention_required'})
+  await dialog.getByRole('button',{name:'Refresh status'}).click()
+  await dialog.getByText(/Uninstall the app in Stripe, then remove access here/).waitFor()
+  assert.equal(await dialog.getByRole('button',{name:'Remove access'}).isEnabled(),true)
+  await dialog.getByRole('button',{name:'Close'}).click()
+  await row('JustGiving').click();dialog=page.getByRole('dialog',{name:'Connect JustGiving'})
+  await page.evaluate(()=>{window.fixtureStatuses.justGiving='attention_required'})
+  await dialog.getByRole('button',{name:'Refresh status'}).click()
+  await dialog.getByText(/Remove the app in Blackbaud, then remove access here/).waitFor()
+  assert.equal(await dialog.getByRole('button',{name:'Remove access'}).isEnabled(),true)
   await dialog.getByRole('button',{name:'Close'}).click()
   await page.setViewportSize({width:360,height:640})
   await row('Square').click();dialog=page.getByRole('dialog',{name:'Connect Square'})

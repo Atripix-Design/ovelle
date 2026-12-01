@@ -76,3 +76,20 @@ it('retains encrypted escrow without linking after owner authority is revoked du
   expect(await f.execute('SELECT status FROM giving_justgiving_attempts').first('status')).toBe('exchanged')
   expect(await f.execute('SELECT count(*) AS n FROM giving_justgiving_connections').first('n')).toBe(0)
 })
+
+
+it('allows JustGiving removal after an abandoned refresh while rejecting a late token',async()=>{
+  const f=await databaseFixture(),owner=(await issueSession(f.ctx,{accountId:'a',method:'password'},'desktop')).principal
+  const state=new URL((await beginJustGivingConnection(f.ctx,owner,'org-a',config)).url).searchParams.get('state')!
+  expect(await finishJustGivingConnection(f.ctx,state,'code',config)).toBe('authorization_saved')
+  const id=(await justGivingConnectionStatus(f.ctx,owner,'org-a')).authorizationId!
+  await f.execute("INSERT INTO giving_justgiving_refreshes(state_digest,base_version,status,actor_account_id,session_id,started_at) VALUES(?,0,'claimed',?,?,?)",id,owner.accountId,owner.sessionId,f.ctx.clock.now()).run()
+  expect((await justGivingConnectionStatus(f.ctx,owner,'org-a')).authorization).toBe('refreshing')
+  await expect(retireJustGivingConnection(f.ctx,owner,'org-a',id)).rejects.toMatchObject({code:'conflict'})
+  f.advance(10*60_000)
+  expect((await justGivingConnectionStatus(f.ctx,owner,'org-a')).authorization).toBe('attention_required')
+  await retireJustGivingConnection(f.ctx,owner,'org-a',id)
+  expect(await f.execute('SELECT status FROM giving_justgiving_refreshes WHERE state_digest=?',id).first('status')).toBe('unknown')
+  expect((await justGivingConnectionStatus(f.ctx,owner,'org-a')).authorization).toBe('not_authorized')
+  await expect(f.execute("INSERT INTO giving_justgiving_token_versions(state_digest,version,key_version,ciphertext,created_at) VALUES(?,1,'v1','late',?)",id,f.ctx.clock.now()).run()).rejects.toThrow()
+})

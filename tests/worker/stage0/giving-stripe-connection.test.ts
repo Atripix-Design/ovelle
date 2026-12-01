@@ -83,3 +83,20 @@ it('rejects unsafe install links and concurrent or duplicate account authorizati
   expect(await finishStripeConnection(f.ctx,second,'code',config)).toBe('review_required')
   expect(await f.execute('SELECT count(*) AS n FROM giving_stripe_connections').first('n')).toBe(1)
 })
+
+
+it('allows Stripe removal after an abandoned refresh while rejecting a late token',async()=>{
+  const f=await databaseFixture(),owner=(await issueSession(f.ctx,{accountId:'a',method:'password'},'desktop')).principal
+  const state=new URL((await beginStripeConnection(f.ctx,owner,'org-a',config)).url).searchParams.get('state')!
+  expect(await finishStripeConnection(f.ctx,state,'code',config)).toBe('authorization_saved')
+  const id=(await stripeConnectionStatus(f.ctx,owner,'org-a')).authorizationId!
+  await f.execute("INSERT INTO giving_stripe_refreshes(state_digest,base_version,status,actor_account_id,session_id,started_at) VALUES(?,0,'claimed',?,?,?)",id,owner.accountId,owner.sessionId,f.ctx.clock.now()).run()
+  expect((await stripeConnectionStatus(f.ctx,owner,'org-a')).authorization).toBe('refreshing')
+  await expect(retireStripeConnection(f.ctx,owner,'org-a',id)).rejects.toMatchObject({code:'conflict'})
+  f.advance(10*60_000)
+  expect((await stripeConnectionStatus(f.ctx,owner,'org-a')).authorization).toBe('attention_required')
+  await retireStripeConnection(f.ctx,owner,'org-a',id)
+  expect(await f.execute('SELECT status FROM giving_stripe_refreshes WHERE state_digest=?',id).first('status')).toBe('unknown')
+  expect((await stripeConnectionStatus(f.ctx,owner,'org-a')).authorization).toBe('not_authorized')
+  await expect(f.execute("INSERT INTO giving_stripe_token_versions(state_digest,version,key_version,ciphertext,created_at) VALUES(?,1,'v1','late',?)",id,f.ctx.clock.now()).run()).rejects.toThrow()
+})
