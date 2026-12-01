@@ -41,13 +41,14 @@ schedule draft and links it to the original event in one guarded transaction; th
 usual role and publish steps remain separate. Skipping the event creates no program
 or event; the workspace allows adding a program later.
 
-Migration `0019_onboarding_event_drafts.sql` must be applied to the target D1
-before deploying the Worker or desktop build that reads this table. The local
-workspace applies the same migration from the packaged migration set. A code push
-alone does not apply a remote migration or verify a hosted deployment.
-Delivery performs a read-only schema and migration-record check against its target environment
-before publishing the release or deploying the Worker. A missing schema or
-unavailable database blocks delivery; the pipeline does not apply migrations.
+Development hosts event-draft routes and requires migration
+`0019_onboarding_event_drafts.sql` in its D1 database. Delivery checks both the
+table and migration record before publishing. A missing schema or unavailable
+database blocks development delivery. The production public Worker does not host
+workspace routes, and the production desktop guest workspace applies the same
+migration from the package to its own local SQLite database. An unreviewed
+Worker entry point blocks delivery. The pipeline never applies D1 migrations
+or activates hosted identity.
 
 The guest onboarding check can exercise a packaged executable by setting
 `OVELLE_PACKAGED_DESKTOP_BINARY` to its absolute path. It runs in disposable

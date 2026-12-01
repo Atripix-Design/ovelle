@@ -245,8 +245,8 @@ jobs:
           DELIVERY_SOURCE_SHA: ${{ github.sha }}
           DELIVERY_SOURCE_REF: ${{ github.ref }}
         run: node scripts/ci/verify-delivery-source.mjs
-      # A code-only rollout would otherwise publish an app and Worker that read
-      # a table which may not exist yet. Delivery never applies migrations.
+      # Hosted workspace routes need the target schema. The public Worker has
+      # no such routes, and packaged guests migrate their own local database.
       - name: Verify target event schema
         env:
           APP_ENV: ${{ steps.source.outputs.environment }}

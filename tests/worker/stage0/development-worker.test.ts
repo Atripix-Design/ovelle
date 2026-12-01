@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import type { D1Database, SendEmail } from '@cloudflare/workers-types'
 import worker from '../../../src/cloudflare/worker-development'
+import publicWorker from '../../../src/cloudflare/worker'
 import { databaseFixture } from './database'
 import { issueSession } from '../../../src/cloudflare/stage0/auth/sessions'
 
@@ -22,6 +23,13 @@ function environment(db: D1Database) {
     AUTH_ORIGIN: origin, AUTH_RP_ID: 'dev.ovelle.org', AUTH_EMAIL_FROM: 'accounts@dev.mail.ovelle.org', TURNSTILE_SITE_KEY: 'fixture-site', TURNSTILE_SECRET_KEY: 'fixture-secret', AUTH_ADMISSION_KEY: validKey,
     ASSETS: { fetch: async () => new Response('asset') }, STORAGE: {}, R2_ACCOUNT_ID: 'fixture', R2_BUCKET_NAME: 'fixture', R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '' }
 }
+it('keeps hosted identity and event drafts outside the public Worker and its database', async () => {
+  const env = { APP_ENV: 'production' } as Parameters<typeof publicWorker.fetch>[1]
+  for (const path of ['/api/v1/auth/prelogin', '/api/v1/native/organizations/example/event-drafts']) {
+    expect((await publicWorker.fetch(request(path, { origin: 'https://ovelle.org' }), env)).status).toBe(404)
+  }
+})
+
 it('admits only reviewed development routes through direct Cloudflare edge metadata', async () => {
   const f = await databaseFixture(), env = environment(f.db)
   const allowed = await worker.fetch(request('/api/v1/auth/prelogin', { edge: true, ip: '192.0.2.9' }), env)

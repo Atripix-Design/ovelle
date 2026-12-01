@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -12,10 +13,25 @@ export function validateEventEnvironment(environment) {
   if (environment !== 'development' && environment !== 'production') throw new Error('Invalid delivery environment')
   return environment
 }
-export function requireEventSchema(environment) {
+export function requiresHostedEventSchema(environment, config) {
   const target = validateEventEnvironment(environment)
+  const deployment = config?.env?.[target]
+  const entry = deployment?.main ?? config?.main
+  if (deployment?.vars?.APP_ENV !== target) throw new Error('Event schema check target mismatch')
+  if (target === 'development' && entry === 'src/cloudflare/worker-development.ts') return true
+  // The public Worker doesn't expose hosted workspace routes. Packaged guest
+  // workspaces apply the migration to their own local SQLite database.
+  if (target === 'production' && entry === 'src/cloudflare/worker.ts') return false
+  throw new Error('Unreviewed Worker entry point for event schema check')
+}
+export function requireEventSchema(environment) {
+  const config = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../wrangler.jsonc'), 'utf8'))
+  if (!requiresHostedEventSchema(environment, config)) {
+    console.log('Production public Worker has no hosted event-draft routes')
+    return
+  }
   const wrangler = resolve(import.meta.dirname, '../../node_modules/.bin/wrangler')
-  const output = execFileSync(wrangler, ['d1', 'execute', 'DB', '--env', target, '--remote', '--command', "SELECT name FROM pragma_table_info('onboarding_event_drafts') UNION ALL SELECT 'migration:' || name AS name FROM d1_migrations WHERE name='0019_onboarding_event_drafts.sql'", '--json'], { encoding: 'utf8', maxBuffer: 1024 * 1024 })
+  const output = execFileSync(wrangler, ['d1', 'execute', 'DB', '--env', environment, '--remote', '--command', "SELECT name FROM pragma_table_info('onboarding_event_drafts') UNION ALL SELECT 'migration:' || name AS name FROM d1_migrations WHERE name='0019_onboarding_event_drafts.sql'", '--json'], { encoding: 'utf8', maxBuffer: 1024 * 1024 })
   assertEventSchema(JSON.parse(output))
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) requireEventSchema(process.env.APP_ENV)
