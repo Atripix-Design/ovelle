@@ -6,6 +6,7 @@
     "types": ["node"],
     "strict": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "skipLibCheck": true
   },
   "include": ["src/main/**/*.ts", "src/preload/**/*.ts", "src/local-workflow/**/*.ts"]

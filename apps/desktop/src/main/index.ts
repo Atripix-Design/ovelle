@@ -1,6 +1,7 @@
 import { app, BrowserWindow, shell } from 'electron'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isOpenOvelleUrl } from './app-link.js'
 import { registerDownloadHandlers } from './downloads.js'
 import { registerWorkflowHandlers } from './workflow-ipc.js'
 import { startDevelopmentUpdateGate } from './development-update-gate.js'
@@ -67,6 +68,21 @@ function createWindow(): void {
   }
 }
 
+function showWorkspace(): void {
+  const window = BrowserWindow.getAllWindows().find(candidate => !candidate.getParentWindow())
+  if (!window) { createWindow(); return }
+  if (window.isMinimized()) window.restore()
+  if (process.platform === 'darwin') app.focus({ steal: true })
+  window.focus()
+}
+
+// macOS can deliver open-url before ready on a cold launch. The normal
+// startup below will show the workspace in that case.
+if (primaryInstance && workflowEnabled) app.on('open-url', (event, url) => {
+  event.preventDefault()
+  if (isOpenOvelleUrl(url) && app.isReady()) showWorkspace()
+})
+
 if (!primaryInstance) app.quit()
 else void app.whenReady().then(() => {
   let hasPendingWorkflow = () => false
@@ -76,7 +92,12 @@ else void app.whenReady().then(() => {
     // Native workflow authority belongs only to the bundled file renderer.
     if (workflowEnabled) hasPendingWorkflow = registerWorkflowHandlers(rendererURL,__OVELLE_STAGE0_ORIGIN__, app.isPackaged ? join(process.resourcesPath, 'migrations') : join(currentDir, '../../../../migrations'))
   }
-  createWindow()
+  // Portable Windows builds must point the OS at the launcher, not the
+  // temporary executable extracted by NSIS. macOS registers via Info.plist.
+  if (workflowEnabled && app.isPackaged && process.platform === 'win32') {
+    app.setAsDefaultProtocolClient('ovelle', process.env.PORTABLE_EXECUTABLE_FILE || process.execPath)
+  }
+  if (!BrowserWindow.getAllWindows().length) createWindow()
   if (process.platform === 'darwin' && app.isPackaged && developmentUpdatesEnabled && /^[a-f0-9]{40}$/.test(__OVELLE_RELEASE_SHA__)) {
     let disabledWindow: BrowserWindow | null = null
     const checkSafe = (window: BrowserWindow) => Promise.race([
@@ -116,9 +137,10 @@ else void app.whenReady().then(() => {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
-  app.on('second-instance',()=>{
-    const window=BrowserWindow.getAllWindows()[0]
-    if(window){if(window.isMinimized())window.restore();window.focus()}
+  app.on('second-instance', (_event, argv) => {
+    const links = argv.filter(arg => /^ovelle:/i.test(arg))
+    if (links.length && (links.length !== 1 || !isOpenOvelleUrl(links[0]))) return
+    showWorkspace()
   })
 })
 

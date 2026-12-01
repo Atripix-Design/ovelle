@@ -1,5 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { isOpenOvelleUrl } from './app-link.ts'
 import { createHash } from 'node:crypto'
 import { request as httpRequest } from 'node:http'
 import { desktopHandoff } from './handoff.ts'
@@ -8,7 +10,7 @@ const origin='https://dev.ovelle.org'
 const code='c'.repeat(43), token='t'.repeat(43)
 
 test('native listener validates state, exchanges PKCE once, and never returns a bearer in the callback',async()=>{
-  let callbackUri='',state='',challenge='', exchanges=0
+  let callbackUri='',state='',challenge='', exchanges=0, browserResponse
   const fetcher=async(input,init)=>{
     assert.equal(init?.method,'POST');assert.equal(init?.redirect,'error')
     const body=JSON.parse(String(init?.body))
@@ -34,10 +36,18 @@ test('native listener validates state, exchanges PKCE once, and never returns a 
       req.on('error',reject);req.end()
     });assert.equal(wrongHost,400)
     const wrongMethod=await fetch(`${callbackUri}?code=${code}&state=${state}`,{method:'POST'});assert.equal(wrongMethod.status,400)
-    const valid=await fetch(`${callbackUri}?code=${code}&state=${state}`)
-    assert.equal(valid.status,200);assert.equal(valid.headers.get('cache-control'),'no-store')
-    const text=await valid.text();assert.doesNotMatch(text,new RegExp(`${token}|${code}|${state}`))
+    browserResponse=fetch(`${callbackUri}?code=${code}&state=${state}`)
+    await browserResponse
   }})
+  const valid=await browserResponse
+  assert.equal(valid.status,200);assert.equal(valid.headers.get('cache-control'),'no-store')
+  assert.equal(exchanges,1,'show the success page only after exchange')
+  assert.equal(valid.headers.get('referrer-policy'),'no-referrer')
+  assert.match(valid.headers.get('content-type'),/^text\/html/)
+  const text=await valid.text()
+  assert.match(text,/<a href="ovelle:\/\/open">Open Ovelle<\/a>/)
+  assert.doesNotMatch(text,/<script|http[s]?:|<form/i)
+  assert.doesNotMatch(text,new RegExp(`${token}|${code}|${state}`))
   assert.equal(result.token,token);assert.equal(exchanges,1)
   await assert.rejects(fetch(callbackUri))
 })
@@ -45,16 +55,32 @@ test('native listener validates state, exchanges PKCE once, and never returns a 
 test('rejects untrusted origins, failed exchange and unanswered sign-in',async()=>{
   await assert.rejects(desktopHandoff({origin:'http://example.com',openApproval:async()=>{}}),/unavailable/)
   await assert.rejects(desktopHandoff({origin:'https://dev.ovelle.org/path',openApproval:async()=>{}}),/unavailable/)
-  let callbackUri=''
+  let callbackUri='', browserResponse
   const fetcher=async(input,init)=>{
     if(String(input).endsWith('/requests')) {callbackUri=(JSON.parse(String(init?.body))).callbackUri;return Response.json({requestId:'r',expiresAt:Date.now()+60_000})}
     return new Response('refused',{status:403})
   }
   await assert.rejects(desktopHandoff({origin,fetcher,timeoutMs:1000,openApproval:async url=>{
     const state=new URLSearchParams(new URL(url).hash.slice(1)).get('state')
-    assert.equal((await fetch(`${callbackUri}?code=${code}&state=${state}`)).status,200)
+    browserResponse=fetch(`${callbackUri}?code=${code}&state=${state}`)
+    await browserResponse
   }}),/unavailable/)
+  const failed=await browserResponse
+  assert.equal(failed.status,502)
+  assert.doesNotMatch(await failed.text(),/ovelle:\/\/open/i)
   await assert.rejects(desktopHandoff({origin,fetcher,timeoutMs:20,openApproval:async()=>{}}),/unavailable/)
   await assert.rejects(fetch(callbackUri))
   await assert.rejects(desktopHandoff({origin,fetcher,timeoutMs:20,openApproval:()=>new Promise(()=>{})}),/unavailable/)
+})
+
+
+test('the packaged app declares one focus-only protocol and accepts no payloads', () => {
+  const metadata = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
+  assert.deepEqual(metadata.build.protocols,[{name:'Ovelle',schemes:['ovelle']}])
+  assert.equal(isOpenOvelleUrl('ovelle://open'),true)
+  assert.equal(isOpenOvelleUrl('ovelle://open/'),true)
+  for (const input of ['https://open','ovelle://open?code=fake','ovelle://open#state=fake',
+    'ovelle://open/other','ovelle://other','ovelle://user@open','ovelle://open:1234']) {
+    assert.equal(isOpenOvelleUrl(input),false,input)
+  }
 })

@@ -18,7 +18,7 @@ const origin='https://dev.ovelle.org',control=randomBytes(32).toString('hex')
 const bundle=await build({entryPoints:['tests/worker/stage0/desktop-workflow-fixture-worker.ts'],bundle:true,format:'esm',platform:'node',write:false,banner:{js:"import {createRequire} from 'node:module'; const require=createRequire('/script-0.mjs');"}})
 const runtime=new Miniflare(convertV4MiniflareOptions({modules:true,script:bundle.outputFiles[0].text,compatibilityDate:'2026-10-06',compatibilityFlags:['nodejs_compat'],d1Databases:['DB'],bindings:{CONTROL:control},outboundService:()=>new Response(null,{status:503})}))
 let server,app,browserApp,userData
-try {
+fixture: try {
  const db=await runtime.getD1Database('DB')
  for(const migration of await readD1Migrations('./migrations'))await db.batch(migration.queries.map(query=>db.prepare(query)))
  const now=Date.now()
@@ -100,7 +100,30 @@ try {
  await browserPage.getByRole('button',{name:'Approve device'}).waitFor({timeout:8000}).catch(async error=>{console.error('Approval page:',await browserPage.locator('body').innerText());throw error})
  assert.equal(new URL(browserPage.url()).hash,'')
  await browserPage.getByRole('button',{name:'Approve device'}).click()
+ const openOvelle=browserPage.getByRole('link',{name:'Open Ovelle'})
+ await openOvelle.waitFor()
+ const appLink=await openOvelle.getAttribute('href')
+ assert.equal(appLink,'ovelle://open')
+ assert.match(browserPage.url(),/^http:\/\/127\.0\.0\.1:[0-9]+\/ovelle-auth\/callback/)
  await signIn
+ // Xvfb has no installed protocol registration. Exercise the real Electron
+ // handler by delivering the same event Launch Services would send on macOS.
+ const focused=await app.evaluate(({app,BrowserWindow},url)=>{
+  const workspace=BrowserWindow.getAllWindows().find(window=>!window.getParentWindow())
+  const focus=workspace.focus
+  let calls=0
+  workspace.focus=function(){calls++;return focus.call(this)}
+  try {
+   const event={preventDefault(){}}
+   app.emit('open-url',event,url+'?code=fixture')
+   const invalid=calls
+   app.emit('open-url',event,url)
+   return {invalid,valid:calls}
+  } finally {workspace.focus=focus}
+ },appLink)
+ assert.deepEqual(focused,{invalid:0,valid:1})
+ console.log('Browser handoff reached Electron, rendered the app link, and passed native focus event handling.')
+ if (process.argv.includes('--handoff-only')) break fixture
  const result=await page.evaluate(async()=>{
   const api=window.ovelleWorkflow,scope={organizationId:'org-a',programId:'program',locationId:'site'}
   let sequence=0

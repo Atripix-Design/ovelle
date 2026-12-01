@@ -64,3 +64,14 @@ An owner can opt in on a specific Mac by setting
 the updater can request a normal macOS quit even when the app's restart gate
 declines. A declined quit leaves the installed bundle in place. Enable this
 only when app drafts can be discarded during an update.
+
+
+### Returning from browser sign-in
+
+After device approval and the loopback exchange, the browser displays **Open
+Ovelle**. Clicking it opens the installed app through the OS-registered
+`ovelle://open` handler. Chrome may prompt before launching the handler, subject
+to its settings and prior choices. The link brings Ovelle forward and never
+contains authentication data. If the browser does not launch the app, switch back
+to the app manually. The Mac bundle declares the protocol. The Windows portable
+build registers its launcher when first run.

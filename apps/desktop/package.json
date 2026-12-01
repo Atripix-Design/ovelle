@@ -39,6 +39,7 @@
   "build": {
     "appId": "com.ovelle.desktop",
     "productName": "Ovelle",
+    "protocols": [{ "name": "Ovelle", "schemes": ["ovelle"] }],
     "icon": "icon.svg",
     "directories": {
       "output": "../../release/desktop"
