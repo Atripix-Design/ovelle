@@ -47,8 +47,8 @@ export function MobileWorkflow({ stage: given, onStageChange, onExplore, materia
   const visual = useMaterial({ material, glassFrost, reduceTransparency, className, style }, 'mobile-workflow');
   return <section {...rest} {...visual} data-stage={stage}><SectionLabel material={material} glassFrost={glassFrost} reduceTransparency={reduceTransparency}>How it works</SectionLabel><StageControls compact stage={stage} onChange={key => { setInternal(key); onStageChange?.(key); }} material={material} glassFrost={glassFrost} reduceTransparency={reduceTransparency}/><h2>{data.title}</h2><p>{data.mobileBody}</p><WorkflowPreview material={material} glassFrost={glassFrost} reduceTransparency={reduceTransparency} stage={stage} layout="mobile" showControls={false}/><Button material={material} glassFrost={glassFrost} reduceTransparency={reduceTransparency} onClick={() => onExplore?.(stage)}>{data.action}</Button></section>;
 }
-function WorkflowHeading({ label = 'How it works' }: { label?: string }) {
-  return <header className="ov-pinned-heading"><SectionLabel>{label}</SectionLabel><h2>From first connection to shared impact.</h2><p>Find volunteer partners, build relationships, and coordinate opportunities together.</p></header>;
+function WorkflowHeading({ showLabel = true }: { showLabel?: boolean }) {
+  return <header className="ov-pinned-heading">{showLabel && <SectionLabel>How it works</SectionLabel>}<h2>From first connection to shared impact.</h2><p>Find volunteer partners, build relationships, and coordinate opportunities together.</p></header>;
 }
 export type PinnedWalkthroughState = { stage: WorkflowStage; scrollProgress?: number; selectStage: (stage: WorkflowStage) => void };
 export type PinnedWorkflowProps = WorkflowSectionProps & {
@@ -101,7 +101,7 @@ export function PinnedWorkflow({ stage: given, onStageChange, onExplore, motion,
   const visual = useMaterial({ material, glassFrost, reduceTransparency, className, style }, 'pinned-workflow');
   if (renderWalkthrough) return <section {...rest} {...visual} ref={ref} data-pinned={pin || undefined} data-stage={stage} data-progress={progress}>
     <div className="ov-pinned-viewport">
-      <WorkflowHeading label={workflowContent[stage].marker}/>
+      <WorkflowHeading showLabel={false}/>
       {renderWalkthrough({ stage, scrollProgress: pin ? progress : undefined, selectStage: jump })}
     </div>
   </section>;

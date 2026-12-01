@@ -139,18 +139,14 @@ try {
     const workflow = page.locator('#workflow .ov-pinned-workflow');
     const controls = workflow.locator('[data-workflow-controls]');
     const excerpt = workflow.getByRole('img');
-    const stepLabel = workflow.locator('.ov-pinned-heading .ov-section-label');
-    assert.equal(await workflow.locator('.ov-section-label').count(), 1, 'The homepage walkthrough uses a single step badge');
-    assert.equal(await stepLabel.innerText(), '01 · Find partners');
+    assert.equal(await workflow.locator('.ov-section-label').count(), 0, 'The homepage walkthrough has no step eyebrow');
     const relationships = controls.getByRole('button', { name: 'Relationships' });
     await relationships.click();
     assert.equal(await relationships.getAttribute('aria-pressed'), 'true');
-    assert.equal(await stepLabel.innerText(), '02 · Build relationships');
     assert.match(await excerpt.getAttribute('aria-label'), /Maya Chen.*12 verified service hours/);
     await page.keyboard.press('ArrowRight');
     const opportunities = controls.getByRole('button', { name: 'Opportunities' });
     assert.equal(await opportunities.getAttribute('aria-pressed'), 'true');
-    assert.equal(await stepLabel.innerText(), '03 · Coordinate opportunities');
     assert.equal(await opportunities.evaluate(node => node === document.activeElement), true);
     assert.match(await excerpt.getAttribute('aria-label'), /Riverside cleanup.*12 confirmed volunteers/);
     const frame = await excerpt.boundingBox();
@@ -213,7 +209,6 @@ try {
     await page.waitForFunction(progress => Math.abs(Number(document.querySelector('#workflow [data-progress]').dataset.progress) - progress) < .002, progress);
     return pinned.evaluate(node => ({
       stage: node.dataset.stage,
-      label: node.querySelector('.ov-pinned-heading .ov-section-label').textContent,
       widths: Array.from(node.querySelectorAll('.home-workflow-underline'), bar => new DOMMatrix(getComputedStyle(bar).transform).a),
       opacity: Array.from(node.querySelectorAll('[data-walkthrough-view]'), view => Number(getComputedStyle(view).opacity)),
     }));
@@ -225,8 +220,6 @@ try {
   const secondBlend = await motionAt(.665);
   const opportunities = await motionAt(.9);
   assert.deepEqual([partners.stage, relationships.stage, opportunities.stage], ['find', 'enrich', 'follow-up']);
-  assert.deepEqual([partners.label, relationships.label, opportunities.label],
-    ['01 · Find partners', '02 · Build relationships', '03 · Coordinate opportunities']);
   assert.deepEqual([partners.opacity, relationships.opacity, opportunities.opacity], [[1,0,0], [0,1,0], [0,0,1]]);
   for (const [blend, before, after] of [[firstBlend,partners,relationships], [secondBlend,relationships,opportunities]]) {
     assert.equal(blend.opacity.filter(opacity => opacity > 0 && opacity < 1).length, 2);
