@@ -48,3 +48,17 @@ OVELLE_DESKTOP_PREVIEW_URL=http://127.0.0.1:5175/ npm run check:live-workflow-ui
 The focused check can capture 1920 × 1080 evidence with `OVELLE_ONBOARDING_CAPTURES`. The prior screen showed empty selectors beneath all five setup fields. The new layout closes that dead end and verifies widths from 320 to 1920 CSS pixels, keyboard continuation, field validation, safe replay and the transition to the workspace.
 
 The event and cover changes are recorded in [event-onboarding-update.md](event-onboarding-update.md); that note distinguishes the current implementation from the still-unsynced Penpot source.
+
+## Desktop email verification
+
+In the hosted Account window, the email-code step uses the existing Field and
+Button. Six visual positions share a single native input for keyboard editing,
+paste and one-time-code autofill. Account switching and browser sign-in stay on
+the preceding step. Going back refreshes the email challenge. Standard browser
+password flows still send a link.
+
+The desktop code is short-lived and bound to the original password transaction.
+Google and Microsoft still sign in through the system browser and return through
+explicit device approval and the one-time local PKCE exchange. The published
+Penpot account board remains the earlier static state. The new code step has
+runtime browser captures, but has not been synchronized to Penpot.

@@ -42,7 +42,7 @@ async function start(flow: 'signup' | 'login' | 'reset', body: object) {
   expect(JSON.stringify(payload)).not.toContain(jar.get(`ovelle_local_password_${flow}`)!)
   return payload
 }
-const contact = () => new URLSearchParams(new URL(f.ctx.sent.at(-1)!.url).hash.slice(1)).get('token')!
+const contact = () => new URLSearchParams(new URL(f.ctx.sent.at(-1)!.url!).hash.slice(1)).get('token')!
 
 it('performs browser-bound signup, login and reset without putting selectors in JSON', async () => {
   const signup = await start('signup', { email: 'new@example.test', displayName: 'New Person' })
@@ -108,4 +108,30 @@ it('uses host-only secure, HTTP-only and strict flow cookies on hosted environme
   const flow = response.headers.getSetCookie().find(line => line.startsWith('__Host-ovelle_password_signup='))!
   expect(flow).toContain('; Path=/; HttpOnly; Secure; SameSite=Strict;')
   expect(flow).not.toContain('Domain=')
+})
+
+it('emails a six-digit signup code and confirms it only in the originating transaction', async () => {
+  const signup = await start('signup', { email: 'desktop@example.test', displayName: 'Desktop Person', delivery: 'code' })
+  const message = f.ctx.sent.at(-1)!
+  expect(message).toMatchObject({ kind: 'signup_code', to: 'desktop@example.test', code: /^[0-9]{6}$/ })
+  expect(message).not.toHaveProperty('url')
+  const browser = new Map(jar)
+  const other = await start('signup', { email: 'other@example.test', displayName: 'Another Person' })
+  expect((await call('signup', 'confirm', { contact: message.code }, other.csrfToken)).status).toBe(401)
+  jar = browser
+  expect((await call('signup', 'confirm', { contact: message.code }, signup.csrfToken)).status).toBe(204)
+  expect((await call('signup', 'confirm', { contact: message.code }, signup.csrfToken)).status).toBe(401)
+  expect(jar.has('ovelle_local_session')).toBe(false)
+})
+
+it('caps attempts at five per signup code even across different trusted IPs', async () => {
+  const signup = await start('signup', { email: 'desktop@example.test', displayName: 'Desktop Person', delivery: 'code' })
+  const issued = f.ctx.sent.at(-1)!.code
+  const incorrect = issued === '000000' ? '000001' : '000000'
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    deps.trustedIp = `192.0.2.${attempt}`
+    expect((await call('signup', 'confirm', { contact: incorrect }, signup.csrfToken)).status).toBe(401)
+  }
+  deps.trustedIp = '192.0.2.6'
+  expect((await call('signup', 'confirm', { contact: issued }, signup.csrfToken)).status).toBe(429)
 })

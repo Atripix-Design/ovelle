@@ -17,7 +17,7 @@ async function proof(provider: 'google' | 'microsoft' = 'google') {
 }
 async function start(provider: 'google' | 'microsoft' = 'google') { return beginOidcEnrollment(f.ctx, await proof(provider)) }
 const contact = { email: 'new@example.test', displayName: 'New Person', ip: '127.0.0.1' }
-const deliveredToken = (index = f.ctx.sent.length - 1) => new URLSearchParams(new URL(f.ctx.sent[index].url).hash.slice(1)).get('token')!
+const deliveredToken = (index = f.ctx.sent.length - 1) => new URLSearchParams(new URL(f.ctx.sent[index].url!).hash.slice(1)).get('token')!
 
 it('stores only a digest of the browser capability and returns safe hints without creating accounts or roles', async () => {
   const enrollment = await start()
@@ -45,7 +45,7 @@ it('requires separate contact proof for Microsoft and for a different nominated 
     expect(await submitOidcContact(f.ctx, enrollment.token, { ...contact, email }, key)).toBeNull()
     const token = deliveredToken()
     expect(f.ctx.sent.at(-1)).toMatchObject({ to: email, kind: 'verification' })
-    expect(new URL(f.ctx.sent.at(-1)!.url).search).toBe('')
+    expect(new URL(f.ctx.sent.at(-1)!.url!).search).toBe('')
     const row = JSON.stringify((await f.execute('SELECT * FROM oidc_enrollments').all()).results)
     expect(row).not.toContain(token)
     // Reading a status or an email landing page cannot consume the token.

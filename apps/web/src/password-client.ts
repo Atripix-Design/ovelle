@@ -33,9 +33,13 @@ export async function passwordFlowCsrf(flow: Flow): Promise<string> {
   const value: unknown = await response.json()
   return text(value && typeof value === 'object' ? (value as Record<string, unknown>).csrfToken : null, 43)
 }
-export async function beginPasswordEmail(flow: Flow, input: { email: string; displayName?: string; turnstileToken: string; csrfToken: string }): Promise<void> {
+export async function beginPasswordEmail(flow: Flow, input: { email: string; displayName?: string; delivery?: 'code'; turnstileToken: string; csrfToken: string }): Promise<void> {
   const body = flow === 'signup' ? { email: input.email, displayName: input.displayName ?? '', turnstileToken: input.turnstileToken } : { email: input.email, turnstileToken: input.turnstileToken }
-  await post(`/api/v1/auth/password/${flow}/start`, input.csrfToken, body)
+  await post(`/api/v1/auth/password/${flow}/start`, input.csrfToken, { ...body, ...(input.delivery ? { delivery: input.delivery } : {}) })
+}
+export async function verifyPasswordEmailCode(flow: Flow, code: string): Promise<void> {
+  const csrfToken = await passwordFlowCsrf(flow)
+  await post(`/api/v1/auth/password/${flow}/confirm`, csrfToken, { contact: code })
 }
 export async function loginWithPassword(input: { email: string; password: string; turnstileToken: string; csrfToken: string }): Promise<void> {
   const client = await opaque(), started = client.startLogin({ password: input.password })

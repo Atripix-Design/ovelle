@@ -16,7 +16,7 @@ beforeEach(async () => {
     await f.execute('INSERT INTO password_credential_active(account_id,version) VALUES(?,1)', id).run()
   }
 })
-const contact = () => new URLSearchParams(new URL(f.ctx.sent.at(-1)!.url).hash.slice(1)).get('token')!
+const contact = () => new URLSearchParams(new URL(f.ctx.sent.at(-1)!.url!).hash.slice(1)).get('token')!
 async function verified() {
   const tx = await beginPasswordReset(f.ctx, { email: 'd@example.test', ip }, budget), secret = contact()
   await confirmPasswordResetEmail(f.ctx, { ...tx, contact: secret, ip }, budget)
@@ -96,4 +96,13 @@ it('allows only one concurrent completion and prevents expired resets', async ()
   const next = await beginPasswordReset(f.ctx, { email: 'd@example.test', ip }, budget), secret = contact()
   f.advance(900_000)
   await expect(confirmPasswordResetEmail(f.ctx, { ...next, contact: secret, ip }, budget)).rejects.toMatchObject({ code: 'unauthenticated' })
+})
+
+it('accepts a desktop password-reset code and unlocks credential registration', async () => {
+  const tx = await beginPasswordReset(f.ctx, { email: 'd@example.test', ip, delivery: 'code' }, budget)
+  const message = f.ctx.sent.at(-1)!
+  expect(message).toMatchObject({ kind: 'reset_code', code: /^[0-9]{6}$/ })
+  expect(message).not.toHaveProperty('url')
+  await confirmPasswordResetEmail(f.ctx, { ...tx, contact: message.code!, ip }, budget)
+  expect(await startResetCredential(f.ctx, { ...tx, request: 'Q'.repeat(43) }, setup, server)).toEqual({ response: 'G'.repeat(86) })
 })

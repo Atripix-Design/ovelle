@@ -7,6 +7,7 @@ import AccountLanding from "./AccountLanding"
 import AccountEnrollmentPage from "./AccountEnrollmentPage"
 import AccountVerifyContactPage from "./AccountVerifyContactPage"
 import AccountPasswordPage from "./AccountPasswordPage"
+import { approvalWindowIntent } from '../../shared/desktop-approval'
 import { readDesktopHandoff } from '../../shared/desktop-handoff-storage'
 import ImageCreditsPage from './ImageCreditsPage'
 import PolicyPage from './legal/PolicyPage'
@@ -40,7 +41,7 @@ export default function App() {
     let hasHandoff = false
     try { hasHandoff = Boolean(readDesktopHandoff(window.sessionStorage)) }
     catch { /* A normal account visit must still work if storage is unavailable. */ }
-    return hasHandoff ? <ResumeDesktop/> : <AccountLanding/>
+    return hasHandoff && !approvalWindowIntent(search) ? <ResumeDesktop/> : <AccountLanding/>
   }
   if (pathname === "/account/sign-in") return <AccountSignInPage/>;
   if (pathname === "/desktop/authorize") return <DesktopApprovalPage/>;

@@ -59,7 +59,7 @@ export default { async fetch(request: Request, env: FixtureEnv): Promise<Respons
   if (['/', '/account', '/account/sign-in', '/account/enroll', '/account/verify-contact'].includes(url.pathname)) return html('')
   const ctx: RequestContext = { db: env.DB, config: { environment: 'development', origin: env.ORIGIN, rpId: 'dev.ovelle.org',
     emailFrom: 'fixture@example.test', enabled: false, passwordDecision: 'pending' }, clock: { now: Date.now }, ids: { next: () => crypto.randomUUID() },
-    requestId: crypto.randomUUID(), mailer: { async send(message) { mail.push({ url: message.url }); return { status: 'accepted', providerId: 'fixture-only' } } } }
+    requestId: crypto.randomUUID(), mailer: { async send(message) { if (message.url) mail.push({ url: message.url }); return { status: 'accepted', providerId: 'fixture-only' } } } }
   if (url.pathname === '/api/v1/auth/prelogin') {
     const initial = await beginPrelogin(ctx, request, key)
     return Response.json({ csrfToken: initial.csrfToken, siteKey: 'fixture-site-key' }, { headers: { 'Set-Cookie': initial.cookie } })

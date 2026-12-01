@@ -13,7 +13,7 @@ const config = (): Stage0Config => ({ environment: 'development', origin: 'https
 const token = randomSecret()
 const verification = `https://dev.ovelle.org/account/verify-contact#token=${token}`
 const invitation = `https://dev.ovelle.org/account/staff-invitation#token=${token}`
-const input = (): AuthEmail => ({ to: ' Person@Example.test ', kind: 'verification', url: verification })
+const input = (): Extract<AuthEmail, { url: string }> => ({ to: ' Person@Example.test ', kind: 'verification', url: verification })
 const failed = { status: 'failed', retryable: false }
 // Only the external binding is replaced. Tests inspect the adapter's emitted
 // payloads and real service/D1 effects; no network or provider account is used.
@@ -182,4 +182,15 @@ describe('authentication mail binding', () => {
     const emittedToken = t.messages[0].text!.match(/#token=([A-Za-z0-9_-]{43})/)![1]
     expect(JSON.stringify((await f.execute('SELECT * FROM staff_invitations').all()).results)).not.toContain(emittedToken)
   })
+})
+
+it.each(['signup_code', 'reset_code'] as const)('delivers a %s as digits without a link', async kind => {
+  const t = transport()
+  const mailer = createAuthMailer(config(), t.binding)
+  expect(await mailer.send({ to: 'person@example.test', kind, code: '042619' })).toMatchObject({ status: 'accepted' })
+  expect(t.messages[0].text).toContain('042619')
+  expect(t.messages[0].html).toContain('<strong>042619</strong>')
+  expect(t.messages[0].html).not.toContain('href=')
+  expect(await mailer.send({ to: 'person@example.test', kind, code: '01234x' })).toEqual(failed)
+  expect(t.messages).toHaveLength(1)
 })

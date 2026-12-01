@@ -53,3 +53,36 @@
 .desktop-approval[data-account-window] .desktop-approval-actions > .ov-button > .ov-action-surface {
   height:auto; min-height:36px; padding:6px 12px; white-space:normal;
 }
+
+.signin-provider-bridge { display:flex; align-items:center; gap:8px; }
+.signin-provider-bridge svg { width:16px; height:16px; flex:none; }
+.desktop-approval-actions .signin-cancel { margin-top:0; color:var(--ov-text-secondary); }
+.desktop-approval[data-email-step] .desktop-approval-brand { font-size:18px; }
+.desktop-approval[data-email-step] .desktop-approval-card {
+  background:var(--ov-surface-default);
+  border-color:var(--ov-border-default);
+  color:var(--ov-text-primary);
+  text-align:start;
+  margin-top:24px;
+  padding:clamp(18px,6vw,28px);
+}
+.desktop-approval[data-email-step] .desktop-approval-card h1 { margin:0; }
+.desktop-approval[data-email-step] .signin-email { grid-template-columns:minmax(0,1fr); gap:16px; margin-top:8px; }
+.signin-code-intro { margin:0 0 4px; color:var(--ov-text-secondary) !important; overflow-wrap:anywhere; }
+.signin-code-intro strong { display:block; margin-top:4px; color:var(--ov-text-primary); }
+/* Six visual positions, one native input for selection, paste and autofill. */
+.signin-code-field .ov-field > .signin-code-input {
+  --code-step: 1.58em;
+  box-sizing:border-box;
+  font:600 clamp(18px,5vw,22px)/1 ui-monospace,monospace;
+  letter-spacing:calc(var(--code-step) - 1ch);
+  padding-inline-start:max(0px, calc((100% - 6 * var(--code-step) + var(--code-step) - 1ch) / 2));
+  background-image:repeating-linear-gradient(to right, transparent 0 .2em,
+    var(--ov-border-strong) .2em 1.38em, transparent 1.38em var(--code-step));
+  background-position:center 76%;
+  background-repeat:no-repeat;
+  background-size:calc(6 * var(--code-step)) 1px;
+}
+.signin-email[data-email-code] .signin-code-back { margin:0; justify-self:center; }
+.signin-email[data-email-code] [role="alert"] { margin:0; color:var(--ov-border-error); }
+.desktop-approval[data-email-step] .desktop-approval-actions { margin-top:8px; }

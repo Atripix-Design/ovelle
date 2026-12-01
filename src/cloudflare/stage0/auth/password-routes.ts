@@ -35,10 +35,10 @@ function binding(ctx: RequestContext, request: Request, flow: Flow): Binding {
   if (parts.length !== 2 || !parts.every(part => secretPattern.test(part))) throw new Stage0Error('unauthenticated')
   return { token: parts[0], binding: parts[1] }
 }
-async function parse(request: Request, fields: string[]): Promise<Record<string, string>> {
-  const value = exactObject(await boundedJsonBody(request, 8192), fields)
-  if (fields.some(field => typeof value[field] !== 'string')) throw new Stage0Error('invalid_input')
-  return value as Record<string, string>
+async function parse<T extends string>(request: Request, fields: T[], allowDelivery = false): Promise<Record<T, string> & { delivery?: 'code' }> {
+  const value = exactObject(await boundedJsonBody(request, 8192), allowDelivery ? [...fields, 'delivery'] : fields)
+  if (fields.some(field => typeof value[field] !== 'string') || (Object.hasOwn(value, 'delivery') && value.delivery !== 'code')) throw new Stage0Error('invalid_input')
+  return value as Record<T, string> & { delivery?: 'code' }
 }
 
 /** Internal adapter only. The public Worker must not route here until trusted
@@ -57,7 +57,7 @@ export async function handlePasswordRequest(ctx: RequestContext, request: Reques
     if (operation === 'start') {
       await verifyPrelogin(ctx, request, deps.budgetKey)
       const fields = flow === 'login' ? ['email', 'request', 'turnstileToken'] : flow === 'signup' ? ['email', 'displayName', 'turnstileToken'] : ['email', 'turnstileToken']
-      const body = await parse(request, fields)
+      const body = await parse(request, fields, flow !== 'login')
       await consumePasswordOperationBudget(ctx, flow, 'start', deps.trustedIp, deps.budgetKey)
       await verifyTurnstile(ctx, deps.turnstileSecret, body.turnstileToken, deps.trustedIp, `password_${flow}`, deps.turnstileFetch)
       if (flow === 'login') {
@@ -67,8 +67,8 @@ export async function handlePasswordRequest(ctx: RequestContext, request: Reques
         return authResponse(ctx, { response: started.response, ticket: started.ticket, csrfToken: await csrf(flow, started.binding) }, 200, headers)
       }
       const started = flow === 'signup'
-        ? await beginPasswordSignup(ctx, { email: body.email, displayName: body.displayName, ip: deps.trustedIp }, deps.budgetKey)
-        : await beginPasswordReset(ctx, { email: body.email, ip: deps.trustedIp }, deps.budgetKey)
+        ? await beginPasswordSignup(ctx, { email: body.email, displayName: body.displayName, ip: deps.trustedIp, delivery: body.delivery }, deps.budgetKey)
+        : await beginPasswordReset(ctx, { email: body.email, ip: deps.trustedIp, delivery: body.delivery }, deps.budgetKey)
       const headers = new Headers({ 'Set-Cookie': cookie(ctx, flow, started) })
       headers.append('Set-Cookie', strictFlowCookie(ctx.config, 'prelogin', '', 0))
       return authResponse(ctx, { accepted: true, csrfToken: await csrf(flow, started.binding) }, 202, headers)

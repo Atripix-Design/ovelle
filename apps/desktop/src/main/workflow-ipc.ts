@@ -102,7 +102,14 @@ export function registerWorkflowHandlers(rendererURL: string, origin: string, mi
       await unlink(marker).catch(error => { if (error.code !== 'ENOENT') throw error })
       await closeGuest()
     } finally { switching = false }
-    return { ...await account.status(), guest: false }
+    const status = await account.status()
+    if (status.signedIn && !parent.isDestroyed()) {
+      // The browser may be foregrounded while the loopback exchange finishes.
+      if (parent.isMinimized()) parent.restore()
+      if (process.platform === 'darwin') app.focus({ steal: true })
+      parent.focus()
+    }
+    return { ...status, guest: false }
   })
   ipcMain.handle(workflowChannels.signOut, async event => {
     trusted(event); await ready

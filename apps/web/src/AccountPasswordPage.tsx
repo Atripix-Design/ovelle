@@ -26,9 +26,9 @@ export default function AccountPasswordPage() {
       setPassword(''); setConfirmation('')
       if (flow === 'signup') {
         try { const channel = new BroadcastChannel('ovelle-password-complete'); channel.postMessage('complete'); channel.close() } catch { /* Session remains available without a second tab. */ }
-        window.location.assign(accountWindow ? `/account?window=${accountWindow}` : '/account')
+        window.location.assign(accountWindow ? approval : '/account')
       } else setDone(true)
-    } catch { setPassword(''); setConfirmation(''); setError('The password could not be saved. Start again if your link has expired.') }
+    } catch { setPassword(''); setConfirmation(''); setError('The password could not be saved. Start again if your request has expired.') }
     finally { setBusy(false) }
   }
   return <main className="desktop-approval signin-page" data-account-window={!!accountWindow || undefined}><div className="desktop-approval-brand">ovelle</div><section className="desktop-approval-card">

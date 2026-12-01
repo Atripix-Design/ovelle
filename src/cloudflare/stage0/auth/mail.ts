@@ -21,6 +21,18 @@ function compose(origin: string, sender: string, input: AuthEmail): EmailMessage
   if (!input || typeof input !== 'object') throw new Stage0Error('invalid_input')
   const { to, kind, url } = input
   const recipient = mailbox(to)
+  if (kind === 'signup_code' || kind === 'reset_code') {
+    const { code } = input
+    if (typeof code !== 'string' || !/^[0-9]{6}$/.test(code)) throw new Stage0Error('invalid_input')
+    const action = kind === 'reset_code' ? 'reset your Ovelle password' : 'verify your Ovelle email'
+    const guidance = 'Enter it in the Ovelle Account window. It expires within 15 minutes. If you did not request this, you can ignore this email.'
+    return {
+      from: { email: sender, name: 'Ovelle' }, to: { email: recipient, name: '' },
+      subject: kind === 'reset_code' ? 'Your Ovelle password reset code' : 'Your Ovelle verification code',
+      text: `Use this code to ${action}:\n\n${code}\n\n${guidance}`,
+      html: `<p>Use this code to ${action}:</p><p><strong>${code}</strong></p><p>${guidance}</p>`,
+    }
+  }
   // Only existing service destinations are supported. A future reset flow must
   // establish its credential authority and URL contract before adding a template.
   const path = kind === 'verification' ? '/account/verify-contact' : kind === 'staff_invitation' ? '/account/staff-invitation' : null

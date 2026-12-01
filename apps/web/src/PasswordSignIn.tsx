@@ -1,20 +1,25 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Field } from '@ovelle/ui'
 import { approvalWindowIntent } from '../../shared/desktop-approval'
-import { beginPasswordEmail, loginWithPassword } from './password-client'
+import { beginPasswordEmail, loginWithPassword, verifyPasswordEmailCode } from './password-client'
 
 type Intent = 'sign-in' | 'sign-up'
-const passwordContact = /^#token=[A-Za-z0-9_-]{43}&flow=(password|password-reset)$/
+const completeCode = /^[0-9]{6}$/
 
 type Config = { csrfToken: string; siteKey: string }
-export function PasswordSignIn({ config, intent, beforeRedirect, onAuthenticated, refreshPrelogin, onBusyChange, parentBusy }: { config: Config; intent: Intent; beforeRedirect?: () => void; onAuthenticated: () => void; refreshPrelogin: () => Promise<void>; onBusyChange: (busy: boolean) => void; parentBusy: boolean }) {
+export function PasswordSignIn({ config, intent, beforeRedirect, onAuthenticated, refreshPrelogin, onBusyChange, parentBusy, onEmailStepChange }: { config: Config; intent: Intent; beforeRedirect?: () => void; onAuthenticated: () => void; refreshPrelogin: () => Promise<void>; onBusyChange: (busy: boolean) => void; parentBusy: boolean; onEmailStepChange?: (verifying: boolean) => void }) {
   const [email, setEmail] = useState(''), [name, setName] = useState(''), [password, setPassword] = useState('')
   const [reset, setReset] = useState(false), [sent, setSent] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(''), [token, setToken] = useState('')
   const accountWindow = approvalWindowIntent(window.location.search)
-  const [verificationLink, setVerificationLink] = useState('')
+  const [code, setCode] = useState('')
+  const form = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    if (sent && accountWindow && !busy) form.current?.querySelector<HTMLInputElement>('[autocomplete=one-time-code]')?.focus()
+  }, [sent, accountWindow, busy])
   const target = useRef<HTMLDivElement>(null), widget = useRef<string | null>(null)
   const flow = reset ? 'reset' : intent === 'sign-up' ? 'signup' : 'login'
   useEffect(() => {
+    if (sent) return
     let active = true
     const render = () => {
       if (!active || !target.current || !window.turnstile || widget.current) return
@@ -29,17 +34,18 @@ export function PasswordSignIn({ config, intent, beforeRedirect, onAuthenticated
     script.addEventListener('error', failed)
     if (window.turnstile) render()
     return () => { active = false; script.removeEventListener('load', render); script.removeEventListener('error', failed); if (widget.current && window.turnstile) window.turnstile.remove(widget.current); widget.current = null }
-  }, [config.siteKey, flow])
+  }, [config.siteKey, flow, sent])
   const submit = async () => {
-    if (sent && accountWindow) {
+    if (sent && accountWindow && flow !== 'login') {
+      if (busy || parentBusy || !completeCode.test(code)) return
+      setBusy(true); onBusyChange(true); setError('')
       try {
-        const url = new URL(verificationLink.trim())
-        const linkFlow = passwordContact.exec(url.hash)?.[1]
-        if (url.origin !== window.location.origin || url.username || url.password || url.search || url.pathname !== '/account/verify-contact' ||
-          linkFlow !== (flow === 'reset' ? 'password-reset' : 'password')) throw new Error('Invalid verification link')
-        url.searchParams.set('window', accountWindow)
-        window.location.assign(url.href)
-      } catch { setError('Paste the verification link from the Ovelle email.') }
+        await verifyPasswordEmailCode(flow, code)
+        window.location.assign(`/account/password?flow=${flow}&window=${accountWindow}`)
+      } catch {
+        setError('That code didn’t work. Check it or go back to request a new one.')
+        setBusy(false); onBusyChange(false)
+      }
       return
     }
     if (busy || parentBusy || !token || !email.trim() || (flow === 'signup' && !name.trim()) || (flow === 'login' && !password)) return
@@ -51,9 +57,12 @@ export function PasswordSignIn({ config, intent, beforeRedirect, onAuthenticated
         setPassword(''); onAuthenticated()
       } else {
         beforeRedirect?.()
-        await beginPasswordEmail(flow, { email: email.trim(), displayName: name.trim(), turnstileToken: used, csrfToken: config.csrfToken })
+        await beginPasswordEmail(flow, { email: email.trim(), displayName: name.trim(), turnstileToken: used, csrfToken: config.csrfToken, delivery: accountWindow ? 'code' : undefined })
+        if (accountWindow) onEmailStepChange?.(true)
         setSent(true)
-        try { await refreshPrelogin() } catch { /* The email request has already been accepted. */ }
+        if (!accountWindow) {
+          try { await refreshPrelogin() } catch { /* The email request was already accepted. */ }
+        }
       }
     } catch {
       setPassword(''); setError('This request could not be completed. Check your details and try again.')
@@ -61,19 +70,31 @@ export function PasswordSignIn({ config, intent, beforeRedirect, onAuthenticated
       if (widget.current && window.turnstile) window.turnstile.reset(widget.current)
     } finally { setBusy(false); onBusyChange(false) }
   }
-  return <form className="signin-email" onSubmit={event => { event.preventDefault(); void submit() }}>{!accountWindow && <div className="signin-divider"><span>or</span></div>}
+  const backToEmail = async () => {
+    setBusy(true); onBusyChange(true); setError('')
+    try {
+      await refreshPrelogin()
+      setCode(''); setSent(false); onEmailStepChange?.(false)
+    } catch { setError('Couldn’t restart verification. Try again.') }
+    finally { setBusy(false); onBusyChange(false) }
+  }
+  return <form ref={form} className="signin-email" data-email-code={sent && !!accountWindow || undefined} onSubmit={event => { event.preventDefault(); void submit() }}>{!accountWindow && <div className="signin-divider"><span>or</span></div>}
     {sent ? accountWindow ? <>
-      <p role="status">If this address can be used, check your email. Copy the Ovelle verification link and paste it here.</p>
-      <Field label="Verification link" value={verificationLink} onChange={event => { setVerificationLink(event.target.value); setError('') }}
-        maxLength={512} autoComplete="off" spellCheck={false} error={error} />
-      <Button type="submit" className="signin-provider" disabled={!verificationLink.trim()}>Verify email</Button>
+      <p className="signin-code-intro" id="signin-code-intro">Enter the 6-digit code from your email to continue.<strong>{email.trim()}</strong></p>
+      <Field label="Verification code" wrapperClassName="signin-email-field signin-code-field" inputClassName="signin-code-input"
+        value={code} onChange={event => { setCode(event.target.value.replace(/[^0-9]/g, '').slice(0, 6)); setError('') }}
+        inputMode="numeric" autoComplete="one-time-code" spellCheck={false} disabled={busy}
+        aria-describedby={error ? 'signin-code-intro signin-code-error' : 'signin-code-intro'} aria-invalid={!!error} />
+      {error && <p role="alert" id="signin-code-error">{error}</p>}
+      <Button type="submit" className="signin-provider" disabled={busy || !completeCode.test(code)}>{busy ? 'Verifying…' : 'Verify email'}</Button>
+      <button className="signin-mode signin-code-back" type="button" disabled={busy} onClick={() => void backToEmail()}>Back to email</button>
     </> : <p role="status">If this address can be used, check your email for a link. Open it in this same browser to continue.</p> : <>
       {flow === 'signup' && <Field wrapperClassName="signin-email-field" label="Name" autoComplete="name" maxLength={120} value={name} onChange={event => setName(event.target.value)} disabled={busy}/>}
       <Field wrapperClassName="signin-email-field" label="Email address" type="email" autoComplete="email" placeholder="you@example.org" maxLength={254} value={email} onChange={event => setEmail(event.target.value)} disabled={busy}/>
       {flow === 'login' && <><Field wrapperClassName="signin-email-field" label="Password" type="password" autoComplete="current-password" placeholder="Enter your password" maxLength={256} value={password} onChange={event => setPassword(event.target.value)} disabled={busy}/><button className="signin-forgot" type="button" disabled={busy} onClick={() => { setPassword(''); setToken(''); setReset(true); setError('') }}>Forgot password?</button></>}
       {error && <p role="alert">{error}</p>}
       <div className="signin-verification" ref={target} aria-label="Security verification" />
-      <Button type="submit" className="signin-provider" disabled={busy || parentBusy || !token || !email.trim() || (flow === 'signup' && !name.trim()) || (flow === 'login' && !password)}>{flow === 'reset' ? 'Send reset link' : 'Continue with email'}</Button>
+      <Button type="submit" className="signin-provider" disabled={busy || parentBusy || !token || !email.trim() || (flow === 'signup' && !name.trim()) || (flow === 'login' && !password)}>{flow === 'reset' ? (accountWindow ? 'Send reset code' : 'Send reset link') : 'Continue with email'}</Button>
       {reset && <button className="signin-mode" type="button" disabled={busy} onClick={() => { setToken(''); setReset(false); setError('') }}>Back to sign-in</button>}
     </>}
   </form>

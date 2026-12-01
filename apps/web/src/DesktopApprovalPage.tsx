@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@ovelle/ui'
 import { approvalWindowIntent, prepareDesktopApproval, type ApprovalStatus } from '../../shared/desktop-approval'
-import { AccountSignInForm } from './AccountSignInPage'
+import { AccountSignInForm, ProviderMark } from './AccountSignInPage'
 import './desktop-approval.css'
 
 // Initialize once outside React: Strict Mode can mount twice, but the fragment is
@@ -29,6 +29,8 @@ export default function DesktopApprovalPage() {
   const [view, setView] = useState<View>({ kind: controller ? 'loading' : 'error' })
   const [busy, setBusy] = useState(false)
   const [intent, setIntent] = useState(initialIntent)
+  const [verifyingEmail, setVerifyingEmail] = useState(false)
+  const emailStep = view.kind === 'signInRequired' && verifyingEmail
   useEffect(() => {
     let active = true
     if (controller) controller.load().then(value => { if (active) setView(value) }).catch(() => { if (active) setView({ kind: 'error' }) })
@@ -59,14 +61,14 @@ export default function DesktopApprovalPage() {
     controller?.persist()
     window.location.assign('/account' + window.location.search)
   }
-  return <main className="desktop-approval signin-page" data-account-window={embedded || undefined}>
+  return <main className="desktop-approval signin-page" data-ovelle-theme="light" data-account-window={embedded || undefined} data-email-step={emailStep || undefined}>
     <div className="desktop-approval-brand">ovelle</div>
     <section className="desktop-approval-card" aria-labelledby="approval-title">
-      <h1 id="approval-title">{view.kind === 'signInRequired' ? intent === 'sign-up' ? 'Create your Ovelle account' : 'Sign in to Ovelle' : 'Connect Ovelle on this device'}</h1>
+      <h1 id="approval-title">{emailStep ? 'Check your email' : view.kind === 'signInRequired' ? intent === 'sign-up' ? 'Create your Ovelle account' : 'Sign in to Ovelle' : 'Connect Ovelle on this device'}</h1>
       {view.kind === 'loading' && <p role="status">Checking your account…</p>}
-      {view.kind === 'signInRequired' && <><p>{intent === 'sign-in' ? 'Sign in' : 'Create an account'} to connect to the Ovelle app on this device. You’ll review this request before connecting.</p><AccountSignInForm embedded={embedded} initialIntent={initialIntent} beforeRedirect={() => controller?.persist()} onIntentChange={setIntent} onAuthenticated={() => void retrySession()}/>
-        {embedded && <div className="desktop-approval-actions"><Button variant="secondary" onClick={() => window.open('/desktop/provider-browser', '_blank', 'noopener')}>Continue with a provider in your browser</Button></div>}
-        <div className="desktop-approval-actions"><Button variant="secondary" disabled={busy} onClick={cancel}>Cancel</Button></div></>}
+      {view.kind === 'signInRequired' && <>{!emailStep && <p>{intent === 'sign-in' ? 'Sign in' : 'Create an account'} to connect to the Ovelle app on this device. You’ll review this request before connecting.</p>}<AccountSignInForm embedded={embedded} initialIntent={initialIntent} beforeRedirect={() => controller?.persist()} onIntentChange={setIntent} onEmailStepChange={setVerifyingEmail} onAuthenticated={() => void retrySession()}/>
+        {embedded && !emailStep && <div className="desktop-approval-actions"><Button variant="secondary" aria-label="Continue with Google or Microsoft in your browser" onClick={() => window.open('/desktop/provider-browser', '_blank', 'noopener')}><span className="signin-provider-bridge"><span>Continue with</span><ProviderMark provider="google"/><span>or</span><ProviderMark provider="microsoft"/></span></Button></div>}
+        <div className="desktop-approval-actions"><button className="signin-mode signin-cancel" type="button" disabled={busy} onClick={cancel}>Cancel</button></div></>}
       {view.kind === 'ready' && <><p>Only approve this request if you started sign-in from the Ovelle app on this device.</p><div className="desktop-approval-account"><span>Signed in as</span><strong>{view.account.displayName}</strong><span>{view.account.email}</span></div><p>The app will receive access as this account. Creating an organization requires passkey verification first. {embedded ? <button type="button" className="signin-mode" onClick={openAccountSecurity}>Open account security</button>
         : <a href="/account" target="_blank" rel="noopener noreferrer">Open account security in a new tab</a>}, then check sign-in again.</p><div className="desktop-approval-actions"><Button disabled={busy} onClick={approve}>Approve device</Button><Button variant="secondary" disabled={busy} onClick={retrySession}>Check sign-in again</Button><Button variant="secondary" disabled={busy} onClick={cancel}>Cancel</Button></div></>}
       {view.kind === 'sending' && <p role="status">Connecting to the app…</p>}

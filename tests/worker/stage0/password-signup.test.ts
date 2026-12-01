@@ -14,7 +14,7 @@ const server: SignupOpaqueServer = {
   finishLogin: () => ({ sessionKey: 'K'.repeat(86) }),
 }
 beforeEach(async () => { f = await databaseFixture() })
-const contact = () => new URLSearchParams(new URL(f.ctx.sent.at(-1)!.url).hash.slice(1)).get('token')!
+const contact = () => new URLSearchParams(new URL(f.ctx.sent.at(-1)!.url!).hash.slice(1)).get('token')!
 
 it('verifies an email only in the initiating browser without creating an account or session', async () => {
   const signup = await beginPasswordSignup(f.ctx, input, key), secret = contact()

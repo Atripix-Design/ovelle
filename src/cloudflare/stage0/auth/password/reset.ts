@@ -3,7 +3,8 @@ import { guardedBatch } from '../../db'
 import { Stage0Error } from '../../errors'
 import { normalizedEmail } from '../contact'
 import { schedulePasswordVerification } from '../contact-delivery'
-import { consumeAuthEmailBudget, finishAuthAttempt, reserveAuthAttempt } from '../limits'
+import { consumeAuthEmailBudget, consumePasswordCodeAttempt, finishAuthAttempt, reserveAuthAttempt } from '../limits'
+import { isPasswordCode, newPasswordEmailProof, passwordEmailProofDigest } from './email-proof'
 import { randomSecret, secretDigest, secretPattern } from '../secrets'
 import { type OpaqueServer, type OpaqueSetup, validOpaqueValue, validateOpaqueSetup } from './proof'
 import { type SignupOpaqueServer } from './signup-credential'
@@ -21,19 +22,19 @@ type Claims = { tokenDigest: string; bindingDigest: string; account: string; ver
 /** Generic response whether the address is absent, ineligible or delivery fails.
  * The future public adapter must enforce Origin, CSRF, Turnstile, trusted IP,
  * generic error mapping and secure browser-bound cookies. */
-export async function beginPasswordReset(ctx: RequestContext, input: { email: string; ip: string }, budgetKey: Uint8Array): Promise<Browser> {
+export async function beginPasswordReset(ctx: RequestContext, input: { email: string; ip: string; delivery?: 'link' | 'code' }, budgetKey: Uint8Array): Promise<Browser> {
   const email = normalizedEmail(input.email), ip = input.ip
   await consumeAuthEmailBudget(ctx, { email, ip }, budgetKey)
   const account = await ctx.db.prepare(`SELECT a.id,a.security_version,c.version FROM accounts a JOIN password_credential_active c ON c.account_id=a.id
     WHERE a.email=? AND ${eligible}`).bind(email).first<{ id: string; security_version: number; version: number }>()
-  const token = randomSecret(), binding = randomSecret(), contact = randomSecret(), now = ctx.clock.now()
+  const token = randomSecret(), binding = randomSecret(), contact = newPasswordEmailProof(input.delivery), now = ctx.clock.now()
   await ctx.db.batch([
     ctx.db.prepare('DELETE FROM password_reset_transactions WHERE token_digest IN (SELECT token_digest FROM password_reset_transactions WHERE expires_at<=? LIMIT 100)').bind(now),
     ctx.db.prepare(`INSERT INTO password_reset_transactions(token_digest,binding_digest,email,account_id,credential_version,security_version,contact_digest,created_at,expires_at)
       VALUES(?,?,?,?,?,?,?,?,?)`).bind(await secretDigest(token), await secretDigest(binding), email, account?.id ?? null, account?.version ?? null,
-      account?.security_version ?? null, account ? await secretDigest(contact) : null, now, now + 900_000),
+      account?.security_version ?? null, account ? await passwordEmailProofDigest('reset', { token, binding }, contact, budgetKey) : null, now, now + 900_000),
   ])
-  await schedulePasswordVerification(ctx, email, contact, 'password-reset', Boolean(account))
+  await schedulePasswordVerification(ctx, email, contact, 'password-reset', Boolean(account), input.delivery)
   return { token, binding }
 }
 
@@ -42,8 +43,9 @@ const current = `EXISTS(SELECT 1 FROM accounts a JOIN password_credential_active
 
 export async function confirmPasswordResetEmail(ctx: RequestContext, input: Browser & { contact: string; ip: string }, budgetKey: Uint8Array): Promise<void> {
   input = Object.freeze({ ...input })
-  if (![input.token, input.binding, input.contact].every(value => typeof value === 'string' && secretPattern.test(value))) throw new Stage0Error('invalid_input')
-  const token = await secretDigest(input.token), binding = await secretDigest(input.binding), contact = await secretDigest(input.contact), now = ctx.clock.now()
+  if (![input.token, input.binding].every(value => typeof value === 'string' && secretPattern.test(value))) throw new Stage0Error('invalid_input')
+  if (isPasswordCode(input.contact)) await consumePasswordCodeAttempt(ctx, 'reset', input.token, budgetKey)
+  const token = await secretDigest(input.token), binding = await secretDigest(input.binding), contact = await passwordEmailProofDigest('reset', input, input.contact, budgetKey), now = ctx.clock.now()
   const row = await ctx.db.prepare(`SELECT account_id,email,credential_version,security_version FROM password_reset_transactions
     WHERE token_digest=? AND binding_digest=? AND contact_digest=? AND verified_at IS NULL AND consumed_at IS NULL AND created_at<=? AND expires_at>?`)
     .bind(token, binding, contact, now, now).first<Reset>()

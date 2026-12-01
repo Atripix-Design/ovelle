@@ -2,7 +2,7 @@ import type { D1PreparedStatement } from '@cloudflare/workers-types'
 import type { RequestContext } from '../contracts'
 import { Stage0Error } from '../errors'
 
-import { deriveAuthBudgets } from './budgets'
+import { deriveAuthBudgets, derivePasswordCodeBudget } from './budgets'
 import type { AuthBudget, AuthBudgetSelectors } from './budgets'
 
 function cleanup(ctx: RequestContext, now: number): D1PreparedStatement[] {
@@ -64,6 +64,13 @@ export async function consumeAuthEmailBudget(ctx: RequestContext, input: AuthBud
   const limits = await deriveAuthBudgets(input, keyMaterial, 'email')
   const now = ctx.clock.now()
   await batch(ctx, [...cleanup(ctx, now), ...limits.map(limit => consume(ctx, limit, now))])
+}
+
+/** A short code has a fixed attempt ceiling even if the caller's IP changes. */
+export async function consumePasswordCodeAttempt(ctx: RequestContext, flow: 'signup' | 'reset', token: string, key: Uint8Array): Promise<void> {
+  const budget = await derivePasswordCodeBudget(flow, token, key)
+  const now = ctx.clock.now()
+  await batch(ctx, [...cleanup(ctx, now), consume(ctx, budget, now)])
 }
 
 /** Starts consume challenge capacity without a refundable verifier lease. */

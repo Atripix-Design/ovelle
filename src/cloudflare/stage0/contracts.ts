@@ -7,11 +7,10 @@ export type { Action, Scope, Grant } from './domain/access'
 
 export interface Clock { now(): number }
 export interface Ids { next(): string }
-export interface AuthEmail {
-  to: string
-  kind: 'verification' | 'staff_invitation'
-  url: string
-}
+export type AuthEmail = { to: string } & (
+  | { kind: 'verification' | 'staff_invitation'; url: string; code?: never }
+  | { kind: 'signup_code' | 'reset_code'; code: string; url?: never }
+)
 export type DeliveryResult = { status: 'accepted'; providerId: string } | { status: 'failed'; retryable: boolean }
 export interface AuthMailer { send(input: AuthEmail): Promise<DeliveryResult> }
 export interface RequestContext {
