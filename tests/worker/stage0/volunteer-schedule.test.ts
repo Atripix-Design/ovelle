@@ -10,8 +10,12 @@ it('creates an authorized draft exactly once and rechecks scope on retry',async(
  const ctx={...f.ctx,principal,idempotencyKey:'occurrence-test-0001'}
  const input={organizationId:'org-a',programId:'a1',locationId:'ax',title:'Community shift',startsAt:100,endsAt:200,capacity:5}
  await f.execute("INSERT INTO membership_grants(id,membership_id,organization_id,action,scope_kind) VALUES('read','md-a','org-a','program.read','organization')").run()
+ const query={programId:'a1',locationId:'ax',from:'0',until:'1000'}
+ expect(await listSchedule(f.ctx,principal,'org-a',query)).toMatchObject({occurrences:[],canCreate:false})
  await expect(createOccurrence(ctx,input)).rejects.toMatchObject({code:'conflict'})
  await f.execute("INSERT INTO volunteer_grants VALUES('md-a','org-a','schedule.manage','a1','ax')").run()
+ expect(await listSchedule(f.ctx,principal,'org-a',query)).toMatchObject({occurrences:[],canCreate:true})
+ expect(await listSchedule(f.ctx,principal,'org-a',{...query,locationId:'ay'})).toMatchObject({occurrences:[],canCreate:false})
  const result=await createOccurrence(ctx,input)
  expect(await createOccurrence(ctx,input)).toEqual(result)
  expect(await f.execute('SELECT status FROM volunteer_occurrences WHERE id=?',result.id).first('status')).toBe('draft')

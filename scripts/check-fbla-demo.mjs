@@ -217,6 +217,59 @@ try {
   await grid.getByRole('button', { name: new RegExp(savedTitle) }).waitFor()
   await page.getByText('Shift updated', { exact: true }).waitFor()
 
+  const newEditor = page.getByRole('dialog', { name: 'New shift', exact: true })
+  const newTitle = newEditor.getByLabel('Shift title')
+  const create = newEditor.getByRole('button', { name: 'Create draft', exact: true })
+  const emptyDay = grid.locator('td:not([data-outside]):not(:has(.schedule-entry))').first()
+  const emptyDayAdd = emptyDay.getByRole('button', { name: /^Add shift on / })
+  await emptyDayAdd.click()
+  await newTitle.waitFor()
+  assert.equal(await newTitle.evaluate(node => node === document.activeElement), true)
+  assert.equal(await create.isDisabled(), true)
+  await newTitle.fill('Cancelled calendar draft')
+  await page.keyboard.press('Escape')
+  await newEditor.waitFor({ state: 'detached' })
+  assert.equal(await emptyDayAdd.evaluate(node => node === document.activeElement), true)
+  assert.equal(await grid.getByRole('button', { name: /Cancelled calendar draft/ }).count(), 0)
+
+  // Use fixed dates for lookup after the previously empty cell gets its first chip.
+  const emptyDate = await emptyDay.locator('time').getAttribute('datetime')
+  const filledDate = await grid.locator('td:has(.schedule-entry)').filter({
+    has: page.getByRole('button', { name: new RegExp(savedTitle) }),
+  }).locator('time').getAttribute('datetime')
+  const localDateLabel = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' })
+  for (const [date, newName, expectedOriginal] of [
+    [emptyDate, 'Draft from empty day', false],
+    [filledDate, 'Draft from filled day', true],
+  ]) {
+    const cell = grid.locator(`td:has(time[datetime="${date}"])`)
+    const add = cell.getByRole('button', { name: /^Add shift on / })
+    await add.click({ position: { x: 12, y: 12 } })
+    await newTitle.waitFor()
+    assert.equal(await newTitle.inputValue(), '')
+    const label = localDateLabel.format(new Date(`${date}T12:00`))
+    for (const field of ['Starts', 'Ends']) {
+      const trigger = newEditor.getByRole('button', { name: new RegExp(`^${field} date `) })
+      assert.ok((await trigger.textContent()).includes(label), `Prefilled ${field.toLowerCase()} on the selected date`)
+    }
+    assert.equal(await newEditor.getByLabel('Starts time', { exact: true }).inputValue(), '09:00')
+    assert.equal(await newEditor.getByLabel('Ends time', { exact: true }).inputValue(), '10:00')
+    assert.equal(await newEditor.getByLabel('Volunteer capacity').inputValue(), '1')
+    if (captures) await page.screenshot({ path: join(captures, expectedOriginal ? 'new-shift-filled-electron.png' : 'new-shift-empty-electron.png'), animations: 'disabled' })
+    await newTitle.fill(newName)
+    await create.click()
+    await newEditor.waitFor({ state: 'detached' })
+    const draftChip = cell.getByRole('button', { name: new RegExp(newName) })
+    await draftChip.waitFor()
+    assert.equal(await draftChip.getAttribute('data-status'), 'draft')
+    assert.equal(await cell.getByRole('button', { name: new RegExp(savedTitle) }).count(), expectedOriginal ? 1 : 0)
+    await page.getByText('Shift draft created', { exact: true }).waitFor()
+    await draftChip.click()
+    await editor.getByRole('button', { name: 'Roles', exact: true }).waitFor()
+    await page.keyboard.press('Escape')
+    await editor.waitFor({ state: 'detached' })
+  }
+
   await page.setViewportSize({ width: 360, height: 640 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await workspace.getByRole('button', { name: 'Agenda', exact: true }).click()
@@ -259,7 +312,7 @@ try {
   assert.equal(realStatus.signedIn, false)
   assert.equal(realStatus.guestAvailable, false)
   await assert.rejects(access(join(userData, 'guest-workspace.sqlite')), { code: 'ENOENT' })
-  console.log('FBLA demo passed in Electron: paced setup, click cancellation, centered username dialog, populated views, month navigation, keyboard quick-edit, saved shifts in Calendar and Agenda, and offline data isolation.')
+  console.log('FBLA demo passed in Electron: paced setup, click cancellation, centered username dialog, populated views, month navigation, keyboard quick-edit, saved shifts in Calendar and Agenda, draft creation on empty and filled days, and offline data isolation.')
 } finally {
   await app.close()
   await rm(userData, { recursive: true, force: true })

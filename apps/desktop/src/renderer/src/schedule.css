@@ -95,6 +95,7 @@
   font-weight: 600;
 }
 .schedule-month td {
+  position: relative;
   height: clamp(74px, 10.6vh, 115px);
   padding: 6px 6px 8px;
   vertical-align: top;
@@ -117,7 +118,45 @@
 }
 [data-outside="true"] .schedule-date { color: var(--ov-text-secondary); font-weight: 500; }
 .schedule-date[aria-current="date"] { color: var(--ov-text-on-brand); background: var(--ov-action-brand); }
+.schedule-add-day {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ov-text-brand);
+  cursor: pointer;
+}
+.schedule-add-day-icon {
+  position: absolute;
+  inset-block-start: 6px;
+  inset-inline-end: 6px;
+  display: grid;
+  place-items: center;
+  inline-size: 25px;
+  block-size: 25px;
+  border-radius: 6px;
+  opacity: 0;
+}
+.schedule-add-day:is(:hover, :focus-visible, [aria-expanded="true"]) .schedule-add-day-icon {
+  opacity: 1;
+  background: var(--ov-surface-selected);
+}
+.schedule-add-day:is(:focus-visible, [aria-expanded="true"]) {
+  outline: 2px solid var(--ov-border-focus);
+  outline-offset: -2px;
+}
+@media (hover: none) {
+  .schedule-add-day-icon { opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .schedule-add-day-icon { transition: opacity 120ms ease; }
+  [data-ovelle-reduced-motion="true"] .schedule-add-day-icon { transition: none; }
+}
 .schedule-entry {
+  position: relative;
+  z-index: 1;
   display: grid;
   gap: 2px;
   width: 100%;

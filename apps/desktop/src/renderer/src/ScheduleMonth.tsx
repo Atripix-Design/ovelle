@@ -31,8 +31,9 @@ export function ScheduleMonthToolbar({ month, onMonthChange, view, onViewChange,
   </div>
 }
 
-export function ScheduleMonth({ month, entries, anchor, onOpen, children }: {
-  month: Date; entries: readonly Shift[]; anchor?: HTMLElement; onOpen: (entry: Shift, anchor: HTMLButtonElement) => void; children?: ReactNode
+export function ScheduleMonth({ month, entries, anchor, onOpen, onAdd, children }: {
+  month: Date; entries: readonly Shift[]; anchor?: HTMLElement; onOpen: (entry: Shift, anchor: HTMLButtonElement) => void
+  onAdd?: (date: Date, anchor: HTMLButtonElement) => void; children?: ReactNode
 }) {
   const weeks = monthGrid(month)
   const today = new Date().toDateString()
@@ -46,14 +47,25 @@ export function ScheduleMonth({ month, entries, anchor, onOpen, children }: {
           const from = date.getTime(), until = shiftDay(date, 1).getTime()
           const shifts = inMonth ? entries.filter(item => item.startsAt < until && item.endsAt > from) : []
           const current = date.toDateString() === today
+          const dateKey = localDateKey(date), dateLabel = fullDate.format(date)
           if (shifts.length) activeDays += 1
           return <td key={date.getTime()} data-outside={!inMonth || undefined}>
-            <time className="schedule-date" dateTime={localDateKey(date)} aria-label={fullDate.format(date)} aria-current={current ? 'date' : undefined}>{date.getDate()}</time>
+            <time className="schedule-date" dateTime={dateKey} aria-label={dateLabel} aria-current={current ? 'date' : undefined}>{date.getDate()}</time>
+            {/* The day target and chips are siblings so a chip never starts a new shift. */}
+            {onAdd && <button className="schedule-add-day" type="button" data-calendar-day={dateKey}
+              aria-label={`Add shift on ${dateLabel}`} aria-haspopup="dialog" aria-expanded={anchor?.dataset.calendarDay === dateKey}
+              onClick={event => onAdd(date, event.currentTarget)}>
+              <span className="schedule-add-day-icon">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M8 3.5v9m-4.5-4.5h9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                </svg>
+              </span>
+            </button>}
             {shifts.map(item => {
               const key = `${date.getTime()}:${item.id}`
               const expanded = anchor?.dataset.calendarEntry === key
               return <button className="schedule-entry" type="button" key={item.id} data-calendar-entry={key} data-status={item.status}
-                aria-haspopup="dialog" aria-expanded={expanded} aria-label={`${item.title}, ${fullDate.format(date)}, ${time.format(item.startsAt)}${item.status === 'draft' ? ', draft' : ''}`}
+                aria-haspopup="dialog" aria-expanded={expanded} aria-label={`${item.title}, ${dateLabel}, ${time.format(item.startsAt)}${item.status === 'draft' ? ', draft' : ''}`}
                 onClick={event => onOpen(item, event.currentTarget)}>
                 <strong title={item.title}>{item.title}</strong>
                 <span>{item.startsAt < date.getTime() ? 'Continues' : time.format(item.startsAt)}{item.status === 'draft' && ' · Draft'}</span>

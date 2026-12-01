@@ -58,15 +58,22 @@ export async function listSchedule(ctx: RequestContext, principal: Principal, or
   const upper = b.add(end), lower = b.add(start)
   const policy = accessPredicate(b, principal, organizationId, 'program.read', { kind: 'program_location', programId, locationId }, now)
   const after=position?`AND (o.starts_at>${b.add(position.time)} OR (o.starts_at=${b.add(position.time)} AND o.id>${b.add(position.ids[0])}))`:''
-  const rows = await ctx.db.prepare(`SELECT o.id,o.title,o.starts_at AS startsAt,o.ends_at AS endsAt,o.capacity,o.status,
+  const rowsQuery = ctx.db.prepare(`SELECT o.id,o.title,o.starts_at AS startsAt,o.ends_at AS endsAt,o.capacity,o.status,
     (o.status IN ('draft','published') AND (${canEdit})) AS canEdit,
     (o.status='draft' OR (o.status='published' AND (${canMove}))) AS canMove,
     (SELECT count(*) FROM volunteer_assignments a WHERE a.organization_id=o.organization_id AND a.occurrence_id=o.id AND a.status='confirmed') AS assigned,
     (SELECT count(*) FROM volunteer_offers x WHERE x.organization_id=o.organization_id AND x.occurrence_id=o.id AND x.state='offered' AND x.expires_at>${heldAt}) AS held
     FROM volunteer_occurrences o WHERE o.organization_id=${org} AND o.program_id=${program} AND o.location_id=${location}
-      AND o.starts_at<${upper} AND o.ends_at>${lower} AND (${policy}) ${after} ORDER BY o.starts_at,o.id LIMIT 101`).bind(...b.values).all<{id:string; title:string; startsAt:number; endsAt:number; capacity:number; status:string; assigned:number; held:number; canEdit:number; canMove:number}>()
+      AND o.starts_at<${upper} AND o.ends_at>${lower} AND (${policy}) ${after} ORDER BY o.starts_at,o.id LIMIT 101`).bind(...b.values)
+  // Check the scope even when the requested month has no occurrences.
+  const cb = new Bindings()
+  const canCreate = volunteerWritePredicate(cb, principal, organizationId, {kind:'program_location',programId,locationId}, 'schedule.manage', now)
+  const [rows, permission] = await Promise.all([
+    rowsQuery.all<{id:string; title:string; startsAt:number; endsAt:number; capacity:number; status:string; assigned:number; held:number; canEdit:number; canMove:number}>(),
+    ctx.db.prepare(`SELECT 1 WHERE ${canCreate}`).bind(...cb.values).first(),
+  ])
   const occurrences=rows.results.slice(0,100),last=occurrences.at(-1)
-  return { occurrences, truncated: rows.results.length > 100, nextCursor:rows.results.length>100 && last?encodeWorkflowCursor(scope,{time:last.startsAt,ids:[last.id]}):null }
+  return { occurrences, canCreate: Boolean(permission), truncated: rows.results.length > 100, nextCursor:rows.results.length>100 && last?encodeWorkflowCursor(scope,{time:last.startsAt,ids:[last.id]}):null }
 }
 
 /** Create one draft occurrence. Publication and requirements are separate decisions. */

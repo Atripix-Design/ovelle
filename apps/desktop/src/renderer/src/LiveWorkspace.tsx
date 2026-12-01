@@ -10,7 +10,7 @@ import HoursSubmission from "./HoursSubmission";
 import OrganizationSetup from "./OrganizationSetup";
 import VolunteerSetup from "./VolunteerSetup";
 import { ScheduleMonth, ScheduleMonthToolbar } from "./ScheduleMonth";
-import { ScheduleQuickEdit } from "./ScheduleQuickEdit";
+import { ScheduleQuickEdit, type CalendarShiftSelection } from "./ScheduleQuickEdit";
 import { localDateTimeMs, shiftMonth, startOfMonth } from "./schedule-dates";
 import "./schedule.css";
 import { workspaceRoute } from "./WorkspaceNavigation";
@@ -182,7 +182,10 @@ export default function LiveWorkspace({ demo, demoToggle }: {
   const listQuery = useRef<Record<string, unknown> | null>(null);
   const [scheduleView, setScheduleView] = useState<"month" | "agenda">("month");
   const [month, setMonth] = useState(() => startOfMonth());
-  const [quickEdit, setQuickEdit] = useState<{ item: Shift; anchor: HTMLButtonElement } | null>(null);
+  const [quickEdit, setQuickEdit] = useState<CalendarShiftSelection | null>(null);
+  const scheduleScopeKey = JSON.stringify([org, program, location]);
+  const [writableScheduleScope, setWritableScheduleScope] = useState<string | null>(null);
+  const canCreateShift = writableScheduleScope === scheduleScopeKey;
   const [scheduleNotice, setScheduleNotice] = useState("");
   const [todayWork, setTodayWork] = useState<TodayData | null>(null);
   const [shifts, setShifts] = useState<Shift[]>([]),
@@ -398,7 +401,10 @@ export default function LiveWorkspace({ demo, demoToggle }: {
       .then((data) => {
         if (!active) return;
         setCursor(typeof data.nextCursor === "string" ? data.nextCursor : null);
-        if (screen === "schedule" || screen === "opportunities") setShifts(data.occurrences as Shift[]);
+        if (screen === "schedule" || screen === "opportunities") {
+          setShifts(data.occurrences as Shift[]);
+          setWritableScheduleScope(data.canCreate === true ? scheduleScopeKey : null);
+        }
         else if (screen === "directory") setVolunteers(data.volunteers as Volunteer[]);
         else if (screen === "readiness") setCases(data.cases as Case[]);
         else if (screen === "roster")
@@ -408,7 +414,9 @@ export default function LiveWorkspace({ demo, demoToggle }: {
         else setHours(data.submissions as Hours[]);
       })
       .catch((e) => {
-        if (active) setError(message(e));
+        if (!active) return;
+        if (screen === "schedule" || screen === "opportunities") setWritableScheduleScope(null);
+        setError(message(e));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -417,7 +425,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
       active = false;
       if (listQuery.current === input) listQuery.current = null;
     };
-  }, [workflowRequest, org, program, location, screen, shift, revision, month]);
+  }, [workflowRequest, org, program, location, screen, shift, revision, month, scheduleScopeKey]);
 
   useEffect(() => {
     setDirectoryReviews([]);
@@ -660,13 +668,19 @@ export default function LiveWorkspace({ demo, demoToggle }: {
     navigate("schedule");
     setDraft(null);
     setUseEventDraft(fromEvent);
+    setQuickEdit(null);
     setAddingShift(true);
   };
   const closeShiftEditor = () => { setAddingShift(false); setUseEventDraft(false); setDraft(null); };
   const openCalendarShift = (item: Shift, anchor: HTMLButtonElement) => {
     if (mutating || quickEdit?.anchor === anchor) return;
     setScheduleNotice("");
-    setQuickEdit({ item, anchor });
+    setQuickEdit({ kind: "edit", item, anchor });
+  };
+  const openCalendarDay = (day: Date, anchor: HTMLButtonElement) => {
+    if (mutating || loading || !canCreateShift || quickEdit?.anchor === anchor) return;
+    setScheduleNotice("");
+    setQuickEdit({ kind: "create", day, anchor });
   };
   const selectOccurrence = (item: Shift) => {
     if (item.status === "draft") setDraft(item);
@@ -898,27 +912,30 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                 <section className="workflow-card workspace-record-panel">
                   {(screen === "schedule" || screen === "opportunities") && <>
                     {screen === "schedule" && scheduleView === "month" ? <ScheduleMonth month={month} entries={shifts}
-                      anchor={quickEdit?.anchor} onOpen={openCalendarShift}>
+                      anchor={quickEdit?.anchor} onOpen={openCalendarShift} onAdd={canCreateShift ? openCalendarDay : undefined}>
                       {cursor && <Button size="compact" variant="quiet" className="workspace-action" onClick={() => void loadMore()}>Load more shifts</Button>}
                     </ScheduleMonth>
-                      : shifts.length ? <ShiftRows entries={shifts} editInPlace={screen === "schedule"} activeId={quickEdit?.item.id}
+                      : shifts.length ? <ShiftRows entries={shifts} editInPlace={screen === "schedule"} activeId={quickEdit?.kind === "edit" ? quickEdit.item.id : undefined}
                         onOpen={screen === "schedule" ? openCalendarShift : selectOccurrence} /> : <EmptyState material="solid" align="start" title="No shifts scheduled" />}
                     {cursor && (screen !== "schedule" || scheduleView === "agenda") &&
                       <Button size="compact" variant="quiet" className="workspace-action" onClick={() => void loadMore()}>Load more shifts</Button>}
                   </>}
                   {screen === "schedule" && <p className="schedule-save-notice" role="status">{scheduleNotice}</p>}
-                  {screen === "schedule" && quickEdit && <ScheduleQuickEdit key={quickEdit.anchor.dataset.calendarEntry ?? quickEdit.item.id}
-                    item={quickEdit.item} anchor={quickEdit.anchor} location={locationLabel} scope={scope} request={workflowRequest!}
+                  {screen === "schedule" && quickEdit && <ScheduleQuickEdit
+                    key={quickEdit.kind === "create" ? `new:${quickEdit.anchor.dataset.calendarDay}`
+                      : quickEdit.anchor.dataset.calendarEntry ?? quickEdit.item.id}
+                    selection={quickEdit} location={locationLabel} scope={scope} request={workflowRequest!}
                     onDismiss={() => setQuickEdit(null)} onBusyChange={setMutating} onSaved={item => {
                       setQuickEdit(null);
-                      setScheduleNotice("Shift updated");
-                      if (item.startsAt !== quickEdit.item.startsAt || item.endsAt !== quickEdit.item.endsAt)
-                        setMonth(startOfMonth(new Date(item.startsAt)));
-                      else setShifts(items => items.map(previous => previous.id === item.id ? item : previous));
+                      setScheduleNotice(quickEdit.kind === "create" ? "Shift draft created" : "Shift updated");
+                      if (quickEdit.kind === "create" || item.startsAt !== quickEdit.item.startsAt || item.endsAt !== quickEdit.item.endsAt) {
+                        const savedMonth = startOfMonth(new Date(item.startsAt));
+                        if (+savedMonth !== +month) setMonth(savedMonth);
+                      }
                       setRevision(value => value + 1);
                     }}
-                    onRoster={() => { setQuickEdit(null); openShift(quickEdit.item, "roster"); }}
-                    onDraft={() => { setQuickEdit(null); setDraft(quickEdit.item); }} />}
+                    onRoster={item => { setQuickEdit(null); openShift(item, "roster"); }}
+                    onDraft={item => { setQuickEdit(null); setDraft(item); }} />}
                   {selectedShift && ["opportunities", "roster", "coverage", "readiness"].includes(screen) && !readinessFilter.personId && (
                     <div className="workspace-occurrence">
                       <RecordRow title={selectedShift.title} subtitle={`${displayTime(selectedShift.startsAt)} · ${locationLabel}`}
