@@ -1,3 +1,5 @@
+import type { DemoWorkspace } from "../../contracts/workflow";
+import { WorkspaceGiving } from "./WorkspaceGiving";
 import { useEffect, useRef, useState } from "react";
 import { Button, EmptyState, Field, LaunchView, LoadingBoundary, RecordRow, workspaceIcons, glassVariables, useOvelleSettings } from "@ovelle/ui";
 import ScheduleEditor from "./ScheduleEditor";
@@ -113,7 +115,7 @@ const emptyWorkspaceTitle: Partial<Record<WorkspaceView, string>> = {
 
 /** Live data is always fetched through the fixed, main-process native bridge. */
 export default function LiveWorkspace({ demo }: {
-  demo?: { request: Bridge['request']; scope: { organizationId: string; programId: string; locationId: string } }
+  demo?: { request: Bridge['request']; scope: DemoWorkspace }
 } = {}) {
   const demoMode = !!demo;
   const api = demoMode ? null : window.ovelleWorkflow;
@@ -808,11 +810,13 @@ export default function LiveWorkspace({ demo }: {
             </details>}
             {screen === "today" && <WorkspaceToday data={todayWork} scoped={scoped} event={onboardingEvent}
               navigate={navigate} openShift={openShift} createShift={() => openConstructor()} scheduleEvent={() => openConstructor(true)} locationName={locationLabel} banner={todayBanner} />}
-            {screen === "giving" && <section className="workspace-panel workspace-giving-unavailable">
+            {screen === "giving" && (demo
+              ? <WorkspaceGiving giving={demo.scope.giving} onOpenOrganization={() => navigate("administration")} />
+              : <section className="workspace-panel workspace-giving-unavailable">
               <WorkspaceRecordIcon icon={workspaceIcons.giving} />
               <h2>Giving isn’t set up in this workspace.</h2>
               <Button onClick={() => navigate("administration")}>Open organization</Button>
-            </section>}
+            </section>)}
             {screen === "administration" && (organization ? <>
               {adminLocationError && <p role="alert" className="live-error">{adminLocationError}</p>}
               <WorkspaceAdministration key={org} organization={organization} programs={programs} locations={adminLocations} programId={program}

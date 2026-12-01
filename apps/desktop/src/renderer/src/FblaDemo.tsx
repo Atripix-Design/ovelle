@@ -1,17 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, DemoPointer, Field, useOvelleSettings } from '@ovelle/ui'
-import { demoAuthQuery, demoUsername } from '../../contracts/workflow'
+import { demoAuthQuery, demoUsername, type DemoWorkspace } from '../../contracts/workflow'
 import type { ReactNode } from 'react'
 import LiveWorkspace from './LiveWorkspace'
 import OrganizationSetup from './OrganizationSetup'
 import { useDemoPlayback } from './demo-playback'
 import './fbla-demo.css'
 
-type DemoScope = { organizationId: string; programId: string; locationId: string }
 declare global {
   interface Window {
     ovelleDemo?: {
-      start: (details: unknown, playback: boolean) => Promise<DemoScope | false>
+      start: (details: unknown, playback: boolean) => Promise<DemoWorkspace | false>
       stop: () => Promise<void>
       request: (input: unknown) => Promise<unknown>
     }
@@ -78,7 +77,7 @@ export function FblaDemo({ children }: { children: ReactNode }) {
   const api = window.ovelleDemo
   const [active, setActive] = useState(false)
   const [playing, setPlaying] = useState(false)
-  const [scope, setScope] = useState<DemoScope | null>(null)
+  const [scope, setScope] = useState<DemoWorkspace | null>(null)
   const [error, setError] = useState('')
   const [working, setWorking] = useState(false)
   const [run, setRun] = useState(0)

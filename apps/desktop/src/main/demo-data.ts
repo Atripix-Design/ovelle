@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import type { DemoWorkspace } from '../contracts/workflow.js'
 
 type Request = (input: unknown) => Promise<unknown>
 type Scope = { programId: string; locationId: string }
@@ -7,7 +8,7 @@ const volunteers = ['Amara Brooks', 'Mateo Rivera', 'Priya Shah', 'Jordan Ellis'
 
 /** Replay ordinary workflow commands against the demo's private in-memory SQLite.
  * A failed seed is discarded before any workspace becomes available to the renderer. */
-export async function seedDemoWorkspace(request: Request, details: Record<string, unknown>) {
+export async function seedDemoWorkspace(request: Request, details: Record<string, unknown>): Promise<DemoWorkspace> {
   const write = <T,>(operation: string, fields: Record<string, unknown>) =>
     request({ ...fields, operation, idempotencyKey: randomUUID() }) as Promise<T>
   const organization = await write<Organization>('createOrganization', details)
@@ -52,5 +53,11 @@ export async function seedDemoWorkspace(request: Request, details: Record<string
       await write('joinWaitlist', { ...occurrence, roleId, personId: people[5].id })
     }
   }
-  return scope
+  const funds = ['Community Pantry', 'Neighborhood Delivery']
+  return { ...scope, giving: { funds, gifts: [
+    { id: 'gift-1', supporter: 'Avery Morgan', fund: funds[0], cents: 7500, date: now - day, status: 'received' },
+    { id: 'gift-2', supporter: 'Riverbend Book Club', fund: funds[1], cents: 15000, date: now - 2 * day, status: 'pledged' },
+    { id: 'gift-3', supporter: 'Jordan Park', fund: funds[0], cents: 5000, date: now - 3 * day, status: 'received' },
+    { id: 'gift-4', supporter: 'Anonymous', fund: funds[1], cents: 10000, date: now - 5 * day, status: 'received' },
+  ] } }
 }
