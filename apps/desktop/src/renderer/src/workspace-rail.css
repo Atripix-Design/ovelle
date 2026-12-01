@@ -38,9 +38,9 @@
 }
 
 .workspace-rail-button[aria-current="page"] > .ov-action-surface {
-  color: var(--ov-text-brand);
-  background: var(--ov-surface-selected);
-  box-shadow: inset 3px 0 0 var(--ov-text-brand);
+  color: var(--ov-text-on-brand);
+  background: var(--ov-action-brand);
+  box-shadow: none;
 }
 
 .workspace-rail-tooltip {
