@@ -10,7 +10,7 @@ try {
   let ready = false
   for (let attempt = 0; attempt < 40; attempt++) {
     if (server.exitCode !== null) throw new Error('Preview server exited')
-    try { ready = (await fetch(`${origin}/reference.html`)).ok } catch { /* Starting. */ }
+    try { ready = (await fetch(`${origin}/api-reference`)).ok } catch { /* Starting. */ }
     if (ready) break
     await delay(250)
   }
@@ -21,7 +21,7 @@ try {
   const external = []
   page.on('pageerror', error => errors.push(error.message))
   page.on('request', request => { if (!request.url().startsWith(origin+'/')) external.push(request.url()) })
-  const response = await page.goto(`${origin}/reference.html`)
+  const response = await page.goto(`${origin}/api-reference`)
   assert.equal(response.status(), 200)
   await page.locator('.swagger-ui .info .title').waitFor()
   assert.match(await page.locator('.swagger-ui .info .title').innerText(), /Ovelle API reference/)
