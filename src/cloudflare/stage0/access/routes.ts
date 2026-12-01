@@ -1,4 +1,4 @@
-import { getVolunteer, updateVolunteer, updateOccurrenceDraft } from '../volunteer/record-edits'
+import { getVolunteer, updateVolunteer, updateOccurrence } from '../volunteer/record-edits'
 import type {CommandContext,Principal,RequestContext} from '../contracts'
 import {Stage0Error} from '../errors'
 import {authenticateRequest} from '../auth/http'
@@ -214,7 +214,7 @@ export async function handleOrganizationRequest(ctx:RequestContext,request:Reque
   }
   if(matched.kind==='occurrence'&&!read){
    const parsed=exactObject(await boundedJsonBody(request,16_384),['programId','locationId','title','startsAt','endsAt','capacity','expectedTitle','expectedStartsAt','expectedEndsAt','expectedCapacity'],true)
-   return authResponse(ctx,await updateOccurrenceDraft({...ctx,principal,idempotencyKey:request.headers.get('Idempotency-Key')??''},{...parsed,organizationId:matched.organizationId,occurrenceId:matched.occurrenceId}))
+   return authResponse(ctx,await updateOccurrence({...ctx,principal,idempotencyKey:request.headers.get('Idempotency-Key')??''},{...parsed,organizationId:matched.organizationId,occurrenceId:matched.occurrenceId}))
   }
   if(matched.kind==='occurrence')return authResponse(ctx,await getOccurrence(ctx,principal,matched.organizationId,matched.occurrenceId,selectors))
   if(matched.kind==='schedule'&&read)return authResponse(ctx,await listSchedule(ctx,principal,matched.organizationId,selectors))

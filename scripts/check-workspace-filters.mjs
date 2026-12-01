@@ -90,8 +90,8 @@ try {
   await filters.waitForFunction(() => window.filterRequests.some(request => request.operation === 'volunteers' &&
     request.organizationId === 'river' && request.programId === 'cleanup' && request.locationId === 'north'))
   await openFilterPage('Schedule')
-  assert.equal(await filters.locator('.workspace-schedule-toolbar').getByRole('group').count(), 2)
-  await filters.getByLabel('Weekly schedule').waitFor()
+  assert.equal(await filters.locator('.workspace-schedule-toolbar').getByRole('group').count(), 1)
+  await filters.getByLabel('Monthly schedule').waitFor()
   await capture('calendar')
   await filters.getByRole('button', { name: 'Agenda', exact: true }).click()
   await filters.getByRole('button', { name: 'North Landing litter pickup' }).waitFor()

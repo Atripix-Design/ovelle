@@ -4,6 +4,8 @@ import type { DemoWorkspace } from '../contracts/workflow.js'
 type Request = (input: unknown) => Promise<unknown>
 type Scope = { programId: string; locationId: string }
 type Organization = { id: string; initialScope: Scope }
+const demoShiftNames = ['Donation Intake', 'Fresh Produce Sort', 'Pantry Packing', 'Neighborhood Delivery',
+  'Community Pantry Distribution', 'Inventory Count', 'Volunteer Orientation']
 const volunteers = ['Amara Brooks', 'Mateo Rivera', 'Priya Shah', 'Jordan Ellis', 'Sofia Nguyen', 'Noah Williams']
 
 /** Replay ordinary workflow commands against the demo's private in-memory SQLite.
@@ -23,13 +25,31 @@ export async function seedDemoWorkspace(request: Request, details: Record<string
   const hour = 3_600_000
   const day = 24 * hour
   const now = Date.now()
-  const nextStart = Math.ceil(now / hour) * hour
+  const today = new Date(now)
+  const localDay = (offset: number, hours: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset, hours).getTime()
+  const nextStart = Math.max(localDay(0, 9), Math.ceil(now / hour) * hour)
   const shifts = [
     { title: event.title, startsAt: nextStart, capacity: 8, onboardingEventId: event.id, team: people.slice(0, 3) },
-    { title: 'Fresh Produce Sort', startsAt: nextStart + day, capacity: 6, team: people.slice(3, 5) },
-    { title: 'Neighborhood Delivery', startsAt: nextStart + 2 * day, capacity: 4, team: people.slice(4) },
-    { title: 'Pantry Packing', startsAt: nextStart - 2 * day, capacity: 6, team: people.slice(0, 3) },
+    { title: 'Fresh Produce Sort', startsAt: localDay(1, 12), capacity: 6, team: people.slice(3, 5) },
+    { title: 'Neighborhood Delivery', startsAt: localDay(2, 13), capacity: 4, team: people.slice(4) },
+    { title: 'Pantry Packing', startsAt: localDay(-2, 10), capacity: 6, team: people.slice(0, 3) },
   ]
+  const gridMonth = today.getMonth()
+  const inMonth = (value: number) => new Date(value).getMonth() === gridMonth
+  const dayNumber = (value: number) => new Date(value).getDate()
+  const scheduledDays = new Set(shifts.map(s => s.startsAt).filter(inMonth).map(dayNumber))
+  const daysInMonth = new Date(today.getFullYear(), gridMonth + 1, 0).getDate()
+  // Fill alternating days first so the demo illustrates the whole month, even
+  // when opened near its end. These shifts intentionally have no assignments.
+  const dayOrder = Array.from({ length: daysInMonth }, (_, index) => index + 1)
+    .sort((a, b) => (b % 2) - (a % 2) || a - b)
+  for (const number of dayOrder) {
+    if (scheduledDays.size >= Math.ceil(daysInMonth / 2) + 1) break
+    if (scheduledDays.has(number)) continue
+    const start = new Date(today.getFullYear(), gridMonth, number, 9 + number % 5).getTime()
+    shifts.push({ title: demoShiftNames[number % demoShiftNames.length], startsAt: start, capacity: 6 + number % 5, team: [] })
+    scheduledDays.add(number)
+  }
   for (const { team, ...shift } of shifts) {
     const endsAt = shift.startsAt + 3 * hour
     const { id: occurrenceId } = await write<{ id: string }>('createOccurrence', { ...scope, ...shift, endsAt })

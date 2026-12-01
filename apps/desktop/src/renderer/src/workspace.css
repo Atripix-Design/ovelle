@@ -249,80 +249,6 @@
   }
 }
 
-.workspace-view-switch,
-.workspace-week-toolbar,
-.workspace-week-toolbar > div {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.workspace-week-toolbar {
-  justify-content: space-between;
-  margin-block-end: 12px;
-}
-
-.workspace-week .workspace-week-empty {
-  margin-block-end: 12px;
-}
-
-.workspace-week-days {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(118px, 1fr));
-  overflow-x: auto;
-  border: 1px solid #dde6e3;
-  border-radius: 10px;
-}
-
-.workspace-week-day {
-  min-width: 0;
-  min-height: 110px;
-  padding: 8px;
-  border-inline-end: 1px solid #dde6e3;
-}
-
-.workspace-week-day:last-child {
-  border-inline-end: 0;
-}
-
-.workspace-week-day h2 {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-.workspace-week-day[data-today] h2 {
-  color: #005c8f;
-}
-
-.workspace-week-day button {
-  width: 100%;
-  margin-top: 6px;
-  padding: 4px;
-  border: 0;
-  border-radius: 4px;
-  color: #193244;
-  background: #e5eeeb;
-  text-align: start;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-
-@media (max-width: 620px) {
-  .workspace-week-days {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .workspace-week-day {
-    min-height: 0;
-    border-inline-end: 0;
-    border-block-end: 1px solid #dde6e3;
-  }
-  .workspace-week-day:last-child {
-    border-block-end: 0;
-  }
-}
-
 .workspace-content .workspace-action.ov-button {
   width: auto;
 }
@@ -411,14 +337,6 @@
 .workspace-directory-view-tools .live-actions { margin: 0 0 4px; gap: 4px; }
 .workspace-directory-view .workspace-record-list[data-layout="line"] { border: 1px solid var(--ov-border-default); background: var(--ov-surface-default); border-radius: 12px; }
 .workspace-directory-more { margin-top: 12px; }
-.workspace-week-days { background: var(--ov-surface-default); border-color: var(--ov-border-default); }
-.workspace-week-day { min-height: 230px; padding: 12px 8px; border-color: var(--ov-border-default); }
-.workspace-week-day h2 { margin-block-end: 9px; padding: 5px 8px; border-radius: 6px; }
-.workspace-week-day[data-today] h2 { background: var(--ov-surface-selected); color: var(--ov-text-brand); }
-.workspace-week-day button { display: grid; gap: 5px; padding: 8px; background: var(--ov-surface-selected); color: var(--ov-text-primary); }
-.workspace-week-day button span { font-size: .76em; }
-.workspace-week-day button[data-status="draft"] { background: var(--ov-surface-subtle); }
-.workspace-week-day button[aria-pressed="true"] { outline: 1px solid var(--ov-text-brand); }
 .workspace-occurrence { border: 1px solid var(--ov-border-default); background: var(--ov-surface-default); border-radius: 12px; margin: 18px 0; }
 .workspace-occurrence .ov-record-identity > strong { font-size: 16px; }
 @media (max-width: 820px) {
@@ -451,10 +369,6 @@
 .workspace-shift-preview img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; }
 .workspace-draft-roles { margin-block-start: 24px; border-block-start: 1px solid var(--ov-border-default); padding-block-start: 18px; }
 
-@media (max-width: 1100px) {
-  .workspace-week-day { min-height: 185px; }
-}
-
 @media (max-width: 870px) {
   .workflow-app[data-workspace] { --workspace-rail-width: 56px; }
   .workspace-wordmark { inline-size: auto; }
@@ -465,7 +379,6 @@
   [data-workspace] .workflow-topbar { padding-inline: 12px; }
   .workspace-context-fields > .ov-select-source { width: 164px; }
   .workspace-context-fields > .workspace-context-value { max-width: min(164px, 100%); }
-  .workspace-week-day { min-height: 0; }
   .workspace-constructor, .workspace-field-pair, .workspace-inline-fields, .workspace-event-feature { grid-template-columns: minmax(0, 1fr); }
   .workspace-shift-preview { border-inline-start: 0; border-block-start: 1px solid var(--ov-border-default); padding: 14px 0 0; }
   .workspace-hours-facts div { grid-template-columns: minmax(0, 1fr); gap: 4px; }

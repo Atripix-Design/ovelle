@@ -4,6 +4,38 @@
   "package": "@ovelle/ui",
   "components": [
     {
+      "name": "Ovelle / Anchored dialog",
+      "export": "AnchoredDialog",
+      "source": "src/anchored-dialog.tsx",
+      "type": "VARIANT_CONTAINER",
+      "containerId": "b84657c8-151b-8084-8009-07ed09fd98db",
+      "page": {
+        "name": "13 Desktop workspace — Connected records",
+        "id": "b0bba1e7-a2a7-80b2-8009-06e68ad9e209"
+      },
+      "propertyMapping": {
+        "Material": "Solid and Soft glass are Penpot examples. Runtime material, continuous glassFrost and independent reduceTransparency control the actual backdrop.",
+        "Placement": "The desktop design shows the anchored state. The runtime flips sides or centers when it cannot fit next to the trigger.",
+        "Motion": "Runtime honors system and OvelleProvider reduced-motion preferences."
+      },
+      "linkedComponents": {
+        "Button": "a970804a-921a-5bf8-89d8-655da2c806e8",
+        "Field": "448f3f7a-12ba-59b0-9b01-9b01ef7ffdc7"
+      },
+      "variants": [
+        {
+          "properties": { "Material": "Solid" },
+          "mainInstanceId": "b84657c8-151b-8084-8009-07eca5da2c54",
+          "componentId": "b84657c8-151b-8084-8009-07eccb469c75"
+        },
+        {
+          "properties": { "Material": "Soft glass" },
+          "mainInstanceId": "b84657c8-151b-8084-8009-07ed0a055f21",
+          "componentId": "b84657c8-151b-8084-8009-07ed0a055f20"
+        }
+      ]
+    },
+    {
       "name": "Ovelle / Site footer",
       "export": "SiteFooter",
       "source": "src/site-footer.tsx",

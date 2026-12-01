@@ -103,7 +103,14 @@ function shiftValues(title: unknown, start: unknown, end: unknown, capacity: unk
   return { title:text(title), start, end, capacity }
 }
 
-export async function updateOccurrenceDraft(ctx: CommandContext, value: unknown) {
+/** A published shift can be moved only before it begins and before anyone commits to it. */
+export function uncommittedFutureOccurrence(b: Bindings, now: number) {
+  return `o.starts_at>${b.add(now)}
+    AND NOT EXISTS(SELECT 1 FROM volunteer_assignments a WHERE a.organization_id=o.organization_id AND a.occurrence_id=o.id AND a.status='confirmed')
+    AND NOT EXISTS(SELECT 1 FROM volunteer_offers x WHERE x.organization_id=o.organization_id AND x.occurrence_id=o.id AND x.state='offered' AND x.expires_at>${b.add(now)})`
+}
+
+export async function updateOccurrence(ctx: CommandContext, value: unknown) {
   const input = exactObject(value, ['organizationId','programId','locationId','occurrenceId','title','startsAt','endsAt','capacity','expectedTitle','expectedStartsAt','expectedEndsAt','expectedCapacity'], true)
   const scope = scopeFrom(input), id = text(input.occurrenceId)
   const next = shiftValues(input.title,input.startsAt,input.endsAt,input.capacity)
@@ -114,9 +121,13 @@ export async function updateOccurrenceDraft(ctx: CommandContext, value: unknown)
   const policy = (b: Bindings) => `(${authority(b)}) AND EXISTS(SELECT 1 FROM volunteer_occurrences o WHERE ${record(b)})`
   return editWithReceipt(ctx, {kind:'shift',scope,id,input:[expected,next],policy,apply:async digest => {
     const b = new Bindings()
-    const guard = `(${authority(b)}) AND EXISTS(SELECT 1 FROM volunteer_occurrences o WHERE ${record(b)} AND o.status='draft'
+    const now = ctx.clock.now()
+    const guard = `(${authority(b)}) AND EXISTS(SELECT 1 FROM volunteer_occurrences o WHERE ${record(b)}
       AND o.title=${b.add(expected.title)} AND o.starts_at=${b.add(expected.start)} AND o.ends_at=${b.add(expected.end)} AND o.capacity=${b.add(expected.capacity)}
-      AND NOT EXISTS(SELECT 1 FROM volunteer_role_requirements r WHERE r.organization_id=o.organization_id AND r.occurrence_id=o.id AND r.capacity>${b.add(next.capacity)}))`
+      AND ((o.status='draft' AND NOT EXISTS(SELECT 1 FROM volunteer_role_requirements r WHERE r.organization_id=o.organization_id AND r.occurrence_id=o.id AND r.capacity>${b.add(next.capacity)}))
+        OR (o.status='published' AND o.capacity=${b.add(next.capacity)}
+          AND ((o.starts_at=${b.add(next.start)} AND o.ends_at=${b.add(next.end)})
+            OR (${uncommittedFutureOccurrence(b, now)} AND ${b.add(next.start)}>${b.add(now)})))))`
     await guardedBatch(ctx,guard,b.values,[
       ctx.db.prepare('UPDATE volunteer_occurrences SET title=?,starts_at=?,ends_at=?,capacity=? WHERE organization_id=? AND id=?')
         .bind(next.title,next.start,next.end,next.capacity,scope.org,id),

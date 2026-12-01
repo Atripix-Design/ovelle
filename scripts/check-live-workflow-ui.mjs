@@ -23,7 +23,7 @@ try {
           case 'programs': return { programs: [{ id: 'p', name: 'Program' }] }
           case 'locations': return { locations: [{ id: 'l', name: 'Location' }] }
           case 'eventDrafts': return { events: [] }
-          case 'schedule': return { occurrences: [{ id: 's', title: 'Shift', startsAt: 1700000000000, endsAt: 1700003600000, capacity: 2, assigned: 1, held: 0 }, ...(window.fixtureDraft ? [window.fixtureDraft] : [])], nextCursor: null }
+          case 'schedule': return { occurrences: [{ id: 's', title: 'Shift', startsAt: 1800010800000, endsAt: 1800014400000, status: 'published', canEdit: 1, canMove: 0, capacity: 2, assigned: 1, held: 0 }, ...(window.fixtureDraft ? [window.fixtureDraft] : [])], nextCursor: null }
           case 'createOccurrence': window.fixtureDraft = { id: 'draft', title: input.title, startsAt: input.startsAt, endsAt: input.endsAt, capacity: input.capacity, assigned: 0, held: 0, status: 'draft' }; return { id: 'draft' }
           case 'occurrence': return { roles: window.fixtureRoles, criteria: window.fixtureCriteria, truncated: false, criteriaTruncated: false }
           case 'createRole': window.fixtureRoles.push({ id: 'role', name: input.name, capacity: input.capacity }); return { id: 'role' }
@@ -71,7 +71,7 @@ try {
   await page.getByLabel('End', { exact: true }).fill('2027-01-10T12:00')
   await page.getByLabel('Capacity', { exact: true }).fill('2')
   await page.getByRole('button', { name: 'Create draft' }).click()
-  await page.getByRole('button', { name: /New shift.*Set up draft/ }).click()
+  await page.getByRole('dialog', { name: 'Edit shift draft' }).waitFor()
   await page.getByLabel('Role name').fill('Packer')
   await page.getByRole('button', { name: 'Add role' }).click()
   await page.getByLabel('Role for requirement').selectOption('role')
@@ -83,7 +83,7 @@ try {
   await page.getByRole('button', { name: 'Confirm publication' }).click()
   await page.waitForFunction(() => window.fixtureCalls.some(call => call.operation === 'publishOccurrence'))
   await openPage('Volunteers')
-  await page.getByRole('button', { name: 'Readiness' }).click()
+  await page.getByRole('button', { name: 'Readiness', exact: true }).click()
   await page.getByRole('button', { name: /Avery.*Shift/ }).click()
   await checkWidths()
   await page.getByRole('button', { name: 'Record evidence for Waiver' }).click()
@@ -110,7 +110,8 @@ try {
   await page.getByRole('button', { name: 'Confirm assignment' }).click()
   await page.waitForFunction(() => window.fixtureCalls.some(call => call.operation === 'assign'))
   await page.getByRole('button', { name: 'Schedule' }).click()
-  await page.getByRole('button', { name: /Shift.*Open roster/ }).click()
+  await page.getByRole('button', { name: 'Shift', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Edit shift' }).getByRole('button', { name: 'Roster', exact: true }).click()
   await checkWidths()
   await page.getByRole('button', { name: 'Check in' }).click()
   await page.getByRole('button', { name: 'Check out' }).click()
@@ -132,7 +133,8 @@ try {
   const submitted = (await page.evaluate(() => window.fixtureCalls)).find(call => call.operation === 'submitHours')
   assert.equal(submitted.breakMinutes, 15); assert.equal(submitted.endAt - submitted.startAt, 120 * 60000)
   await openPage('Volunteers')
-  await page.getByRole('button', { name: 'Readiness' }).click()
+  await page.getByRole('button', { name: 'Readiness', exact: true }).click()
+  await page.getByRole('button', { name: 'New volunteer', exact: true }).click()
   await page.getByLabel('Volunteer name').fill('Jordan')
   await page.getByRole('button', { name: 'Search existing volunteers' }).click()
   await page.getByText('No matches found in this scope.').waitFor()
@@ -165,9 +167,9 @@ try {
   const acceptance = (await page.evaluate(() => window.fixtureCalls)).find(call => call.operation === 'confirmOffer')
   assert.equal(acceptance.offerId, 'offer'); assert.equal(acceptance.confirmationNote, 'Accepted by phone')
   await openPage('Service hours')
-  await page.getByRole('button', { name: /Avery.*Shift/ }).click()
+  await page.getByRole('button', { name: 'Avery', exact: true }).click()
   await checkWidths()
-  await page.getByRole('button', { name: 'Review approval' }).click()
+  await page.getByRole('button', { name: 'Approve hours', exact: true }).click()
   assert.equal((await page.evaluate(() => window.fixtureCalls)).filter(call => call.operation === 'reviewHours').length, 0)
   await page.getByRole('button', { name: 'Confirm approval' }).click()
   await page.waitForFunction(() => window.fixtureCalls.some(call => call.operation === 'reviewHours'))
@@ -204,7 +206,7 @@ try {
   await newAccount.getByRole('button', { name: 'Review details' }).click()
   assert.equal((await newAccount.evaluate(() => window.setupCalls)).filter(call => call.operation === 'createOrganization').length, 0)
   await newAccount.getByRole('button', { name: 'Create organization', exact: true }).click()
-  await newAccount.getByText('New organization', { exact: true }).waitFor()
+  await newAccount.locator('header.workflow-topbar').getByText('New organization', { exact: true }).waitFor()
   await newAccount.getByRole('heading', { name: 'Today', exact: true }).waitFor()
   const created = (await newAccount.evaluate(() => window.setupCalls)).find(call => call.operation === 'createOrganization')
   assert.equal(created.firstProgram, 'Food pantry'); assert.equal(created.timeZone, await newAccount.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)); assert.equal(created.officeAddress, '123 Main Street')

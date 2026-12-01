@@ -4,11 +4,7 @@ import pantryImage from './assets/pantry.jpg'
 import type { EventDraft, Scope, Shift } from './WorkspaceRecords'
 import { useWorkspaceCommand, WorkspaceCommandError } from './useWorkspaceCommand'
 
-export function localDateTime(value: number | null | undefined) {
-  if (value == null) return ''
-  const date = new Date(value)
-  return new Date(value - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
-}
+import { localDateTime } from './schedule-dates'
 
 type Props = {
   request: (value: unknown) => Promise<unknown>; scope: Scope; draft: Shift | null

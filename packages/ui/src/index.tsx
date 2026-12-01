@@ -1,3 +1,4 @@
+export { AnchoredDialog, type AnchoredDialogProps } from "./anchored-dialog.js";
 export { OvelleProvider, glassVariables, normalizeFrost, useOvelleSettings } from './material.js';
 export type { Material, MaterialProps, MaterialSettings, Tone } from './material.js';
 

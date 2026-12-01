@@ -5,7 +5,7 @@ import pantryImage from './assets/pantry.jpg'
 import type { WorkspaceView } from './WorkspaceNavigation'
 
 export type Scope = { organizationId: string; programId: string; locationId: string }
-export type Shift = { id: string; title: string; startsAt: number; endsAt: number; assigned: number; capacity: number; held: number; status: string }
+export type Shift = { id: string; title: string; startsAt: number; endsAt: number; assigned: number; capacity: number; held: number; status: string; canEdit?: number; canMove?: number }
 export type Volunteer = { id: string; displayName: string }
 export type DirectoryReview = { personId: string; role: string; title: string; state: string; startsAt: number; reviewedAt: number | null }
 export type EventDraft = { id: string; title: string; address: string; description: string; banner: string | null }
@@ -38,8 +38,8 @@ export function EventDraftCard({ event, onSchedule }: { event: EventDraft; onSch
   </section>
 }
 
-export function ShiftRows({ entries, onOpen, onCoverage }: {
-  entries: readonly Shift[]; onOpen: (item: Shift) => void; onCoverage?: (item: Shift) => void
+export function ShiftRows({ entries, onOpen, onCoverage, activeId, editInPlace }: {
+  entries: readonly Shift[]; onOpen: (item: Shift, anchor: HTMLButtonElement) => void; onCoverage?: (item: Shift) => void; activeId?: string; editInPlace?: boolean
 }) {
   return <ul className="workspace-record-list" aria-label="Scheduled shifts">
     {entries.map(item => {
@@ -47,7 +47,8 @@ export function ShiftRows({ entries, onOpen, onCoverage }: {
       const draft = item.status === 'draft'
       const used = item.assigned + item.held
       return <li key={item.id}>
-        <RecordRow title={item.title} onOpen={() => onOpen(item)}
+        <RecordRow title={item.title} onOpen={event => onOpen(item, event.currentTarget)}
+          openButtonProps={editInPlace ? { 'aria-haspopup': 'dialog', 'aria-expanded': activeId === item.id } : undefined}
           leading={<time className="workspace-date-block" dateTime={date.toISOString()} aria-label={day.format(date)}><strong>{date.getDate()}</strong>{month.format(date)}</time>}
           subtitle={<>{day.format(date)} · {time.format(date)}</>}
           details={draft ? <span className="workspace-state" data-state="draft">Draft</span> : <div className="workspace-capacity">
@@ -89,7 +90,7 @@ export function WorkspaceToday({ data, scoped, event, navigate, openShift, creat
           </section>}
           <section className="workspace-panel">
             <div className="workspace-panel-head"><h2>Agenda</h2><Button size="compact" variant="quiet" onClick={() => navigate('schedule')}>Open calendar</Button></div>
-            {agenda.length ? <ShiftRows entries={agenda} onOpen={openShift} />
+            {agenda.length ? <ShiftRows entries={agenda} onOpen={item => openShift(item)} />
               : <div className="workspace-section-empty"><p>{!scoped ? 'Choose a program and service location to view shifts.' : data && !data.shifts ? 'Schedule could not be loaded.' : next ? 'No other upcoming shifts in this view.' : 'No upcoming published shifts.'}</p>
                 {scoped && !event && !next && <Button variant="secondary" size="compact" onClick={createShift}>New shift</Button>}</div>}
           </section>

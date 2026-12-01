@@ -1,7 +1,8 @@
 import {expect,it} from 'vitest'
 import {databaseFixture} from './database'
 import {issueSession} from '../../../src/cloudflare/stage0/auth/sessions'
-import {createOccurrence,createRole,publishOccurrence,getOccurrence} from '../../../src/cloudflare/stage0/volunteer/schedule'
+import {updateOccurrence} from '../../../src/cloudflare/stage0/volunteer/record-edits'
+import {createOccurrence,createRole,publishOccurrence,getOccurrence,listSchedule} from '../../../src/cloudflare/stage0/volunteer/schedule'
 
 it('creates an authorized draft exactly once and rechecks scope on retry',async()=>{
  const f=await databaseFixture()
@@ -66,4 +67,37 @@ it('uses one observation time for occurrence and role holds at an expiry boundar
  const result=await getOccurrence(ctx,principal,'org-a','s',{programId:'a1',locationId:'ax'})
  expect(result.occurrence).toMatchObject({held:1})
  expect(result.roles).toEqual([expect.objectContaining({id:'role',held:1})])
+})
+
+it('allows quick edits only within the live scope and preserves published commitments', async () => {
+ const f = await databaseFixture()
+ const principal = (await issueSession(f.ctx,{accountId:'d',method:'password'},'browser')).principal
+ const now = f.ctx.clock.now()
+ const scope = {organizationId:'org-a',programId:'a1',locationId:'ax'}
+ const current = {title:'Shift', startsAt:now+3600000, endsAt:now+7200000, capacity:2}
+ const edit = { ...scope, occurrenceId:'s', ...current, expectedTitle:current.title, expectedStartsAt:current.startsAt,
+   expectedEndsAt:current.endsAt, expectedCapacity:current.capacity }
+ const ctx = {...f.ctx,principal,idempotencyKey:'calendar-edit-0001'}
+ await f.execute("INSERT INTO membership_grants(id,membership_id,organization_id,action,scope_kind) VALUES('read','md-a','org-a','program.read','organization')").run()
+ await f.execute("INSERT INTO volunteer_occurrences VALUES('s','org-a','a1','ax',?,?,?,?, 'published')",current.title,current.startsAt,current.endsAt,current.capacity).run()
+ const list = () => listSchedule(f.ctx, principal, 'org-a', { programId:'a1', locationId:'ax', from:String(now), until:String(now+86400000) })
+ expect((await list()).occurrences[0]).toMatchObject({ canEdit:0, canMove:1 })
+ await expect(updateOccurrence(ctx,{...edit,title:'Unauthorized'})).rejects.toMatchObject({code:'conflict'})
+ await f.execute("INSERT INTO volunteer_grants VALUES('md-a','org-a','schedule.manage','a1','ax')").run()
+ const moved = {...edit, title:'Fresh produce', startsAt:current.startsAt+60000, endsAt:current.endsAt+60000}
+ expect(await updateOccurrence(ctx,moved)).toEqual({id:'s'})
+ expect(await updateOccurrence(ctx,moved)).toEqual({id:'s'})
+ await expect(updateOccurrence({...ctx,idempotencyKey:'calendar-stale-0001'},{...edit,title:'Stale'})).rejects.toMatchObject({code:'conflict'})
+ expect((await list()).occurrences[0]).toMatchObject({title:moved.title,startsAt:moved.startsAt,canEdit:1,canMove:1})
+ await f.execute("INSERT INTO volunteer_people VALUES('p','org-a','Volunteer',1)").run()
+ await f.execute("INSERT INTO volunteer_role_requirements VALUES('org-a','s','role','Lead',2)").run()
+ await f.execute("INSERT INTO volunteer_readiness VALUES('org-a','s','role','p','ready','a',1)").run()
+ await f.execute("INSERT INTO volunteer_waitlist VALUES('w','org-a','s','role','p','d',?,'request',?,'waiting')",principal.sessionId,now).run()
+ await f.execute("INSERT INTO volunteer_offers VALUES('offer','org-a','w','s','role','p','offered',?,?,'d',?,'request')",now+600000,now,principal.sessionId).run()
+ expect((await list()).occurrences[0]).toMatchObject({canEdit:1,canMove:0,held:1})
+ const later = {...moved, expectedTitle:moved.title, expectedStartsAt:moved.startsAt, expectedEndsAt:moved.endsAt}
+ await expect(updateOccurrence({...ctx,idempotencyKey:'calendar-locked-0001'},{...later,endsAt:later.endsAt+60000})).rejects.toMatchObject({code:'conflict'})
+ await expect(updateOccurrence({...ctx,idempotencyKey:'calendar-locked-0002'},{...later,capacity:3})).rejects.toMatchObject({code:'conflict'})
+ await expect(updateOccurrence({...ctx,idempotencyKey:'calendar-locked-0003'},{...later,title:'Produce and pantry'})).resolves.toEqual({id:'s'})
+ expect((await list()).occurrences[0]).toMatchObject({title:'Produce and pantry',endsAt:moved.endsAt,held:1})
 })

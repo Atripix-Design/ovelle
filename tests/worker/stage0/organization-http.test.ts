@@ -274,7 +274,7 @@ it('limits schedule to the current program and location grant and time window',a
  await f.execute("INSERT INTO volunteer_occurrences VALUES('other','org-a','a2','ay','Other',100,200,2,'published')").run()
  const path=`${root}/volunteer-schedule?programId=a1&locationId=ax&from=100&until=200`
  const response=await send(request(path,'GET',undefined,coordinator));expect(response.status).toBe(200)
- expect(await response.json()).toEqual({occurrences:[{id:'s',title:'Shift',startsAt:100,endsAt:200,capacity:2,status:'published',assigned:0,held:0}],truncated:false,nextCursor:null})
+ expect(await response.json()).toEqual({occurrences:[{id:'s',title:'Shift',startsAt:100,endsAt:200,capacity:2,status:'published',assigned:0,held:0,canEdit:0,canMove:0}],truncated:false,nextCursor:null})
  expect(await (await send(request(`${root}/volunteer-schedule?programId=a2&locationId=ay&from=100&until=200`,'GET',undefined,coordinator))).json()).toEqual({occurrences:[],truncated:false,nextCursor:null})
  expect((await send(request(`${root}/volunteer-schedule?programId=a1&locationId=ax&from=200&until=100`,'GET',undefined,coordinator))).status).toBe(400)
 })

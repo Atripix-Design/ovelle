@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Button, Field, RecordDialog } from '@ovelle/ui'
-import { localDateTime } from './ScheduleEditor'
+import { localDateTime } from './schedule-dates'
 import { formatHours } from './WorkspaceRecords'
 
 type Props = { request: (input: unknown) => Promise<unknown>; scope: { organizationId: string; programId: string; locationId: string }; assignmentId: string; name: string; checkedInAt?: number | null; checkedOutAt?: number | null; onSubmitted: (id: string) => void; onCancel: () => void; onBusyChange: (busy: boolean) => void }

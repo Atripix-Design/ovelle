@@ -99,3 +99,51 @@
   :is(.ov-status-message,.ov-feature-card,.ov-download-card,.ov-faq-row,.ov-confirmation-dialog)[data-material="liquid-glass"]:not([data-reduce-transparency="true"]) :is(.ov-status-body,.ov-card-body,.ov-faq-answer,.ov-dialog-body,.ov-download-requirements), .ov-mobile-menu[data-material="liquid-glass"]:not([data-reduce-transparency="true"]) .ov-mobile-menu-title { color:var(--ov-text-primary); }
   @media (max-width:380px) { .ov-dialog-actions { flex-wrap:wrap; } .ov-dialog-actions > .ov-button { flex:1; min-width:120px; } }
 }
+
+@layer components {
+  .ov-anchored-dialog {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    inline-size: min(24rem, calc(100vw - 24px));
+    padding: 0;
+    overflow: visible;
+    border-radius: 18px;
+    border-color: var(--ov-border-default);
+    box-shadow: 0 14px 34px rgb(8 31 52 / .18);
+  }
+  .ov-anchored-dialog[data-material]:not([data-reduce-transparency="true"]) {
+    border-color: var(--ov-border-default);
+    box-shadow: 0 14px 34px rgb(8 31 52 / .18);
+  }
+  .ov-anchored-dialog:is([data-side="left"], [data-side="right"])::before {
+    position: absolute;
+    content: "";
+    inset-block-start: var(--ov-pointer-y, 40px);
+    width: 12px;
+    height: 12px;
+    inset-inline-start: -7px;
+    transform: translateY(-50%) rotate(45deg);
+    border-left: 1px solid var(--ov-border-default);
+    border-bottom: 1px solid var(--ov-border-default);
+    background: var(--ov-surface-default);
+  }
+  .ov-anchored-dialog[data-side="left"]::before {
+    inset-inline-start: auto;
+    inset-inline-end: -7px;
+    transform: translateY(-50%) rotate(225deg);
+  }
+  .ov-anchored-dialog-content {
+    max-block-size: calc(100dvh - 26px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    border-radius: inherit;
+    padding: 16px;
+  }
+  .ov-anchored-dialog-content > h2 { margin: 0; font-size: 1.33rem; letter-spacing: -.025em; }
+  @media (prefers-reduced-motion: no-preference) {
+    .ov-anchored-dialog:popover-open { animation: ov-context-enter 120ms ease-out; }
+    [data-ovelle-reduced-motion="true"] .ov-anchored-dialog { animation: none; }
+    @keyframes ov-context-enter { from { opacity: .5; } to { opacity: 1; } }
+  }
+}

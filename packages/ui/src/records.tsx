@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef } from 'react'
-import type { ReactNode } from 'react'
+import type { ComponentPropsWithoutRef, MouseEvent, ReactNode } from 'react'
 import { useMaterial } from './material.js'
 import type { MaterialProps } from './material.js'
 
@@ -9,17 +9,18 @@ export interface RecordRowProps {
   leading?: ReactNode
   details?: ReactNode
   actions?: ReactNode
-  onOpen?: () => void
+  onOpen?: (event: MouseEvent<HTMLButtonElement>) => void
+  openButtonProps?: Pick<ComponentPropsWithoutRef<'button'>, 'aria-haspopup' | 'aria-expanded'>
   layout?: 'line' | 'tile'
   className?: string
 }
 
-export function RecordRow({ title, subtitle, leading, details, actions, onOpen, layout = 'line', className }: RecordRowProps) {
+export function RecordRow({ title, subtitle, leading, details, actions, onOpen, openButtonProps, layout = 'line', className }: RecordRowProps) {
   return (
     <div className={['ov-record-row', className].filter(Boolean).join(' ')} data-layout={layout}>
       {leading && <div className="ov-record-leading">{leading}</div>}
       <div className="ov-record-identity">
-        {onOpen ? <button type="button" className="ov-record-title" onClick={onOpen}>{title}</button> : <strong>{title}</strong>}
+        {onOpen ? <button type="button" {...openButtonProps} className="ov-record-title" onClick={onOpen}>{title}</button> : <strong>{title}</strong>}
         {subtitle && <div className="ov-record-subtitle">{subtitle}</div>}
       </div>
       {details && <div className="ov-record-details">{details}</div>}
