@@ -70,6 +70,17 @@ try {
   assert.equal(new URL(page.url()).pathname, '/desktop/authorize')
   assert.equal(context.pages().length, 1)
   assert.equal(starts, 1); assert.equal(posts, 0)
+  for (const width of [1280, 456, 320]) {
+    await page.setViewportSize({ width, height: 900 })
+    const retry = page.getByRole('button', { name: 'Check sign-in again' })
+    assert.equal(await retry.locator('.ov-action-surface').evaluate(element => {
+      const range = document.createRange()
+      range.selectNodeContents(document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode())
+      return new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size
+    }), 1, `Retry label should stay on one line at ${width}px`)
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+    if (captures && width !== 456) await page.screenshot({ path: join(captures, `ovelle-approval-${width}.png`) })
+  }
   await page.getByRole('button', { name: 'Approve device' }).click()
   await page.getByText('Connected fixture').waitFor()
   assert.equal(posts, 1)

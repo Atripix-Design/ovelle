@@ -112,3 +112,50 @@
     .ov-demo-pointer[data-pressed]:not([data-reduce-motion]) .ov-demo-pointer__pulse { transform: scale(1.1); }
   }
 }
+
+@layer components {
+  .ov-date-time { display: grid; gap: 6px; min-inline-size: 0; color: var(--ov-text-primary); }
+  .ov-date-time-label { font: 500 14px/20px Inter, sans-serif; }
+  .ov-date-time-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(5rem, .42fr);
+    align-items: start;
+    gap: 8px;
+  }
+  .ov-date-time-fields > .ov-date-group { display: contents; }
+  .ov-date-time-fields > .ov-date-group > label,
+  .ov-date-time-clock > label, .ov-date-time-hint {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .ov-date-time-fields .ov-date-picker {
+    grid-area: 1 / 1;
+    min-inline-size: 0;
+    gap: 6px;
+    padding-inline: 12px;
+  }
+  .ov-date-time-fields .ov-date-picker > span:first-child { min-inline-size: 0; }
+  .ov-date-time-fields .ov-date-picker:focus-visible { padding-inline: 10px; }
+  .ov-date-time-fields .ov-date-time-clock { grid-area: 1 / 2; inline-size: 100%; min-inline-size: 0; min-block-size: 0; }
+  .ov-date-time-fields .ov-date-time-clock .ov-field { inline-size: 100%; }
+  .ov-date-time-clock input { min-inline-size: 0; font-variant-numeric: tabular-nums; }
+  .ov-date-time-clock .ov-field:has(input[aria-invalid="true"]) { border-color: var(--ov-border-error); }
+  .ov-date-time[data-readonly] .ov-date-picker:disabled { opacity: 1; cursor: default; }
+  .ov-date-time[data-readonly]:not(:has(input:disabled)) .ov-calendar-icon { visibility: hidden; }
+  .ov-date-time-fields .ov-calendar { grid-area: 2 / 1 / auto / -1; width: min(100%, 320px); gap: 2px; padding: 8px 10px; }
+  .ov-date-time-fields .ov-calendar-header { height: 38px; }
+  .ov-date-time-fields .ov-calendar-grid tbody { gap: 1px; }
+  .ov-date-time-fields .ov-calendar-grid td { aspect-ratio: auto; height: 33px; }
+  .ov-date-time-fields .ov-calendar-day > .ov-action-surface { aspect-ratio: auto; }
+  .ov-date-time-fields .ov-calendar-clear.ov-button { height: 36px; min-height: 36px; }
+  .ov-date-time-fields .ov-calendar-clear .ov-action-surface { height: 30px; min-height: 30px; }
+  @media (prefers-reduced-motion: no-preference) {
+    .ov-date-time-fields .ov-calendar { animation: ov-date-time-enter 140ms cubic-bezier(.23, 1, .32, 1); transform-origin: top left; }
+    [data-ovelle-reduced-motion="true"] .ov-date-time-fields .ov-calendar { animation: none; }
+    @keyframes ov-date-time-enter { from { opacity: .45; transform: translateY(-4px); } }
+  }
+}

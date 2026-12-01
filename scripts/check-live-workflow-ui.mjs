@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
+import { fillOvelleDateTime } from './fill-ovelle-date-time.mjs'
 
 // Fixture bridge proves renderer sequencing, not deployed service or real sign-in.
 const browser = await chromium.launch({ headless: true })
@@ -67,8 +68,8 @@ try {
   await page.getByRole('button', { name: 'New shift', exact: true }).click()
   await checkWidths()
   await page.getByLabel('Title', { exact: true }).fill('New shift')
-  await page.getByLabel('Start', { exact: true }).fill('2027-01-10T10:00')
-  await page.getByLabel('End', { exact: true }).fill('2027-01-10T12:00')
+  await fillOvelleDateTime(page, 'Start', '2027-01-10T10:00')
+  await fillOvelleDateTime(page, 'End', '2027-01-10T12:00')
   await page.getByLabel('Capacity', { exact: true }).fill('2')
   await page.getByRole('button', { name: 'Create draft' }).click()
   await page.getByRole('dialog', { name: 'Edit shift draft' }).waitFor()
@@ -87,7 +88,7 @@ try {
   await page.getByRole('button', { name: /Avery.*Shift/ }).click()
   await checkWidths()
   await page.getByRole('button', { name: 'Record evidence for Waiver' }).click()
-  await page.getByLabel('Valid from').fill('2026-01-01T10:00')
+  await fillOvelleDateTime(page, 'Valid from', '2026-01-01T10:00')
   await page.getByLabel('Evidence note').fill('Reviewed waiver')
   await page.getByRole('button', { name: 'Review evidence' }).click()
   assert.equal((await page.evaluate(() => window.fixtureCalls)).filter(call => call.operation === 'recordEvidence').length, 0)
@@ -117,8 +118,8 @@ try {
   await page.getByRole('button', { name: 'Check out' }).click()
   await page.waitForFunction(() => window.fixtureCalls.some(call => call.operation === 'checkOut'))
   await page.getByRole('button', { name: 'Submit hours' }).click()
-  await page.getByLabel('Hours start').fill('2026-01-01T10:00')
-  await page.getByLabel('Hours end').fill('2026-01-01T12:00')
+  await fillOvelleDateTime(page, 'Hours start', '2026-01-01T10:00')
+  await fillOvelleDateTime(page, 'Hours end', '2026-01-01T12:00')
   await page.getByLabel('Unpaid break minutes').fill('')
   assert.equal(await page.getByRole('button', { name: 'Review submission' }).isDisabled(), true)
   await page.getByLabel('Unpaid break minutes').fill('15')
@@ -153,7 +154,7 @@ try {
   const deadline = new Date(Date.now() + 86400000)
   const local = new Date(deadline.getTime() - deadline.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
   await checkWidths()
-  await page.getByLabel('Offer deadline').fill(local)
+  await fillOvelleDateTime(page, 'Offer deadline', local)
   await page.getByRole('button', { name: 'Review offer' }).click()
   assert.equal((await page.evaluate(() => window.fixtureCalls)).filter(call => call.operation === 'offerWaitlist').length, 0)
   await page.getByRole('button', { name: 'Confirm offer' }).click()

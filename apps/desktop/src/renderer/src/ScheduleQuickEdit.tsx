@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react'
-import { AnchoredDialog, Button, Field } from '@ovelle/ui'
-import { localDateTime } from './schedule-dates'
+import { AnchoredDialog, Button, DateTimePicker, Field } from '@ovelle/ui'
+import { localDateTime, localDateTimeMs } from './schedule-dates'
 import { useWorkspaceCommand, WorkspaceCommandError } from './useWorkspaceCommand'
 import type { Scope, Shift } from './WorkspaceRecords'
 
@@ -19,8 +19,8 @@ export function ScheduleQuickEdit({ item, anchor, location, scope, request, onSa
   const editable = item.canEdit === 1
   const movable = editable && item.canMove === 1
   const locked = busy || Boolean(retry)
-  const startsAt = start === localDateTime(item.startsAt) ? item.startsAt : new Date(start).getTime()
-  const endsAt = end === localDateTime(item.endsAt) ? item.endsAt : new Date(end).getTime()
+  const startsAt = start === localDateTime(item.startsAt) ? item.startsAt : localDateTimeMs(start)
+  const endsAt = end === localDateTime(item.endsAt) ? item.endsAt : localDateTimeMs(end)
   const seats = Number(capacity)
   const changed = title.trim() !== item.title || startsAt !== item.startsAt || endsAt !== item.endsAt || seats !== item.capacity
   const timeIssue = !Number.isSafeInteger(startsAt) || startsAt < 0 ? { field: 'start', message: 'Choose a valid start date and time.' }
@@ -42,10 +42,10 @@ export function ScheduleQuickEdit({ item, anchor, location, scope, request, onSa
       <form onSubmit={event => { event.preventDefault(); save() }}>
         <Field label="Shift title" value={title} onChange={event => setTitle(event.target.value)} maxLength={200}
           readOnly={!editable} disabled={locked} data-dialog-initial-focus={editable || undefined} />
-        <Field label="Starts" type="datetime-local" value={start} onChange={event => setStart(event.target.value)} readOnly={!movable} disabled={locked}
-          aria-invalid={timeIssue?.field === 'start' || undefined} aria-describedby={timeIssue?.field === 'start' ? messageId : undefined} />
-        <Field label="Ends" type="datetime-local" value={end} onChange={event => setEnd(event.target.value)} readOnly={!movable} disabled={locked}
-          aria-invalid={timeIssue?.field === 'end' || undefined} aria-describedby={timeIssue?.field === 'end' ? messageId : undefined} />
+        <DateTimePicker label="Starts" value={start} onValueChange={setStart} readOnly={!movable} disabled={locked}
+          invalid={timeIssue?.field === 'start' || undefined} describedBy={timeIssue?.field === 'start' ? messageId : undefined} />
+        <DateTimePicker label="Ends" value={end} onValueChange={setEnd} readOnly={!movable} disabled={locked}
+          invalid={timeIssue?.field === 'end' || undefined} describedBy={timeIssue?.field === 'end' ? messageId : undefined} />
         {timeIssue && <p id={messageId} role="status" className="schedule-editor-error">{timeIssue.message}</p>}
         {draft && editable ? <Field label="Volunteer capacity" type="number" min="0" max="100000"
           value={capacity} onChange={event => setCapacity(event.target.value)} disabled={locked} />

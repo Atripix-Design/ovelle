@@ -23,3 +23,10 @@ export function localDateTime(value: number | null | undefined) {
   const date = new Date(value)
   return new Date(value - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 }
+
+/** Reject partial values, overflow (24:00), and times skipped by a DST transition. */
+export function localDateTimeMs(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)) return NaN
+  const time = new Date(value).getTime()
+  return Number.isFinite(time) && localDateTime(time) === value ? time : NaN
+}

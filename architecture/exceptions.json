@@ -9,14 +9,6 @@
   },
   {
     "rule": "cycle",
-    "from": "packages/ui/src/date-picker.tsx",
-    "target": "packages/ui/src/index.tsx",
-    "reason": "Existing public-barrel cycle identified in initial whole-repository audit.",
-    "removal": "Move primitive implementations behind acyclic internal imports, retaining exports and required Figma evidence.",
-    "tracking": "docs/architecture/migration-status.md#ui-composition"
-  },
-  {
-    "rule": "cycle",
     "from": "packages/ui/src/pagination.tsx",
     "target": "packages/ui/src/index.tsx",
     "reason": "Existing public-barrel cycle identified in initial whole-repository audit.",

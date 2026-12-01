@@ -272,3 +272,9 @@ Use `AnchoredDialog` for contextual editing that needs to stay near a trigger. P
 The default is soft glass. The component accepts `material`, `glassFrost`, `reduceTransparency`, `className`, and `contentClassName`. Reduce Transparency uses an opaque surface independently of the frost value. Reduced motion is inherited from the browser or the provider. The consuming app owns inputs, persistence, permissions, and handling changes that move or remove the trigger.
 
 The schedule instance and its editable Penpot states are documented in [Schedule calendar](../../docs/design-system/schedule-calendar.md).
+
+### Date and time picker
+
+Use `DateTimePicker` for a local date and time without browser picker chrome. It composes the Ovelle `DatePicker` and a styled `Field` for exact 24-hour time. Pass the local draft as `value` with `onValueChange`. Each half can be incomplete while editing. The caller validates and converts the draft before persisting it. Use `readOnly`, `disabled`, `invalid` and `describedBy` for locked and validation states, and the shared material props for frost and transparency. Opening the calendar keeps it inside its parent, and Escape closes the calendar first. In a keyboard session, the calendar supports arrows, Home, End, and Page Up or Down.
+
+[Editable Penpot states](https://design.penpot.app/?screen=viewer&file-id=51f2d744-23b9-8138-8008-f3bdd65662b2&page-id=b0bba1e7-a2a7-80b2-8009-06e68ad9e209&section=interactions&frame-id=b84657c8-151b-8084-8009-07fad84596e4) use the public Date and time picker asset and linked Date Picker and Field states. The app renders a tighter calendar below the date and time row and retains the parent dialog's scroll bounds.

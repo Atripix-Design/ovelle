@@ -6,6 +6,7 @@ import { createRequire } from 'node:module'
 import { randomBytes } from 'node:crypto'
 import sharp from 'sharp'
 import { _electron } from 'playwright'
+import { fillOvelleDateTime } from './fill-ovelle-date-time.mjs'
 
 const packagedBinary = process.env.OVELLE_PACKAGED_DESKTOP_BINARY
 const binary = packagedBinary || process.env.OVELLE_ELECTRON_BINARY || createRequire(import.meta.url)('electron')
@@ -344,8 +345,8 @@ try {
   await page.getByRole('button', { name: 'Add date and time' }).click()
   const start = new Date(Date.now() + 3_600_000), end = new Date(start.getTime() + 3_600_000)
   const localDate = date => new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
-  await page.getByLabel('Start', { exact: true }).fill(localDate(start))
-  await page.getByLabel('End', { exact: true }).fill(localDate(end))
+  await fillOvelleDateTime(page, 'Start', localDate(start))
+  await fillOvelleDateTime(page, 'End', localDate(end))
   await page.getByRole('button', { name: 'Create draft', exact: true }).click()
   const editShift = page.getByRole('dialog', { name: 'Edit shift draft' })
   await editShift.waitFor()
@@ -389,8 +390,8 @@ try {
   await page.getByRole('button', { name: 'Check out', exact: true }).click()
   await page.getByRole('button', { name: 'Submit hours', exact: true }).click()
   const submitHours = page.getByRole('dialog', { name: 'Submit hours for Local Volunteer Updated' })
-  await submitHours.getByLabel('Hours start').fill(localDate(new Date(Date.now() - 2 * 3_600_000)))
-  await submitHours.getByLabel('Hours end').fill(localDate(new Date(Date.now() - 3_600_000)))
+  await fillOvelleDateTime(page, 'Hours start', localDate(new Date(Date.now() - 2 * 3_600_000)))
+  await fillOvelleDateTime(page, 'Hours end', localDate(new Date(Date.now() - 3_600_000)))
   await submitHours.getByRole('button', { name: 'Review submission' }).click()
   await submitHours.getByRole('button', { name: 'Confirm submission' }).click()
   await page.getByRole('button', { name: 'Approve hours' }).click()

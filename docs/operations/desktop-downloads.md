@@ -20,6 +20,9 @@ Published GitHub Release assets are durable and independent of Actions
 retention. R2 uploads and old `/downloads/<filename>` routes are retained for
 existing links. The website no longer needs R2 to resolve the buttons, and it
 does not need a webhook when a new GitHub Release is published.
+The legacy aliases send `Cache-Control: no-store` because their filenames are
+reused. After publishing, CI gives the mutable aliases a bounded interval to
+match the shipped package sizes before it accepts their metadata and downloads.
 
 The macOS DMGs contain `Ovelle.app` and an Applications shortcut. They are not notarized. Older published ZIP assets remain available. Download validation
 does not by itself prove that an installer was launched on its target OS.

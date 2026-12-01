@@ -21,6 +21,11 @@
 - Use `@ovelle/ui` in both the website and Electron renderer. Keep shared component implementations in `packages/ui`; app-specific routing, data and native desktop integrations belong in their apps.
 - Follow the Apple Design skill and the established Ovelle design tokens, geometry, typography, glass materials and interaction conventions for new custom components.
 
+## Ovelle controls instead of browser defaults
+
+- Use shared Ovelle controls for user-facing widgets. Do not introduce browser-default date/time, select, checkbox, slider, color, or file-picker UI. Native HTML remains the semantic and keyboard foundation of custom controls. Hidden primitives used by a shared control are not its visible UI.
+- Use `DateTimePicker` or `DatePicker` for date and time. `npm run check:native-widgets` runs during the self-hosted typecheck and rejects native date/time inputs and new unmanaged specialized widgets. The explicit existing inventory is migration debt. Remove entries as those controls move to Ovelle, and do not add a new entry to bypass the guard.
+
 ## Every new custom component
 
 - Use the `penpot-workflows:penpot-design` skill for design-source work. Verify the active Penpot project, file and page before edits, and use a separate tab for this chat.
