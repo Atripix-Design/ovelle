@@ -747,7 +747,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
   const scheduleContext = page === "schedule" && needsScope && (!scoped || !shiftFocused);
   const readinessContext = screen === "readiness" && (!scoped || !readinessFocused);
   const handoffInProgress = launchPhase === "fading";
-  const showAccount = api && signedIn && !previewOpen && !holdingLaunch && !handoffInProgress;
+  const showAccount = api && hasWorkspace && !holdingLaunch && !handoffInProgress;
   const restartBusy = accountOpen || handoffInProgress || busy || error || demoMode || addingShift || draft ||
     addingVolunteer || Boolean(quickEdit) || locationPending || pendingProgram.current;
   const passiveWorkspaceView = hasWorkspace && (
