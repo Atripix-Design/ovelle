@@ -28,7 +28,7 @@
 
 ## Every new custom component
 
-- Use the `penpot-workflows:penpot-design` skill for design-source work. Verify the active Penpot project, file and page before edits, and use a separate tab for this chat.
+- Use the Docker-hosted Ovelle Penpot instance for design-source work. Verify the project, file and page before edits, preserve other work, and confirm whether a local file is a current copy before claiming parity with another Penpot instance.
 - For new or changed components, inspect the relevant Penpot source and export reference captures and exact available assets. Preserve geometry, typography and asset slots where a source exists; document any discrepancies.
 - Maintain component variants and meaningful states in the existing Penpot library and typed React props, including applicable styles, tones, sizes, themes, materials and interaction states. Document inapplicable states.
 - Support continuous `glassFrost` (0 liquid to 100 frosted), independent `reduceTransparency`, reduced motion and shared token styling. Glass must sample real backdrop content. Use the established material utilities and provider.
