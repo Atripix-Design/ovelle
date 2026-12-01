@@ -12,6 +12,7 @@ export { StatusMessage, FAQRow, FeatureCard, DownloadCard, SiteNavigationDesktop
 export type { StatusMessageProps, FAQRowProps, FeatureCardProps, DownloadCardProps, SiteNavigationProps, NavigationLink, ConfirmationDialogProps } from './composites.js';
 export { GitHubLink, ovelleRepositoryUrl } from './github-link.js';
 export type { GitHubLinkProps } from './github-link.js';
+export { DateTimePicker, type DateTimePickerProps } from './date-time-picker.js';
 export { DatePicker } from './date-picker.js';
 export type { DatePickerProps } from './date-picker.js';
 export { Pagination } from './pagination.js';

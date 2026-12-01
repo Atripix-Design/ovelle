@@ -1,7 +1,7 @@
 import type { DemoWorkspace } from "../../contracts/workflow";
 import { WorkspaceGiving } from "./WorkspaceGiving";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, EmptyState, Field, LaunchView, LoadingBoundary, RecordRow, Select, workspaceIcons, glassVariables, useOvelleSettings } from "@ovelle/ui";
+import { Button, DateTimePicker, EmptyState, Field, LaunchView, LoadingBoundary, RecordRow, Select, workspaceIcons, glassVariables, useOvelleSettings } from "@ovelle/ui";
 import ScheduleEditor from "./ScheduleEditor";
 import ReadinessEvidence from "./ReadinessEvidence";
 import ReadinessIntake from "./ReadinessIntake";
@@ -11,7 +11,7 @@ import OrganizationSetup from "./OrganizationSetup";
 import VolunteerSetup from "./VolunteerSetup";
 import { ScheduleMonth, ScheduleMonthToolbar } from "./ScheduleMonth";
 import { ScheduleQuickEdit } from "./ScheduleQuickEdit";
-import { shiftMonth, startOfMonth } from "./schedule-dates";
+import { localDateTimeMs, shiftMonth, startOfMonth } from "./schedule-dates";
 import "./schedule.css";
 import { workspaceRoute } from "./WorkspaceNavigation";
 import { WorkspaceRail } from "./WorkspaceRail";
@@ -199,6 +199,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
   const [hoursPerson, setHoursPerson] = useState<RosterPerson | null>(null);
   const [offerEntry, setOfferEntry] = useState<WaitlistEntry | null>(null);
   const [offerDeadline, setOfferDeadline] = useState("");
+  const offerExpiry = localDateTimeMs(offerDeadline);
   const [offerNote, setOfferNote] = useState("");
   const [offerConfirmation, setOfferConfirmation] = useState(false);
   const [selectedCase, setSelectedCase] = useState<Case | null>(null);
@@ -1176,17 +1177,8 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                                   message. The deadline must be within seven
                                   days and no later than the occurrence end.
                                 </p>
-                                <label>
-                                  Offer deadline{" "}
-                                  <input
-                                    type="datetime-local"
-                                    value={offerDeadline}
-                                    onChange={(e) => {
-                                      setOfferDeadline(e.target.value);
-                                      setOfferConfirmation(false);
-                                    }}
-                                  />
-                                </label>
+                                <DateTimePicker label="Offer deadline" value={offerDeadline}
+                                  onValueChange={value => { setOfferDeadline(value); setOfferConfirmation(false); }} />
                               </>
                             ) : (
                               <>
@@ -1211,13 +1203,9 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                                 disabled={
                                   busy ||
                                   (offerEntry.state === "waiting"
-                                    ? !offerDeadline ||
-                                      !Number.isFinite(
-                                        new Date(offerDeadline).getTime(),
-                                      ) ||
-                                      new Date(offerDeadline).getTime() <=
-                                        Date.now() ||
-                                      new Date(offerDeadline).getTime() >
+                                    ? !Number.isFinite(offerExpiry) ||
+                                      offerExpiry <= Date.now() ||
+                                      offerExpiry >
                                         Date.now() + 7 * 86400000
                                     : !offerNote.trim())
                                 }
@@ -1233,7 +1221,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                                 <p>
                                   Confirm{" "}
                                   {offerEntry.state === "waiting"
-                                    ? `an offer expiring ${displayTime(new Date(offerDeadline).getTime())}`
+                                    ? `an offer expiring ${displayTime(offerExpiry)}`
                                     : "the volunteer accepted this offer"}
                                   .
                                 </p>
@@ -1247,9 +1235,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                                       offerEntry.state === "waiting"
                                         ? {
                                             waitlistId: offerEntry.id,
-                                            expiresAt: new Date(
-                                              offerDeadline,
-                                            ).getTime(),
+                                            expiresAt: offerExpiry,
                                           }
                                         : {
                                             offerId: offerEntry.offerId,

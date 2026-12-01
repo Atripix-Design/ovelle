@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Button, Field, LoadingBoundary, RecordDialog, RecordRow } from '@ovelle/ui'
+import { Button, DateTimePicker, Field, LoadingBoundary, RecordDialog, RecordRow } from '@ovelle/ui'
 import pantryImage from './assets/pantry.jpg'
 import type { EventDraft, Scope, Shift } from './WorkspaceRecords'
 import { useWorkspaceCommand, WorkspaceCommandError } from './useWorkspaceCommand'
 
-import { localDateTime } from './schedule-dates'
+import { localDateTime, localDateTimeMs } from './schedule-dates'
 
 type Props = {
   request: (value: unknown) => Promise<unknown>; scope: Scope; draft: Shift | null
@@ -39,8 +39,8 @@ export default function ScheduleEditor({ request, scope, draft, onboardingEvent,
       .catch(() => { if (active) setReadError(true) })
     return () => { active = false }
   }, [draft?.id, scope.organizationId, scope.programId, scope.locationId, request, revision])
-  const startsAt = draft && start === localDateTime(draft.startsAt) ? draft.startsAt : new Date(start).getTime()
-  const endsAt = draft && end === localDateTime(draft.endsAt) ? draft.endsAt : new Date(end).getTime()
+  const startsAt = draft && start === localDateTime(draft.startsAt) ? draft.startsAt : localDateTimeMs(start)
+  const endsAt = draft && end === localDateTime(draft.endsAt) ? draft.endsAt : localDateTimeMs(end)
   const seats = Number(capacity), roleSeats = Number(roleCapacity)
   const valid = title.trim().length > 0 && Number.isSafeInteger(startsAt) && startsAt >= 0 &&
     Number.isSafeInteger(endsAt) && endsAt > startsAt && Number.isSafeInteger(seats) && seats > 0 && seats <= 100000
@@ -84,8 +84,8 @@ export default function ScheduleEditor({ request, scope, draft, onboardingEvent,
       <div className="workspace-form">
         <Field label="Title" maxLength={200} value={title} onChange={e => { setTitle(e.target.value); setConfirmPublish(false) }} disabled={locked} />
         <div className="workspace-field-pair">
-          <Field label="Start" type="datetime-local" value={start} onChange={e => { setStart(e.target.value); setConfirmPublish(false) }} disabled={locked} />
-          <Field label="End" type="datetime-local" value={end} onChange={e => { setEnd(e.target.value); setConfirmPublish(false) }} disabled={locked} />
+          <DateTimePicker label="Start" value={start} onValueChange={value => { setStart(value); setConfirmPublish(false) }} disabled={locked} />
+          <DateTimePicker label="End" value={end} onValueChange={value => { setEnd(value); setConfirmPublish(false) }} disabled={locked} />
         </div>
         <div className="workspace-field-pair">
           <Field label="Capacity" type="number" min="1" max="100000" value={capacity} onChange={e => { setCapacity(e.target.value); setConfirmPublish(false) }} disabled={locked} />

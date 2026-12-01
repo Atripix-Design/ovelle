@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Button, Field, RecordDialog } from '@ovelle/ui'
-import { localDateTime } from './schedule-dates'
+import { Button, DateTimePicker, Field, RecordDialog } from '@ovelle/ui'
+import { localDateTime, localDateTimeMs } from './schedule-dates'
 import { formatHours } from './WorkspaceRecords'
 
 type Props = { request: (input: unknown) => Promise<unknown>; scope: { organizationId: string; programId: string; locationId: string }; assignmentId: string; name: string; checkedInAt?: number | null; checkedOutAt?: number | null; onSubmitted: (id: string) => void; onCancel: () => void; onBusyChange: (busy: boolean) => void }
@@ -9,7 +9,7 @@ export default function HoursSubmission({ request, scope, assignmentId, name, ch
   const [start, setStart] = useState(localDateTime(checkedInAt)), [end, setEnd] = useState(localDateTime(checkedOutAt)), [breaks, setBreaks] = useState('0')
   const [confirm, setConfirm] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [pending, setPending] = useState<{ startAt: number; endAt: number; breakMinutes: number; key: string } | null>(null)
-  const startAt = new Date(start).getTime(), endAt = new Date(end).getTime(), breakMinutes = Number(breaks)
+  const startAt = localDateTimeMs(start), endAt = localDateTimeMs(end), breakMinutes = Number(breaks)
   const valid = breaks.trim() !== '' && Number.isSafeInteger(startAt) && startAt >= 0 && Number.isSafeInteger(endAt) && endAt > startAt && (endAt - startAt) % 60000 === 0 && Number.isSafeInteger(breakMinutes) && breakMinutes >= 0 && breakMinutes * 60000 < endAt - startAt
   const submit = async () => {
     const command = pending ?? { startAt, endAt, breakMinutes, key: crypto.randomUUID() }
@@ -26,8 +26,8 @@ export default function HoursSubmission({ request, scope, assignmentId, name, ch
   </>}>
     <div className="workspace-form">
       <div className="workspace-field-pair">
-        <Field label="Hours start" type="datetime-local" value={start} disabled={busy || !!pending} onChange={e => { setStart(e.target.value); setConfirm(false) }} />
-        <Field label="Hours end" type="datetime-local" value={end} disabled={busy || !!pending} onChange={e => { setEnd(e.target.value); setConfirm(false) }} />
+        <DateTimePicker label="Hours start" value={start} disabled={busy || !!pending} onValueChange={value => { setStart(value); setConfirm(false) }} />
+        <DateTimePicker label="Hours end" value={end} disabled={busy || !!pending} onValueChange={value => { setEnd(value); setConfirm(false) }} />
       </div>
       <Field label="Unpaid break minutes" type="number" min="0" step="1" value={breaks} disabled={busy || !!pending} onChange={e => { setBreaks(e.target.value); setConfirm(false) }} />
       {valid && <p><strong>Submitted total</strong> {formatHours((endAt - startAt) / 60000 - breakMinutes)}</p>}

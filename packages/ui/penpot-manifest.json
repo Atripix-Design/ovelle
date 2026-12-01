@@ -4,6 +4,26 @@
   "package": "@ovelle/ui",
   "components": [
     {
+      "name": "Ovelle / Date and time picker",
+      "export": "DateTimePicker",
+      "source": "src/date-time-picker.tsx",
+      "type": "COMPONENT",
+      "componentId": "b84657c8-151b-8084-8009-07fc47afa6a6",
+      "mainInstanceId": "b84657c8-151b-8084-8009-07fc2f99434e",
+      "page": {
+        "name": "13 Desktop workspace — Connected records",
+        "id": "b0bba1e7-a2a7-80b2-8009-06e68ad9e209"
+      },
+      "propertyMapping": {
+        "State": "The specimen shows the ready, open and non-editable states using the existing nested Date picker states. The renderer uses a compact Monday-first grid in date-time fields.",
+        "Material": "Nested controls inherit theme, material, glassFrost, and reduceTransparency from OvelleProvider, with per-instance overrides."
+      },
+      "linkedComponents": {
+        "Date picker": "3a4ffb51-4c95-5463-bab4-80d67e811e74",
+        "Field": "448f3f7a-12ba-59b0-9b01-9b01ef7ffdc7"
+      }
+    },
+    {
       "name": "Ovelle / Anchored dialog",
       "export": "AnchoredDialog",
       "source": "src/anchored-dialog.tsx",

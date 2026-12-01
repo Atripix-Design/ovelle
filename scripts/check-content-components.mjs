@@ -28,6 +28,17 @@ try {
   await trigger.click(); await page.keyboard.press('Tab');
   // Tab continues normally through calendar controls; leaving the field closes it.
   await interactive.locator('h2').click(); assert.equal(await interactive.getByRole('dialog').count(), 0);
+  const starts = interactive.getByRole('group', { name: 'Report begins', exact: true });
+  const startsDate = starts.getByRole('button', { name: /^Report begins date / });
+  const startsTime = starts.getByLabel('Report begins time', { exact: true });
+  await startsTime.fill('14:30');
+  await startsDate.click();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  assert.match(await startsDate.getAttribute('aria-labelledby'), /value/);
+  assert.match(await startsDate.textContent(), /Oct 9, 2026/);
+  assert.equal(await startsTime.inputValue(), '14:30');
+  assert.equal(await starts.locator('input[type="date"],input[type="time"],input[type="datetime-local"]').count(), 0);
   await interactive.getByRole('button', { name: 'Next page', exact: true }).click();
   assert.equal(await interactive.locator('output').last().textContent(), '5');
   await interactive.getByRole('button', { name: 'Page 1', exact: true }).click();
@@ -62,7 +73,7 @@ try {
     }
   }
   await page.getByRole('switch', { name: 'Reduce transparency' }).check();
-  assert.equal(await page.locator('.preview-interactive .ov-date-picker').evaluate(n => getComputedStyle(n).backdropFilter), 'none');
+  assert.equal(await trigger.evaluate(n => getComputedStyle(n).backdropFilter), 'none');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   assert.equal(await page.locator('.ov-skeleton-map').first().evaluate(n => getComputedStyle(n).animationName), 'none');
   await page.setViewportSize({ width: 390, height: 844 }); await checkSkeletons();

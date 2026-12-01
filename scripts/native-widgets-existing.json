@@ -1,0 +1,21 @@
+{
+  "apps/desktop/src/renderer/src/DesktopAccount.tsx:input type=\"range\":7c863b2312a7c619": 1,
+  "apps/desktop/src/renderer/src/ReadinessEvidence.tsx:select:24891376fc9ee887": 1,
+  "apps/desktop/src/renderer/src/ReadinessIntake.tsx:select:181a9d79a802d3e2": 1,
+  "apps/desktop/src/renderer/src/ReadinessIntake.tsx:select:81452d7bd3296229": 1,
+  "apps/desktop/src/renderer/src/ScheduleEditor.tsx:select:95b212d8bc98c7f7": 1,
+  "apps/desktop/src/renderer/src/WorkspaceRecords.tsx:meter:d6d74bea33d1ac30": 1,
+  "apps/shared/ComponentPreview.tsx:input type=\"range\":82812b714b5ec715": 1,
+  "apps/shared/VideoWalkthrough.tsx:select:40dea28d1c79978b": 1,
+  "apps/shared/VideoWalkthrough.tsx:select:0013416f23010324": 1,
+  "apps/shared/VideoWalkthrough.tsx:select:18a82c42e5e36a23": 1,
+  "apps/shared/VideoWalkthrough.tsx:input type=\"range\":c846af3520b72701": 1,
+  "apps/shared/VideoWalkthrough.tsx:input type=\"checkbox\":a1137ce1b63b00bb": 1,
+  "apps/shared/VideoWalkthrough.tsx:select:687df4a5618b9ccf": 1,
+  "apps/shared/VideoWalkthrough.tsx:select:df35f2dbb3e18751": 1,
+  "packages/ui/src/controls.tsx:select:128d5c910aa6e8d8": 1,
+  "packages/ui/src/controls.tsx:input type=\"checkbox\":845b943c2c93f38f": 1,
+  "packages/ui/src/controls.tsx:input type=\"checkbox\":77bd0120549ac59d": 1,
+  "packages/ui/src/controls.tsx:input type=\"radio\":9f5444446e34b40d": 1,
+  "packages/ui/src/file-upload.tsx:input type=\"file\":e4f8fb92c35ae4bb": 1
+}
