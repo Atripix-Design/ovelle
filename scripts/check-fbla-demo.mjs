@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
-import { access, mkdtemp, rm } from 'node:fs/promises'
+import { access, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -8,6 +9,14 @@ import { _electron } from 'playwright'
 import { assertWorkspaceRail } from './assert-workspace-rail.mjs'
 
 const require = createRequire(import.meta.url)
+const digest = bytes => createHash('sha256').update(bytes).digest('hex')
+const coverDigest = digest(await readFile(new URL('../apps/desktop/src/renderer/src/assets/demo-pantry-cover.jpg', import.meta.url)))
+async function assertSampleCover(image) {
+  await image.waitFor()
+  const source = await image.evaluate(async element => { await element.decode(); return element.currentSrc })
+  assert.ok(source.startsWith('data:image/jpeg;base64,'), 'The photo is loaded offline from the dropped file')
+  assert.equal(digest(Buffer.from(source.split(',')[1], 'base64')), coverDigest)
+}
 const userData = await mkdtemp(join(tmpdir(), 'ovelle-fbla-e2e-'))
 const app = await _electron.launch({
   executablePath: require('electron'),
@@ -36,7 +45,7 @@ try {
   const name = setup.getByLabel('Organization name')
   await pointer.waitFor()
   assert.equal(await setup.locator('header').getByText('FBLA demo', { exact: true }).count(), 0)
-  const cursor = pointer.locator('img')
+  const cursor = pointer.locator('.ov-demo-pointer__art')
   assert.deepEqual(await cursor.evaluate(async image => {
     await image.decode()
     const bounds = image.getBoundingClientRect()
@@ -78,10 +87,47 @@ try {
   await toggle.waitFor()
   await page.emulateMedia({ reducedMotion: 'no-preference' })
 
-  const authOpened = app.waitForEvent('window', { timeout: 25_000 })
+  await page.setViewportSize({ width: 640, height: 480 })
+  await page.evaluate(() => {
+    window.demoCoverDropCount = 0
+    window.demoCoverHighlightedWithPreview = false
+    window.addEventListener('drop', () => { window.demoCoverDropCount++ }, { once: true })
+    const observeHover = new MutationObserver(records => {
+      if (records.some(({ target }) => target.matches('[data-demo-cover] .ov-file-upload[data-dragging]')) &&
+          document.querySelector('.fbla-setup .ov-demo-pointer__drag')) {
+        window.demoCoverHighlightedWithPreview = true
+        observeHover.disconnect()
+      }
+    })
+    observeHover.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-dragging'] })
+  })
+  await toggle.click()
+  const dragged = pointer.locator('.ov-demo-pointer__drag')
+  // Capture dimensions and paint state together while the short drag is in flight.
+  const carrying = await (await page.waitForFunction(() => {
+    const tip = document.querySelector('.ov-demo-pointer:has(.ov-demo-pointer__drag)')
+    if (!tip?.getAnimations().some(animation => animation.playState === 'running')) return false
+    const size = node => { const { width, height } = node.getBoundingClientRect(); return [Math.round(width), Math.round(height)] }
+    return { thumbnail: size(tip.querySelector('.ov-demo-pointer__drag img')), badge: size(tip.querySelector('svg')),
+      outline: tip.querySelector('svg circle').getAttribute('stroke'), mark: tip.querySelector('svg path').getAttribute('stroke') }
+  })).jsonValue()
+  await page.mouse.click(26, 22)
+  assert.deepEqual(carrying, { thumbnail: [52, 34], badge: [16, 16], outline: 'white', mark: 'white' })
+  await setup.waitFor({ state: 'detached' })
+  await toggle.waitFor()
+  assert.equal(await page.evaluate(() => window.demoCoverDropCount), 0, 'A real click mid-drag prevents the drop')
+  assert.equal(await page.getByLabel('Organization name').inputValue(), 'Keep this draft')
+
+  await page.setViewportSize({ width: 1100, height: 760 })
+  const authOpened = app.waitForEvent('window', { timeout: 30_000 })
   await toggle.click()
   await setup.getByText('Step 2 of 3 / Event').waitFor()
   assert.equal(await setup.getByLabel('Organization name').count(), 0)
+  await page.waitForFunction(() => window.demoCoverHighlightedWithPreview)
+  await setup.getByText('Pantry volunteers.jpg', { exact: true }).waitFor()
+  assert.equal(await page.evaluate(() => window.demoCoverDropCount), 1, 'The real upload surface received a drop event')
+  await assertSampleCover(setup.locator('.organization-setup__preview-image img'))
+  await dragged.waitFor({ state: 'detached' })
   await setup.getByText('Step 3 of 3 / Account').waitFor()
   const auth = await authOpened
   await auth.getByRole('heading', { name: 'Sign in to the FBLA demo' }).waitFor()
@@ -99,7 +145,7 @@ try {
   await toggle.waitFor()
   assert.equal(await page.getByLabel('Organization name').inputValue(), 'Keep this draft')
 
-  const resumed = app.waitForEvent('window', { timeout: 25_000 })
+  const resumed = app.waitForEvent('window', { timeout: 30_000 })
   await toggle.click()
   const newAuth = await resumed
   await newAuth.getByRole('heading', { name: 'Sign in to the FBLA demo' }).waitFor()
@@ -109,6 +155,9 @@ try {
   assert.equal(await workspace.getByText('FBLA demo · Sample data', { exact: true }).count(), 0)
   assert.equal(await account.count(), 0)
   await workspace.getByRole('heading', { name: 'Community Pantry Distribution', exact: true }).waitFor()
+  const eventCover = workspace.locator('.workspace-event-feature img')
+  await page.waitForFunction(() => document.querySelector('[data-fbla-demo] .workspace-event-feature img')?.src.startsWith('data:image/jpeg;base64,'))
+  await assertSampleCover(eventCover)
   await workspace.getByRole('button', { name: 'Fresh Produce Sort' }).waitFor()
   await workspace.getByRole('button', { name: 'Neighborhood Delivery' }).waitFor()
   await workspace.getByRole('button', { name: 'Review 2 submissions' }).waitFor()
@@ -318,7 +367,7 @@ try {
   assert.equal(realStatus.signedIn, false)
   assert.equal(realStatus.guestAvailable, false)
   await assert.rejects(access(join(userData, 'guest-workspace.sqlite')), { code: 'ENOENT' })
-  console.log('FBLA demo passed in Electron: paced setup, click cancellation, centered username dialog, populated views, month navigation, keyboard quick-edit, saved shifts in Calendar and Agenda, draft creation on empty and filled days, and offline data isolation.')
+  console.log('FBLA demo passed in Electron: paced setup, cancelable cover drag and saved image, click cancellation, centered username dialog, populated views, month navigation, keyboard quick-edit, saved shifts in Calendar and Agenda, draft creation on empty and filled days, and offline data isolation.')
 } finally {
   await app.close()
   await rm(userData, { recursive: true, force: true })

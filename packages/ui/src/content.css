@@ -94,6 +94,26 @@
     transform-origin: 7px 7px;
     transition: transform 120ms ease-out;
   }
+  .ov-demo-pointer__drag {
+    position: absolute;
+    inset: 12px auto auto 11px;
+  }
+  .ov-demo-pointer__drag > img {
+    display: block;
+    box-sizing: border-box;
+    width: 52px;
+    height: 34px;
+    max-width: none;
+    object-fit: cover;
+    border: 1px solid rgb(255 255 255 / 90%);
+    border-radius: 4px;
+    box-shadow: 0 2px 7px rgb(18 25 38 / 23%);
+  }
+  .ov-demo-pointer__copy {
+    position: absolute;
+    left: -6px;
+    bottom: -3px;
+  }
   .ov-demo-pointer__pulse {
     position: absolute;
     inset: -8px auto auto -8px;

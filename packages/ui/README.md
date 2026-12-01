@@ -235,7 +235,10 @@ anchored to that point. Optional `travelMs` synchronizes curved travel with the
 walkthrough's actions. Either the OS preference or `reduceMotion` skips travel
 and press scaling, retaining a brief opacity cue. The compact SVG has an ink
 arrow, white edge, and soft violet halo. It accepts `className` and never
-intercepts input. Glass and transparency settings do not apply.
+intercepts input. Set `dragImage` to carry a 52 × 34 pixel thumbnail and a
+green copy badge with the same hotspot. The pointer stays upright during
+dragging. The caller owns drop behavior, validation, and persistence. Glass
+and transparency settings do not apply.
 
 ### Record rows and dialogs
 

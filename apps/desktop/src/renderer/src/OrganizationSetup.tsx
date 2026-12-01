@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { Button, DemoPointer, Field, FileUpload, TideRibbons, useOvelleSettings, WorkspaceFolio } from '@ovelle/ui'
 import { useDemoPlayback } from './demo-playback'
+import demoCover from './assets/demo-pantry-cover.jpg'
 import { addressLimit, useAddressSuggestions } from './onboarding-address'
 import './organization-setup.css'
 import './account-setup.css'
@@ -34,6 +35,14 @@ const sampleDetails = {
   officeAddress: '420 Harbor Ave, Tampa, FL', firstProgram: 'Community Pantry Distribution',
   eventAddress: '128 Market St, Tampa, FL', description: 'Pack and distribute groceries for neighborhood families.',
 }
+const demoCoverName = 'Pantry volunteers.jpg'
+
+function demoCoverFile() {
+  // The packaged renderer embeds this JPEG so a demo never has to fetch a file URL.
+  const bytes = Uint8Array.from(atob(demoCover.slice('data:image/jpeg;base64,'.length)), char => char.charCodeAt(0))
+  return new File([bytes], demoCoverName, { type: 'image/jpeg' })
+}
+
 const groups: readonly (readonly Detail[])[] = [['name', 'contactEmail', 'officeAddress'], ['firstProgram', 'eventAddress']]
 
 function fieldError(key: Detail, raw: string) {
@@ -90,12 +99,15 @@ export default function OrganizationSetup(props: Props) {
   }
   const pointer = useDemoPlayback({
     root: setup, enabled: demoPlaying, step, reduceMotion,
-    play: async pointAt => {
+    play: async ({ pointAt, dropFile }) => {
       if (step < 2) {
         for (const key of groups[step]) {
           await pointAt(`#${inputPrefix}-${key}`, { value: sampleDetails[key], update: value => update(key, value) })
         }
-        if (step === 1) await pointAt(`#${inputPrefix}-description`, { value: sampleDetails.description, update: setDescription })
+        if (step === 1) {
+          await pointAt(`#${inputPrefix}-description`, { value: sampleDetails.description, update: setDescription })
+          await dropFile('[data-demo-cover] label', { file: demoCoverFile(), preview: demoCover, ready: '[data-demo-cover-ready]' })
+        }
       }
       await pointAt('[data-setup-forward]')
     },
@@ -365,7 +377,8 @@ export default function OrganizationSetup(props: Props) {
             })}
             {step === 1 && <>
               <label className="organization-setup__extra"><span className="organization-setup__extra-label">Description <small>(optional)</small></span><textarea id={`${inputPrefix}-description`} value={description} maxLength={2000} rows={2} aria-invalid={!!descriptionError || undefined} aria-describedby={descriptionError ? `${inputPrefix}-description-error` : undefined} onChange={event => { setDescription(event.target.value); setDescriptionError('') }} />{descriptionError && <span id={`${inputPrefix}-description-error`} role="alert">{descriptionError}</span>}</label>
-              <div className="organization-setup__extra"><span className="organization-setup__extra-label">Event cover <small>(optional)</small></span>
+              <div className="organization-setup__extra" data-demo-cover={demoPlaying || undefined}
+                data-demo-cover-ready={demoPlaying && !!banner && bannerName === demoCoverName || undefined}><span className="organization-setup__extra-label">Event cover <small>(optional)</small></span>
                 <FileUpload label="Banner image" hint="JPEG, PNG or WebP · up to 20 MB" accept="image/jpeg,image/png,image/webp" fileName={bannerName} error={bannerError} onFile={chooseBanner} onInvalidDrop={() => { bannerVersion.current++; setBannerLoading(false); setBannerError('Drop one image at a time.') }} />
               </div>
               {banner && <Button variant="quiet" className="organization-setup__upload-remove" onClick={() => { bannerVersion.current++; setBanner(null); setBannerName(''); setBannerLoading(false); setBannerError('') }}>Remove banner</Button>}

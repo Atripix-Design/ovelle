@@ -41,7 +41,7 @@ export function DemoAuth() {
   const [busy, setBusy] = useState(false)
   const pointer = useDemoPlayback({
     root, step: 0, enabled: playing, reduceMotion,
-    play: async pointAt => {
+    play: async ({ pointAt }) => {
       await pointAt('#demo-username', { value: demoUsername, update: setUsername })
       await pointAt('[type="submit"]')
     },
