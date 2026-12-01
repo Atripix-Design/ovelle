@@ -241,5 +241,36 @@ try {
   await pinned.waitFor({state:'detached'});
   assert.equal(await page.locator('#workflow .home-workflow-excerpt').count(), 1);
   await page.close();
+  // A 1920px-wide display at 150% scaling exposes 1280 CSS px before browser chrome.
+  const scaled = await browser.newPage({
+    viewport: {width:1280,height:620}, deviceScaleFactor:1.5, reducedMotion:'no-preference',
+  });
+  await scaled.goto(base);
+  const scaledWorkflow = scaled.locator('#workflow .ov-pinned-workflow');
+  const scaledPinned = scaledWorkflow.locator(':scope > .ov-pinned-viewport');
+  await scaled.locator('#workflow [data-pinned]').waitFor({timeout:3000});
+  await scaled.evaluate(() => document.fonts.ready);
+  for (const [progress, stage] of [[.15,'find'], [.5,'enrich'], [.85,'follow-up']]) {
+    await scaledWorkflow.evaluate((node, progress) => {
+      const box = node.getBoundingClientRect();
+      scrollTo(0, scrollY + box.top + (box.height - innerHeight) * progress);
+    }, progress);
+    await scaled.waitForFunction(({progress, stage}) => {
+      const {dataset} = document.querySelector('#workflow [data-pinned]');
+      return dataset.stage === stage && Math.abs(Number(dataset.progress) - progress) < .002;
+    }, {progress, stage});
+    assert.ok(await scaledPinned.evaluate(node => {
+      const bounds = node.getBoundingClientRect();
+      return Math.abs(bounds.top) < 1 && Array.from(node.children).every(child => {
+        const box = child.getBoundingClientRect();
+        return box.top >= bounds.top && box.bottom <= bounds.bottom;
+      });
+    }), `Scaled pinned viewport fits the ${stage} content`);
+  }
+  await scaled.emulateMedia({reducedMotion:'reduce'});
+  await scaled.locator('#workflow [data-pinned]').waitFor({state:'detached'});
+  await scaledWorkflow.getByRole('button', {name:'Partners', exact:true}).click();
+  assert.equal(await scaledWorkflow.getAttribute('data-stage'), 'find', 'Manual steps still work with Reduce Motion');
+  await scaled.close();
   console.log('Ovelle website layout, photo transitions, read-only angled workspace excerpts, photo credits and existing download and workflow interactions verified');
 } finally { await browser.close(); }

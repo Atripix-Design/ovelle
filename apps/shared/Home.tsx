@@ -89,7 +89,7 @@ export default function Home({ desktop = false, emailSender, loadReleases, addit
       </WorkspaceExcerpt>
       <div className="home-demo-action"><IconAction material="liquid-glass" label="See Ovelle in action" onClick={() => scrollToSection('workflow')}/><Button material="liquid-glass" variant="secondary" onClick={() => scrollToSection("workflow")}>See Ovelle in action</Button></div>
     </section>
-    <div id="workflow" tabIndex={-1} className="home-workflow-anchor"><PinnedWorkflow renderWalkthrough={renderHomeWalkthrough}/></div>
+    <div id="workflow" tabIndex={-1} className="home-workflow-anchor"><PinnedWorkflow minPinnedViewportHeight={600} renderWalkthrough={renderHomeWalkthrough}/></div>
     <section id="connected" tabIndex={-1} className="home-connected">
       <header className="home-story-heading">
         <h2>Your volunteer program, in one place.</h2>
