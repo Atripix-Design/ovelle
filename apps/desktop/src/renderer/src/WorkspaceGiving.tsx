@@ -80,7 +80,7 @@ function GivingDialog({ organizationId, request, onClose, onSaved }: { organizat
   </RecordDialog>
 }
 
-export function WorkspaceGiving({ organizationId, request }: { organizationId:string; request:Request }) {
+export function WorkspaceGiving({ organizationId, request, onOpenOrganization }: { organizationId:string; request:Request; onOpenOrganization:()=>void }) {
   const [data,setData] = useState<{records:GivingRecord[];truncated:boolean}|null>(null)
   const [loading,setLoading] = useState(true), [error,setError] = useState(''), [revision,setRevision] = useState(0)
   const [dialog,setDialog] = useState(false)
@@ -112,7 +112,7 @@ export function WorkspaceGiving({ organizationId, request }: { organizationId:st
           </div>
           {visible.length ? <ul className="workspace-record-list" aria-label="Donations">{visible.map(item=><li key={item.id}><RecordRow title={item.supporter} subtitle={`${item.fund} · ${item.status === 'scheduled' ? scheduleDetails(item) : displayDate(item.date)}${item.squareCheckedThrough ? ` · Square match checked ${displayDate(item.squareCheckedThrough.slice(0,10))}` : ''}${item.stripeCheckedThrough ? ` · Stripe match checked ${dateFormat.format(new Date(item.stripeCheckedThrough*1000))}` : ''}`} details={money.format(item.amountCents/100)} actions={<div className="giving-record-actions"><span className="workspace-state" data-state={item.status === 'received'?'approved':'pending'}>{item.scheduleEndedAt!=null?'ended':item.status}</span>{item.status==='scheduled' && item.scheduleEndedAt==null && <Button size="compact" variant="quiet" aria-haspopup="dialog" onClick={()=>setEnding(item)}>End schedule</Button>}</div>} /></li>)}</ul> : <p className="workspace-section-empty">{records.length ? 'No donations match this filter.' : 'No donations recorded yet.'}</p>}
         </section>
-        <section className="workspace-panel"><div className="workspace-panel-head"><div><h2>Funds</h2><p>Totals by designation</p></div></div>
+        <section className="workspace-panel"><div className="workspace-panel-head"><div><h2>Funds</h2><p>Totals by designation</p></div><Button size="compact" variant="quiet" onClick={onOpenOrganization}>Open organization</Button></div>
           {funds.length ? <ul className="workspace-record-list" aria-label="Funds">{funds.map(fund=>{const items=records.filter(item=>item.fund===fund);return <li key={fund}><RecordRow title={fund} details={`${total(items,'received')} received · ${total(items,'pledged')} pledged`} /></li>})}</ul> : <p className="workspace-section-empty">Funds appear when you add a donation.</p>}
         </section>
       </>}
