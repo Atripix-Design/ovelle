@@ -17,6 +17,8 @@ const stateDir = join(home, 'Library', 'Application Support', 'Ovelle Developmen
 const gatePath = join(home, 'Library', 'Application Support', '@ovelle', 'desktop', 'development-updater', 'gate.sock')
 const trustedKeyPath = join(stateDir, 'release-signing-public.pem')
 const ghPath = '/opt/homebrew/bin/gh'
+// This opt-in comes from the user's local LaunchAgent, not from release metadata.
+const quitForUpdates = process.env.OVELLE_DEVELOPMENT_AUTO_QUIT === '1'
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 function command(file, args, timeout = 60000) {
   try { return execFileSync(file, args, { encoding: 'utf8', timeout, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }).trim() }
@@ -35,6 +37,19 @@ function download(tag, name, path, timeoutSeconds) {
 function running() {
   const executable = join(appPath, 'Contents', 'MacOS', 'Ovelle')
   return command('/bin/ps', ['-axo', 'command=']).split('\n').some(line => { const value = line.trim(); return value === executable || value.startsWith(executable + ' ') })
+}
+function quitAppNormally() {
+  command('/usr/bin/osascript', ['-l', 'JavaScript', '-e', `
+    ObjC.import('AppKit');
+    const apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier('com.ovelle.desktop');
+    const expected = ObjC.unwrap($.NSHomeDirectory()) + '/Applications/Ovelle.app';
+    for (let index = 0; index < Number(apps.count); index++) {
+      const app = apps.objectAtIndex(index);
+      if (ObjC.unwrap(app.bundleURL.path) === expected && !app.terminate) {
+        throw new Error('Ovelle declined the normal quit request');
+      }
+    }
+  `])
 }
 function resumeApp() {
   command('/usr/bin/open', ['-g', '-a', appPath])
@@ -126,7 +141,7 @@ async function oneUpdate() {
     packageAsset(release, tag, data)
     const image = await verifiedDownload(tag, data, temp)
     const restart = await restartReadiness(installed)
-    if (!restart.safe) {
+    if (!restart.safe && !quitForUpdates) {
       if (image.downloaded) console.log(`Downloaded verified development revision ${sha}; waiting for a safe restart.`)
       return
     }
@@ -147,15 +162,16 @@ async function oneUpdate() {
     command('/usr/bin/lipo', ['-verify_arch', 'arm64', join(candidate, 'Contents', 'MacOS', 'Ovelle')])
     if (head() !== sha) throw Error('Development advanced during download')
     const finalRestart = await restartReadiness(installed)
-    if (!finalRestart.safe || (!restart.running && finalRestart.running)) {
+    if ((!finalRestart.safe && !quitForUpdates) || (!restart.running && finalRestart.running)) {
       console.log('The app became busy; update deferred.')
       return
     }
     const wasRunning = finalRestart.running
     if (wasRunning) {
-      const ready = await gate('prepare')
-      if (ready?.ready !== true) { console.log('The app became busy; update deferred.'); return }
+      const ready = finalRestart.safe && (await gate('prepare'))?.ready === true
+      if (!ready && !quitForUpdates) { console.log('The app became busy; update deferred.'); return }
       shouldRestart = true
+      if (!ready) quitAppNormally()
       for (let i = 0; i < 60 && running(); i++) await pause(500)
       if (running()) throw Error('The app did not exit; no files were replaced')
     } else if (running()) throw Error('The app started while preparing the update')

@@ -58,3 +58,9 @@ state. An idle directory or schedule can restart while its window is in the
 background. Setup drafts, editors, dialogs, and native workflow commands defer
 replacement. A previously running app reopens in the background, and the
 previous bundle is retained for recovery.
+
+An owner can opt in on a specific Mac by setting
+`OVELLE_DEVELOPMENT_AUTO_QUIT=1` in that LaunchAgent. After package verification,
+the updater can request a normal macOS quit even when the app's restart gate
+declines. A declined quit leaves the installed bundle in place. Enable this
+only when app drafts can be discarded during an update.
