@@ -1,7 +1,7 @@
 import type { DemoWorkspace } from "../../contracts/workflow";
 import { WorkspaceGiving } from "./WorkspaceGiving";
 import { useEffect, useRef, useState } from "react";
-import { Button, EmptyState, Field, LaunchView, LoadingBoundary, RecordRow, workspaceIcons, glassVariables, useOvelleSettings } from "@ovelle/ui";
+import { Button, EmptyState, Field, LaunchView, LoadingBoundary, RecordRow, Select, workspaceIcons, glassVariables, useOvelleSettings } from "@ovelle/ui";
 import ScheduleEditor from "./ScheduleEditor";
 import ReadinessEvidence from "./ReadinessEvidence";
 import ReadinessIntake from "./ReadinessIntake";
@@ -19,6 +19,7 @@ import type { DirectoryReview, EventDraft, Shift, TodayData, Volunteer } from ".
 import { WorkspaceAdministration } from "./WorkspaceAdministration";
 import type { Structure } from "./WorkspaceAdministration";
 import { WorkspaceHours } from "./WorkspaceHours";
+import { WorkspaceScopeField } from "./WorkspaceScopeField";
 import type { Hours } from "./WorkspaceHours";
 import { VolunteerProfile } from "./VolunteerProfile";
 import "./workspace.css";
@@ -149,6 +150,8 @@ export default function LiveWorkspace({ demo }: {
   const [organizations, setOrganizations] = useState<Named[]>([]),
     [programs, setPrograms] = useState<Named[]>([]),
     [locations, setLocations] = useState<Named[]>([]);
+  const [programsReady, setProgramsReady] = useState(false);
+  const [locationsReady, setLocationsReady] = useState(false);
   const [org, setOrg] = useState(""),
     [program, setProgram] = useState(""),
     [location, setLocation] = useState("");
@@ -269,6 +272,8 @@ export default function LiveWorkspace({ demo }: {
   useEffect(() => {
     let active = true;
     if (!demoMode && org && initialScope.current?.organizationId !== org) initialScope.current = storedScope(org);
+    setProgramsReady(false);
+    setLocationsReady(false);
     setPrograms([]);
     setLocations([]);
     setProgram("");
@@ -281,6 +286,7 @@ export default function LiveWorkspace({ demo }: {
       .then((data) => {
         if (active) {
           setPrograms(data.programs);
+          setProgramsReady(true);
           const preferred = initialScope.current?.organizationId === org ? initialScope.current.programId : '';
           if (data.programs.some(item => item.id === preferred)) setProgram(preferred);
           else if (data.programs.length === 1) setProgram(data.programs[0].id);
@@ -295,6 +301,7 @@ export default function LiveWorkspace({ demo }: {
   }, [workflowRequest, org, scopeRevision]);
   useEffect(() => {
     let active = true;
+    setLocationsReady(false);
     setLocations([]);
     setLocation("");
     if (!workflowRequest || !org || !program) return;
@@ -306,6 +313,7 @@ export default function LiveWorkspace({ demo }: {
       .then((data) => {
         if (active) {
           setLocations(data.locations);
+          setLocationsReady(true);
           const preferred = initialScope.current?.organizationId === org && initialScope.current.programId === program ? initialScope.current.locationId : '';
           const chosen = data.locations.some(item => item.id === preferred) ? preferred : data.locations.length === 1 ? data.locations[0].id : '';
           if (chosen) { setLocation(chosen); if (!demoMode) rememberScope(org, program, chosen); }
@@ -488,6 +496,20 @@ export default function LiveWorkspace({ demo }: {
       setError("Location creation could not be confirmed. Retry the same request to avoid a duplicate.");
     } finally { locationInFlight.current = false; setMutating(false); }
   };
+  const createProgram = async () => {
+    if (!org || !newProgram.trim()) return;
+    setMutating(true);
+    setError('');
+    // Keep the same command when the previous response could not be confirmed.
+    const command = pendingProgram.current ?? { organizationId: org, name: newProgram.trim(), key: crypto.randomUUID() };
+    pendingProgram.current = command;
+    try {
+      await request({ operation: 'createProgram', organizationId: command.organizationId, name: command.name, idempotencyKey: command.key });
+      pendingProgram.current = null;
+      setNewProgram('');
+      setScopeRevision(value => value + 1);
+    } catch (error) { setError(message(error)); } finally { setMutating(false); }
+  };
   const signIn = async (intent?: 'create') => {
     if (!api) return;
     setMutating(true);
@@ -568,6 +590,46 @@ export default function LiveWorkspace({ demo }: {
     setScreen(view);
   };
 
+  // Changing the dataset also invalidates any open record or draft in it.
+  const clearScopedSelection = () => {
+    setShift("");
+    setSelectedShift(null);
+    setAddingShift(false);
+    setUseEventDraft(false);
+    setDraft(null);
+    setAddingVolunteer(false);
+    setPersonId("");
+    setSubmissionId("");
+    setReadinessFilter({});
+    setError("");
+  };
+  const chooseOrganization = (id: string) => {
+    if (id === org) return;
+    clearScopedSelection();
+    setOrg(id);
+    setProgramsReady(false);
+    setPrograms([]);
+    setProgram("");
+    setLocationsReady(false);
+    setLocations([]);
+    setLocation("");
+    if (screen === "person") setScreen("directory");
+  };
+  const chooseProgram = (id: string) => {
+    if (id === program) return;
+    clearScopedSelection();
+    setProgram(id);
+    setLocationsReady(false);
+    setLocations([]);
+    setLocation("");
+  };
+  const chooseLocation = (id: string) => {
+    if (id === location) return;
+    clearScopedSelection();
+    setLocation(id);
+    if (!demoMode) rememberScope(org, program, id);
+  };
+
   const openShiftById = (id: string, destination: "roster" | "coverage" | "readiness" = "roster") => {
     setShift(id);
     setSelectedShift(previous => previous?.id === id ? previous : null);
@@ -627,6 +689,47 @@ export default function LiveWorkspace({ demo }: {
       demoHeading.current?.focus({ preventScroll: true });
     }
   }, [demoMode, hasWorkspace]);
+  const scopeLocked = mutating || locationPending || !!pendingProgram.current;
+  const programAndLocation = org && programs.length > 0 ? (
+    <div className="workspace-context-fields" role="group" aria-label="Program and service location">
+      {programs.length > 0 && <WorkspaceScopeField label="Program" value={program} items={programs}
+        disabled={scopeLocked} onChange={chooseProgram} />}
+      {program && locations.length > 0 && <WorkspaceScopeField label="Service location" value={location} items={locations}
+        disabled={scopeLocked} onChange={chooseLocation} />}
+    </div>
+  ) : null;
+  const scopeSetup = org && (
+    programsReady && programs.length === 0 ? (
+      <section className="workspace-panel workspace-context-setup" aria-label="Set up a program">
+        <Field label="Program title" value={newProgram} maxLength={120} material="solid"
+          disabled={scopeLocked} onChange={event => setNewProgram(event.target.value)} />
+        <Button size="compact" disabled={busy || !newProgram.trim()} onClick={() => void createProgram()}>
+          {pendingProgram.current ? 'Retry adding program' : 'Add program'}
+        </Button>
+      </section>
+    ) : program && locationsReady && locations.length === 0 ? (
+      <section className="workspace-panel workspace-context-setup" aria-label="Set up a service location">
+        <Field label="Service location name" value={locationName} maxLength={120} material="solid"
+          hint="This can be different from your home office."
+          disabled={scopeLocked} onChange={event => setLocationName(event.target.value)} />
+        <Button size="compact" disabled={busy || !locationName.trim()} onClick={() => void createLocation()}>
+          {locationPending ? "Retry adding location" : "Add location"}
+        </Button>
+      </section>
+    ) : null
+  );
+  const tabs = views.length > 1 && screen !== "person" && (
+    <nav className="workflow-tabs workspace-tabs" aria-label={`${label} views`}>
+      {views.filter(([view]) => view !== "person" && !["intake", "duplicates", "groups", "access", "data-operations"].includes(view)).map(([view, title]) => (
+        <button type="button" key={view} aria-current={tab === view ? "page" : undefined}
+          disabled={busy} onClick={() => navigate(view)}>{title}</button>
+      ))}
+    </nav>
+  );
+  const shiftFocused = Boolean(shift) && (screen === "roster" || screen === "coverage");
+  const readinessFocused = Boolean(readinessFilter.personId || readinessFilter.occurrenceId);
+  const scheduleContext = page === "schedule" && needsScope && (!scoped || !shiftFocused);
+  const readinessContext = screen === "readiness" && (!scoped || !readinessFocused);
   const handoffInProgress = launchPhase === "fading";
   const workspace = holdingLaunch ? null : (
     <div className="workflow-app" data-fbla-demo={demoMode || undefined} data-workspace={hasWorkspace || undefined} data-organization-setup={settingUp || previewOpen || undefined}
@@ -635,10 +738,17 @@ export default function LiveWorkspace({ demo }: {
       <header className="workflow-topbar" data-ovelle-theme={settingUp || previewOpen ? "light" : undefined}
         style={settingUp || previewOpen ? glassVariables(glassFrost) : undefined}
         data-reduce-transparency={reduceTransparency || undefined}>
-        {hasWorkspace && organization
-          ? <><strong className="workflow-brand workspace-wordmark">ovelle</strong><strong className="workspace-organization" title={organization.name}>{organization.name}</strong>
-              {locationLabel && <span className="workspace-top-scope" title={locationLabel}>{locationLabel}</span>}</>
-          : <strong className="workflow-brand">ovelle</strong>}
+        {hasWorkspace ? <>
+          <strong className="workflow-brand workspace-wordmark">ovelle</strong>
+          {organizations.length > 1 || !organization
+            ? <div className="workspace-organization-switcher">
+              <Select label="Organization" className="workspace-organization-control" material="solid"
+                value={org} disabled={scopeLocked} onValueChange={chooseOrganization}
+                options={[{ value: "", label: "Choose organization", disabled: true },
+                  ...organizations.map(item => ({ value: item.id, label: item.name }))]} />
+            </div>
+            : <strong className="workspace-organization" title={organization.name}>{organization.name}</strong>}
+        </> : <strong className="workflow-brand">ovelle</strong>}
         {!demoMode && __OVELLE_ONBOARDING_PREVIEW__ && !settingUp && (
           <button type="button" className="text-action" ref={previewButton} disabled={!previewOpen && busy}
             onClick={previewOpen ? closePreview : () => setPreviewOpen(true)}>
@@ -708,109 +818,31 @@ export default function LiveWorkspace({ demo }: {
                 New volunteer
               </Button>}
             </div>
-            {screen === 'today' && org && programs.length === 0 && <section className="workflow-card"><h2>Set up a program</h2><p>Add a program when you’re ready to organize an event.</p><Button variant="secondary" onClick={() => navigate('administration')}>Add a program</Button></section>}
+            {hoursScreen
+              ? <div className="workspace-hours-context">{tabs}{programAndLocation}</div>
+              : tabs}
+            {scheduleContext && (programAndLocation || (screen === "schedule" && scoped)) && (
+              <div className="workspace-schedule-toolbar">
+                {programAndLocation}
+                {screen === "schedule" && scoped && <div className="workspace-view-switch" role="group" aria-label="Calendar display">
+                  <Button size="compact" variant={scheduleView === "week" ? "secondary" : "quiet"} aria-pressed={scheduleView === "week"} onClick={() => setScheduleView("week")}>Week</Button>
+                  <Button size="compact" variant={scheduleView === "agenda" ? "secondary" : "quiet"} aria-pressed={scheduleView === "agenda"} onClick={() => setScheduleView("agenda")}>Agenda</Button>
+                </div>}
+              </div>
+            )}
+            {readinessContext && programAndLocation && (
+              <div className="workspace-review-context">{programAndLocation}</div>
+            )}
+            {screen === "directory" && <VolunteerDirectory volunteers={volunteers} reviews={directoryReviews}
+              context={programAndLocation} scoped={scoped} loading={loading} truncated={Boolean(cursor)}
+              onOpen={person => openPerson(person.id)}
+              onReadiness={person => { setPersonId(person.id); setPersonReturn("directory"); navigate("readiness"); setReadinessFilter({ personId: person.id }); }}
+              onMore={() => void loadMore()} />}
+            {needsScope && scopeSetup}
             {onboardingEvent && screen === "schedule" && <EventDraftCard event={onboardingEvent} onSchedule={() => openConstructor(true)} />}
-            {views.length > 1 && (screen !== "person") && <nav className="workflow-tabs workspace-tabs" aria-label={`${label} views`}>
-              {views.filter(([view]) => view !== "person" && !["intake", "duplicates", "groups", "access", "data-operations"].includes(view)).map(([view, title]) => (
-                <button type="button" key={view} aria-current={tab === view ? "page" : undefined}
-                  disabled={busy} onClick={() => navigate(view)}>{title}</button>
-              ))}
-            </nav>}
-            {(needsScope || organizations.length > 1) && <details className="workspace-scope" open={!scoped || undefined}>
-              <summary>{organization ? "Workspace scope" : "Choose organization"}</summary>
-            <section className="workflow-card live-selectors">
-              <label>
-                Organization
-                <select
-                  value={org}
-                  disabled={busy || locationPending || !!pendingProgram.current}
-                  onChange={(e) => {
-                    setOrg(e.target.value);
-                    setProgram("");
-                    setLocation("");
-                    setShift("");
-                    setSelectedShift(null);
-                    setDraft(null);
-                    setSubmissionId("");
-                  }}
-                >
-                  <option value="">Choose organization</option>
-                  {organizations.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {programs.length === 0 && org && <div>
-                <label>Program title <input value={newProgram} maxLength={120} disabled={busy || !!pendingProgram.current} onChange={event => setNewProgram(event.target.value)} /></label>
-                <Button disabled={busy || !newProgram.trim()} onClick={async () => {
-                  setMutating(true); setError('');
-                  const command = pendingProgram.current ?? { organizationId: org, name: newProgram.trim(), key: crypto.randomUUID() };
-                  pendingProgram.current = command;
-                  try {
-                    await request({ operation: 'createProgram', organizationId: command.organizationId, name: command.name, idempotencyKey: command.key });
-                    pendingProgram.current = null;
-                    setNewProgram(''); setScopeRevision(value => value + 1);
-                  } catch (error) { setError(message(error)); } finally { setMutating(false); }
-                }}>{pendingProgram.current ? 'Retry adding program' : 'Add program'}</Button>
-              </div>}
-              <label>
-                Program
-                <select
-                  value={program}
-                  disabled={!org || busy || locationPending}
-                  onChange={(e) => {
-                    setProgram(e.target.value);
-                    setLocation("");
-                    setShift("");
-                    setSelectedShift(null);
-                    setDraft(null);
-                    setSubmissionId("");
-                  }}
-                >
-                  <option value="">Choose program</option>
-                  {programs.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Location
-                <select
-                  value={location}
-                  disabled={!program || busy}
-                  onChange={(e) => {
-                    setLocation(e.target.value);
-                    if (!demoMode && e.target.value) rememberScope(org, program, e.target.value);
-                    setShift("");
-                    setSelectedShift(null);
-                    setDraft(null);
-                    setSubmissionId("");
-                  }}
-                >
-                  <option value="">Choose location</option>
-                  {locations.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {org && program && locations.length === 0 && <div>
-                <p>Add a service location to schedule volunteer work. This can be different from your home office.</p>
-                <Field label="Service location name" value={locationName} maxLength={120} material="solid"
-                  disabled={busy || locationPending} onChange={event => setLocationName(event.target.value)} />
-                <Button size="compact" disabled={busy || !locationName.trim()} onClick={() => void createLocation()}>
-                  {locationPending ? "Retry adding location" : "Add location"}
-                </Button>
-              </div>}
-            </section>
-            </details>}
             {screen === "today" && <WorkspaceToday data={todayWork} scoped={scoped} event={onboardingEvent}
-              navigate={navigate} openShift={openShift} createShift={() => openConstructor()} scheduleEvent={() => openConstructor(true)} locationName={locationLabel} banner={todayBanner} />}
+              navigate={navigate} openShift={openShift} createShift={() => openConstructor()} scheduleEvent={() => openConstructor(true)}
+              locationName={locationLabel} banner={todayBanner} context={programAndLocation} scopeSetup={scopeSetup} />}
             {screen === "giving" && (demo
               ? <WorkspaceGiving giving={demo.scope.giving} onOpenOrganization={() => navigate("administration")} />
               : <section className="workspace-panel workspace-giving-unavailable">
@@ -841,20 +873,14 @@ export default function LiveWorkspace({ demo }: {
               onSaved={person => { setAddingVolunteer(false); setRevision(value => value + 1); openPerson(person.id); }} />}
             {needsScope && (!scoped ? (
               <EmptyState className="workspace-empty" material="solid" align="start" title={emptyWorkspaceTitle[screen] ?? "No records to show"}>
-                Choose a program and location in Workspace scope to continue.
+                {!org ? "Choose an organization in the top bar to continue."
+                  : !program ? "Choose or add a program to continue."
+                  : "Choose or add a service location to continue."}
               </EmptyState>
-            ) : !hoursScreen && screen !== "person" && (
+            ) : !hoursScreen && screen !== "person" && screen !== "directory" && (
               <LoadingBoundary loading={loading} label="Loading workflow">
                 <section className="workflow-card workspace-record-panel">
-                  {screen === "directory" && <VolunteerDirectory volunteers={volunteers} reviews={directoryReviews} truncated={Boolean(cursor)}
-                    onOpen={person => openPerson(person.id)}
-                    onReadiness={person => { setPersonId(person.id); setPersonReturn("directory"); navigate("readiness"); setReadinessFilter({ personId: person.id }); }}
-                    onMore={() => void loadMore()} />}
                   {(screen === "schedule" || screen === "opportunities") && <>
-                    {screen === "schedule" && <nav className="workspace-view-switch" aria-label="Calendar display">
-                      <Button size="compact" variant={scheduleView === "week" ? "secondary" : "quiet"} aria-pressed={scheduleView === "week"} onClick={() => setScheduleView("week")}>Week</Button>
-                      <Button size="compact" variant={scheduleView === "agenda" ? "secondary" : "quiet"} aria-pressed={scheduleView === "agenda"} onClick={() => setScheduleView("agenda")}>Agenda</Button>
-                    </nav>}
                     {screen === "schedule" && scheduleView === "week" ? <ScheduleWeek week={week} entries={shifts} selectedId={selectedShift?.id} onWeekChange={setWeek} onOpen={selectOccurrence} />
                       : shifts.length ? <ShiftRows entries={shifts} onOpen={selectOccurrence} /> : <EmptyState material="solid" align="start" title="No shifts scheduled" />}
                   </>}
@@ -863,9 +889,9 @@ export default function LiveWorkspace({ demo }: {
                       <RecordRow title={selectedShift.title} subtitle={`${displayTime(selectedShift.startsAt)} · ${locationLabel}`}
                         leading={<WorkspaceRecordIcon icon={workspaceIcons.schedule} />}
                         actions={<>
-                          <Button size="compact" variant="secondary" onClick={() => openShift(selectedShift, "roster")}>Roster</Button>
-                          <Button size="compact" variant="secondary" onClick={() => openShift(selectedShift, "coverage")}>Coverage</Button>
-                          <Button size="compact" variant="secondary" onClick={() => openShift(selectedShift, "readiness")}>Readiness</Button>
+                          {screen !== "roster" && <Button size="compact" variant="secondary" onClick={() => openShift(selectedShift, "roster")}>Roster</Button>}
+                          {screen !== "coverage" && <Button size="compact" variant="secondary" onClick={() => openShift(selectedShift, "coverage")}>Coverage</Button>}
+                          {screen !== "readiness" && <Button size="compact" variant="secondary" onClick={() => openShift(selectedShift, "readiness")}>Readiness</Button>}
                           {screen !== "schedule" && <Button size="compact" variant="quiet" onClick={() => { setWeek(startOfWeek(new Date(selectedShift.startsAt))); navigate("schedule"); }}>Back to calendar</Button>}
                         </>} />
                     </div>
@@ -1223,7 +1249,7 @@ export default function LiveWorkspace({ demo }: {
                         )}
                       </>
                     ))}
-                  {cursor && screen !== "directory" && (
+                  {cursor && (
                     <p>
                       More results are available; pagination is not yet
                       implemented in this view.

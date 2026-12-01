@@ -31,7 +31,7 @@ export function ScheduleWeek<T extends CalendarEntry>({ week, entries, selectedI
         </div>
       </div>
       {entries.length === 0 && <p role="status" className="workspace-week-empty">No shifts scheduled</p>}
-      <div className="workspace-week-days" aria-label="Weekly schedule">
+      <div className="workspace-week-days" role="region" aria-label="Weekly schedule" tabIndex={0}>
         {Array.from({ length: 7 }, (_, index) => {
           const date = shiftDay(week, index)
           const next = shiftDay(week, index + 1)

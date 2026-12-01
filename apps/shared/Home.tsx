@@ -59,6 +59,7 @@ export default function Home({ desktop = false, emailSender, loadReleases, addit
   const stars = useGitHubStars();
   const [releases, setReleases] = useState<DesktopRelease[]>([]), [loading, setLoading] = useState(!desktop || !!loadReleases), [releaseError, setReleaseError] = useState(false);
   useEffect(() => { if (desktop && !loadReleases) return; const controller = new AbortController(); const catalog = loadReleases ? loadReleases() : fetch('/api/releases', { signal: controller.signal }).then(async response => { if (!response.ok) throw new Error('catalog'); const result = await response.json(); if (!Array.isArray(result.releases)) throw new Error('catalog'); return result.releases as DesktopRelease[]; }); catalog.then(result => { if (!controller.signal.aborted) setReleases(result); }).catch(error => { if (error.name !== 'AbortError' && !controller.signal.aborted) setReleaseError(true); }).finally(() => { if (!controller.signal.aborted) setLoading(false); }); return () => controller.abort(); }, [desktop, loadReleases]);
+  const onSite = exampleRoster.filter(person => person.present).length;
   const links = [{ label: 'Home', href: '#home', current: true }, { label: 'Features', href: '#connected' }, { label: 'Download', href: '#download' }];
   return <OvelleProvider theme="light" glassFrost={35}><div className="home" data-environment={environment} onClick={event => { const anchor = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[href^="#"]'); if (anchor?.hash && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); scrollToSection(anchor.hash.slice(1)); } }}>
     <main id="home" tabIndex={-1}>
@@ -72,7 +73,10 @@ export default function Home({ desktop = false, emailSender, loadReleases, addit
         <div className="home-app-tabs">
           {excerptTabs.map(label => <span key={label} data-current={label === 'Day-of roster' || undefined}>{label}</span>)}
         </div>
-        <details className="home-app-scope"><summary>Workspace scope</summary></details>
+        <header className="home-app-roster-heading">
+          <h3>Riverside cleanup</h3>
+          <p>{onSite} on site · {exampleRoster.length - onSite} expected</p>
+        </header>
         <ul className="home-app-roster">
           {exampleRoster.map(({ name, role, present }) => <li className="home-app-row" key={name}>
             <div className="home-app-person"><strong>{name}</strong><span>{role} · ready</span></div>

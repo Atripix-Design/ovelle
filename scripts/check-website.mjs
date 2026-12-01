@@ -59,6 +59,10 @@ try {
     const preview = hero.locator('.home-app-excerpt');
     await hero.getByRole('img', { name: /day-of roster for Riverside cleanup/ }).waitFor();
     assert.equal(await preview.locator('img').count(), 0, 'The excerpt is not an image file');
+    const rosterHeading = preview.locator('.home-app-roster-heading');
+    assert.equal(await rosterHeading.locator('h3').innerText(), 'Riverside cleanup');
+    assert.equal(await rosterHeading.locator('p').innerText(), '2 on site · 1 expected');
+    assert.equal(await preview.locator('summary').count(), 0);
     assert.equal(await preview.locator('.home-app-row').count(), 3);
     assert.equal(await preview.locator('.home-app-row-action').count(), 3, 'The roster uses real controls as visual elements');
     const row = preview.locator('.home-app-row').first();

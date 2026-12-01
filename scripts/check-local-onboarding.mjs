@@ -408,10 +408,10 @@ try {
   await page.getByRole('button', { name: 'Schedule', exact: true }).click()
   await page.getByLabel('Program title').fill('Added later')
   await page.getByRole('button', { name: 'Add program' }).click()
-  await page.getByRole('option', { name: 'Added later' }).waitFor({ state: 'attached' })
+  await page.getByRole('group', { name: 'Program and service location' }).getByText('Added later', { exact: true }).waitFor()
   await page.getByLabel('Service location name').fill('Event venue')
   await page.getByRole('button', { name: 'Add location' }).click()
-  await page.getByRole('option', { name: 'Event venue' }).waitFor({ state: 'attached' })
+  await page.getByRole('group', { name: 'Program and service location' }).getByText('Event venue', { exact: true }).waitFor()
   // A guest can leave the app open beyond the hosted session ceiling. Concurrent
   // renderer requests must share one local renewal without losing the workspace.
   await app.evaluate(() => { const realNow = Date.now; Date.now = () => realNow() + 12 * 60 * 60 * 1000 + 5000 })
