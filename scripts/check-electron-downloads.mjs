@@ -19,7 +19,7 @@ try {
   await page.evaluate(() => window.ovelleDownloads.emailLink('reader@example.com'));
   const requests = await application.evaluate(() => globalThis.ovelleTestRequests);
   assert.equal(requests.length, 1);
-  assert.equal(requests[0].url, 'https://dev.ovelle.org/api/download-email');
+  assert.equal(requests[0].url, 'https://dev.ovelle.org/api/v1/download-email');
   assert.equal(requests[0].method, 'POST');
   assert.deepEqual(JSON.parse(requests[0].body), { email:'reader@example.com' });
   await page.getByRole('link', { name:'Download for Apple silicon', exact:true }).click();

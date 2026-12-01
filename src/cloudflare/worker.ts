@@ -13,8 +13,9 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url)
 
-    if (url.pathname === '/api/download-email') return sendDownloadEmail(request, env)
-    if (url.pathname === '/api/releases') return releaseCatalog(request, env)
+    // Keep legacy paths for installed clients until their retirement is reviewed.
+    if (url.pathname === '/api/v1/download-email' || url.pathname === '/api/download-email') return sendDownloadEmail(request, env)
+    if (url.pathname === '/api/v1/releases' || url.pathname === '/api/releases') return releaseCatalog(request, env)
     if (url.pathname.startsWith('/api/')) return new Response('Not found', { status: 404 })
 
     if (url.pathname === '/health') {

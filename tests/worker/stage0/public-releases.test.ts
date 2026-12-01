@@ -151,6 +151,9 @@ it('keeps public routing, health and assets separate and leaves Stage 0 disabled
   const first = vi.fn(async () => ({ ok: 1 }))
   const composed = { ...env, ASSETS: { fetch: assets }, DB: { prepare: () => ({ first }) } } as unknown as Parameters<typeof worker.fetch>[1]
   expect((await worker.fetch(request('/api/v1/auth/prelogin'), composed)).status).toBe(404)
+  expect((await worker.fetch(request('/api/v1/releases', 'POST'), composed)).status).toBe(405)
+  expect((await worker.fetch(request('/api/v1/download-email'), composed)).status).toBe(405)
+  expect((await worker.fetch(request('/api/v2/releases'), composed)).status).toBe(404)
   expect((await worker.fetch(request('/api/releases', 'POST'), composed)).status).toBe(405)
   expect((await worker.fetch(request('/api/download-email'), composed)).status).toBe(405)
   expect(await (await worker.fetch(request('/health'), composed)).json()).toEqual({ application: 'ovelle', environment: 'development', database: true })
@@ -159,6 +162,23 @@ it('keeps public routing, health and assets separate and leaves Stage 0 disabled
   expect(assets).not.toHaveBeenCalled()
   expect(await (await worker.fetch(request('/'), composed)).text()).toBe('asset')
   expect(assets).toHaveBeenCalledTimes(1)
+})
+
+it('serves versioned public endpoints with legacy compatibility', async () => {
+  const { env } = fixture()
+  const composed = { ...env, ASSETS: { fetch: vi.fn() }, DB: {} } as unknown as Parameters<typeof worker.fetch>[1]
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json([{ id: 1, tag_name: devTag, draft: false, prerelease: true, published_at: '2026-11-27T10:30:23Z', assets: [asset(devTag, 'Ovelle-2.3.4-mac-arm64.zip')] }])))
+  const legacy = await worker.fetch(request('/api/releases'), composed)
+  const versioned = await worker.fetch(request('/api/v1/releases'), composed)
+  expect(legacy.status).toBe(200)
+  expect(versioned.status).toBe(200)
+  expect(await versioned.json()).toEqual(await legacy.json())
+  for (const path of ['/api/download-email', '/api/v1/download-email']) {
+    const invalid = new Request(`https://dev.ovelle.org${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'invalid' }) }) as Parameters<typeof worker.fetch>[0]
+    const response = await worker.fetch(invalid, composed)
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: 'Enter a valid email address.' })
+  }
 })
 
 it('propagates storage failures instead of reporting a missing or available release', async () => {
