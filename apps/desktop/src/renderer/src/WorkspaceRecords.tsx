@@ -37,8 +37,8 @@ export function EventDraftCard({ event, onSchedule }: { event: EventDraft; onSch
   </section>
 }
 
-export function ShiftRows({ entries, onOpen, activeId, editInPlace }: {
-  entries: readonly Shift[]; onOpen: (item: Shift, anchor: HTMLButtonElement) => void; activeId?: string; editInPlace?: boolean
+export function ShiftRows({ entries, onOpen, activeId, editInPlace, renderDetails }: {
+  entries: readonly Shift[]; onOpen: (item: Shift, anchor: HTMLButtonElement) => void; activeId?: string; editInPlace?: boolean; renderDetails?: (item: Shift) => ReactNode
 }) {
   return <ul className="workspace-record-list" aria-label="Scheduled shifts">
     {entries.map(item => {
@@ -47,7 +47,7 @@ export function ShiftRows({ entries, onOpen, activeId, editInPlace }: {
       const used = item.assigned + item.held
       return <li key={item.id}>
         <RecordRow title={item.title} onOpen={event => onOpen(item, event.currentTarget)}
-          openButtonProps={editInPlace ? { 'aria-haspopup': 'dialog', 'aria-expanded': activeId === item.id } : undefined}
+          openButtonProps={editInPlace ? { 'aria-haspopup': 'dialog', 'aria-expanded': activeId === item.id } : renderDetails ? { 'aria-expanded': activeId === item.id } : undefined}
           leading={<time className="workspace-date-block" dateTime={date.toISOString()} aria-label={day.format(date)}><strong>{date.getDate()}</strong>{month.format(date)}</time>}
           subtitle={<>{day.format(date)} · {time.format(date)}</>}
           details={draft ? <span className="workspace-state" data-state="draft">Draft</span> : <div className="workspace-capacity">
@@ -55,6 +55,7 @@ export function ShiftRows({ entries, onOpen, activeId, editInPlace }: {
             {item.capacity > 0 && <meter min={0} max={item.capacity} value={Math.min(used, item.capacity)} aria-label="Filled and held places" />}
           </div>}
         />
+        {renderDetails && activeId === item.id && renderDetails(item)}
       </li>
     })}
   </ul>

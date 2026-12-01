@@ -459,3 +459,10 @@
   .roster-table tbody td[data-label]::before { content: attr(data-label); color: var(--ov-text-secondary); }
   .roster-table tbody td.roster-action { padding-block-start: 10px; }
 }
+
+.opportunity-drawer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; padding: 18px 20px 22px 80px; background: var(--ov-surface-selected); }
+.opportunity-drawer-info { min-width: 0; }
+.opportunity-drawer-info h3 { margin: 0 0 8px; font-size: 14px; }
+.opportunity-drawer-info p { margin: 4px 0; overflow-wrap: anywhere; }
+.opportunity-drawer-actions { display: flex; align-items: start; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 720px) { .opportunity-drawer { grid-template-columns: minmax(0, 1fr); padding: 16px; } }

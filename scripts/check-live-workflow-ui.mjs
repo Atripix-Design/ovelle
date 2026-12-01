@@ -26,7 +26,7 @@ try {
           case 'eventDrafts': return { events: [] }
           case 'schedule': return { occurrences: [{ id: 's', title: 'Shift', startsAt: 1800010800000, endsAt: 1800014400000, status: 'published', canEdit: 1, canMove: 0, capacity: 2, assigned: 1, held: 0 }, ...(window.fixtureDraft ? [window.fixtureDraft] : [])], nextCursor: null }
           case 'createOccurrence': window.fixtureDraft = { id: 'draft', title: input.title, startsAt: input.startsAt, endsAt: input.endsAt, capacity: input.capacity, assigned: 0, held: 0, status: 'draft' }; return { id: 'draft' }
-          case 'occurrence': return { roles: window.fixtureRoles, criteria: window.fixtureCriteria, truncated: false, criteriaTruncated: false }
+          case 'occurrence': return { occurrence: { id: 's', title: 'Shift', startsAt: 1800010800000, endsAt: 1800014400000, status: 'published', capacity: 2, assigned: 1, held: 0, eventAddress: '128 Market St', eventDescription: 'Pack groceries' }, roles: window.fixtureRoles, criteria: window.fixtureCriteria, truncated: false, criteriaTruncated: false }
           case 'createRole': window.fixtureRoles.push({ id: 'role', name: input.name, capacity: input.capacity }); return { id: 'role' }
           case 'createCriterion': window.fixtureCriteria.push({ id: 'criterion', roleId: input.roleId, name: input.name }); return { id: 'criterion' }
           case 'publishOccurrence': window.fixtureDraft.status = 'published'; return { id: 'draft', status: 'published' }
@@ -64,6 +64,21 @@ try {
   await page.goto(process.env.OVELLE_DESKTOP_PREVIEW_URL || 'http://127.0.0.1:5175/', { waitUntil: 'networkidle' })
   const openPage = name => page.getByRole('navigation', { name: 'Workspace', exact: true }).getByRole('button', { name, exact: true }).click()
   await openPage('Schedule')
+  await page.getByRole('button', { name: 'Opportunities', exact: true }).click()
+  await page.getByRole('heading', { name: 'Information and location' }).waitFor()
+  await page.getByText('Pack groceries').waitFor()
+  assert.match(await page.locator('.opportunity-drawer').innerText(), /128 Market St/)
+  assert.equal(await page.getByRole('button', { name: 'Shift', exact: true }).getAttribute('aria-expanded'), 'true')
+  await checkWidths()
+  const upcomingQuery = (await page.evaluate(() => window.fixtureCalls)).filter(call => call.operation === 'schedule').at(-1)
+  assert.ok(Math.abs(upcomingQuery.from - Date.now()) < 60000, 'upcoming list excludes completed shifts')
+  if (process.env.OVELLE_OPPORTUNITIES_CAPTURE) await page.screenshot({ path: process.env.OVELLE_OPPORTUNITIES_CAPTURE, fullPage: true })
+  await page.getByRole('button', { name: 'Shift details', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Edit shift' }).getByText('Dates and times are locked', { exact: false }).waitFor()
+  await page.getByRole('dialog', { name: 'Edit shift' }).getByRole('button', { name: 'Cancel' }).click()
+  await page.getByRole('button', { name: 'Add volunteers', exact: true }).click()
+  await page.getByRole('button', { name: 'Close volunteer setup' }).waitFor()
+  await page.getByRole('button', { name: 'Calendar', exact: true }).click()
   await page.getByRole('button', { name: 'Agenda', exact: true }).click()
   await page.getByRole('button', { name: 'New shift', exact: true }).click()
   await checkWidths()

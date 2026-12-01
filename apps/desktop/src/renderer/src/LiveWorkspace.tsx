@@ -199,6 +199,9 @@ export default function LiveWorkspace({ demo, demoToggle }: {
   const [reviewsError, setReviewsError] = useState("");
   const [reviewsCursor, setReviewsCursor] = useState<string | null>(null);
   const [addingToRoster, setAddingToRoster] = useState(false);
+  const [occurrenceDetails, setOccurrenceDetails] = useState<{ eventAddress?: string | null; eventDescription?: string | null } | null>(null);
+  const [detailsError, setDetailsError] = useState(false);
+  const [detailsLoading, setDetailsLoading] = useState(false);
   const [revision, setRevision] = useState(0);
   const [locationName, setLocationName] = useState("");
   const [locationPending, setLocationPending] = useState(false);
@@ -354,6 +357,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
       .catch(error => { if (active) setError(message(error)); });
     return () => { active = false; };
   }, [workflowRequest, org, program, location, revision]);
+  const rosterShift = screen === "roster" ? shift : "";
   useEffect(() => {
     let active = true;
     setLoading(false);
@@ -391,8 +395,8 @@ export default function LiveWorkspace({ demo, demoToggle }: {
         ? {
             operation: "schedule",
             ...scope,
-            from: screen === "schedule" ? month.getTime() : now - 30 * 86400000,
-            until: screen === "schedule" ? shiftMonth(month, 1).getTime() : now + 90 * 86400000,
+            from: screen === "schedule" ? month.getTime() : now,
+            until: screen === "schedule" ? shiftMonth(month, 1).getTime() : now + 365 * 86400000,
           }
         : screen === "roster"
           ? {
@@ -410,6 +414,11 @@ export default function LiveWorkspace({ demo, demoToggle }: {
         setCursor(typeof data.nextCursor === "string" ? data.nextCursor : null);
         if (screen === "schedule" || screen === "opportunities") {
           setShifts(data.occurrences as Shift[]);
+          if (screen === "opportunities") {
+            const first = (data.occurrences as Shift[])[0];
+            setShift(first?.id ?? "");
+            setSelectedShift(first ?? null);
+          }
           setWritableScheduleScope(data.canCreate === true ? scheduleScopeKey : null);
         }
         else if (screen === "directory") setVolunteers(data.volunteers as Volunteer[]);
@@ -430,7 +439,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
       active = false;
       if (listQuery.current === input) listQuery.current = null;
     };
-  }, [workflowRequest, org, program, location, screen, shift, revision, month, scheduleScopeKey]);
+  }, [workflowRequest, org, program, location, screen, rosterShift, revision, month, scheduleScopeKey]);
 
   // Coverage and eligibility are separate permission-scoped resources. A failure
   // in one must not hide the attendance roster or imply an empty result.
@@ -505,7 +514,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
     const scope = { organizationId: org, programId: program, locationId: location };
     const now = Date.now();
     void Promise.allSettled([
-      request<{ occurrences: Shift[] }>({ operation: "schedule", ...scope, from: now, until: now + 90 * 86400000 }),
+      request<{ occurrences: Shift[] }>({ operation: "schedule", ...scope, from: now, until: now + 365 * 86400000 }),
       request<{ submissions: Hours[]; nextCursor: string | null }>({ operation: "hours", ...scope }),
     ]).then(([schedule, submissions]) => {
       if (!active) return;
@@ -535,6 +544,18 @@ export default function LiveWorkspace({ demo, demoToggle }: {
     request<{ occurrence?: Shift }>({ operation: "occurrence", organizationId: org, programId: program, locationId: location, occurrenceId: shift })
       .then(data => { if (active && data.occurrence) setSelectedShift(data.occurrence); })
       .catch(() => { if (active) setSelectedShift(current => current?.id === shift ? current : null); });
+    return () => { active = false; };
+  }, [workflowRequest, org, program, location, shift, screen, revision]);
+
+  useEffect(() => {
+    setOccurrenceDetails(null); setDetailsError(false); setDetailsLoading(false);
+    if (!workflowRequest || !org || !program || !location || !shift || screen !== "opportunities") return;
+    let active = true;
+    setDetailsLoading(true);
+    request<{ occurrence?: { eventAddress?: string | null; eventDescription?: string | null } }>({ operation: "occurrence", organizationId: org, programId: program, locationId: location, occurrenceId: shift })
+      .then(data => { if (active) setOccurrenceDetails(data.occurrence ?? {}); })
+      .catch(() => { if (active) setDetailsError(true); })
+      .finally(() => { if (active) setDetailsLoading(false); });
     return () => { active = false; };
   }, [workflowRequest, org, program, location, shift, screen, revision]);
 
@@ -728,7 +749,8 @@ export default function LiveWorkspace({ demo, demoToggle }: {
   };
   const selectOccurrence = (item: Shift) => {
     if (item.status === "draft") setDraft(item);
-    else { setShift(item.id); setSelectedShift(item); }
+    else if (shift === item.id) { setShift(""); setSelectedShift(null); setQuickEdit(null); }
+    else { setShift(item.id); setSelectedShift(item); setQuickEdit(null); }
   };
   const onStructureSaved = (kind: "organization" | "program" | "location", item: Structure) => {
     const replace = (items: Named[]) => items.some(previous => previous.id === item.id)
@@ -951,20 +973,35 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                       anchor={quickEdit?.anchor} onOpen={openCalendarShift} onAdd={canCreateShift ? openCalendarDay : undefined}>
                       {cursor && <Button size="compact" variant="quiet" className="workspace-action" onClick={() => void loadMore()}>Load more shifts</Button>}
                     </ScheduleMonth>
-                      : shifts.length ? <ShiftRows entries={shifts} editInPlace={screen === "schedule"} activeId={quickEdit?.kind === "edit" ? quickEdit.item.id : undefined}
-                        onOpen={screen === "schedule" ? openCalendarShift : selectOccurrence} /> : <EmptyState material="solid" align="start" title="No shifts scheduled" />}
+                      : shifts.length ? <ShiftRows entries={shifts} editInPlace={screen === "schedule"} activeId={screen === "opportunities" ? shift : quickEdit?.kind === "edit" ? quickEdit.item.id : undefined}
+                        onOpen={screen === "schedule" ? openCalendarShift : selectOccurrence}
+                        renderDetails={screen === "opportunities" ? item => <div className="opportunity-drawer">
+                          <div className="opportunity-drawer-info">
+                            <h3>Information and location</h3>
+                            <p>{displayTime(item.startsAt)} – {displayTime(item.endsAt)}</p>
+                            <p>{locationLabel}{occurrenceDetails?.eventAddress ? ` · ${occurrenceDetails.eventAddress}` : ""}</p>
+                            {detailsLoading && <p role="status">Loading shift details…</p>}
+                            {detailsError && <p role="status">Additional shift details are unavailable.</p>}
+                            {occurrenceDetails?.eventDescription && <p>{occurrenceDetails.eventDescription}</p>}
+                          </div>
+                          <div className="opportunity-drawer-actions" aria-label="Shift actions">
+                            <Button size="compact" onClick={() => { openShift(item); setAddingToRoster(true); }}>Add volunteers</Button>
+                            <Button size="compact" variant="secondary" onClick={() => openShift(item)}>Open roster</Button>
+                            <Button size="compact" variant="secondary" onClick={event => openCalendarShift(item, event.currentTarget)}>{item.canMove === 1 && item.canEdit === 1 ? "Reschedule" : "Shift details"}</Button>
+                          </div>
+                        </div> : undefined} /> : <EmptyState material="solid" align="start" title="No shifts scheduled" />}
                     {cursor && (screen !== "schedule" || scheduleView === "agenda") &&
                       <Button size="compact" variant="quiet" className="workspace-action" onClick={() => void loadMore()}>Load more shifts</Button>}
                   </>}
-                  {screen === "schedule" && <p className="schedule-save-notice" role="status">{scheduleNotice}</p>}
-                  {screen === "schedule" && quickEdit && <ScheduleQuickEdit
+                  {["schedule", "opportunities"].includes(screen) && <p className="schedule-save-notice" role="status">{scheduleNotice}</p>}
+                  {["schedule", "opportunities"].includes(screen) && quickEdit && <ScheduleQuickEdit
                     key={quickEdit.kind === "create" ? `new:${quickEdit.anchor.dataset.calendarDay}`
                       : quickEdit.anchor.dataset.calendarEntry ?? quickEdit.item.id}
                     selection={quickEdit} location={locationLabel} scope={scope} request={workflowRequest!}
                     onDismiss={() => setQuickEdit(null)} onBusyChange={setMutating} onSaved={item => {
                       setQuickEdit(null);
                       setScheduleNotice(quickEdit.kind === "create" ? "Shift draft created" : "Shift updated");
-                      if (quickEdit.kind === "create" || item.startsAt !== quickEdit.item.startsAt || item.endsAt !== quickEdit.item.endsAt) {
+                      if (screen === "schedule" && (quickEdit.kind === "create" || item.startsAt !== quickEdit.item.startsAt || item.endsAt !== quickEdit.item.endsAt)) {
                         const savedMonth = startOfMonth(new Date(item.startsAt));
                         if (+savedMonth !== +month) setMonth(savedMonth);
                       }
@@ -972,7 +1009,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                     }}
                     onRoster={item => { setQuickEdit(null); openShift(item); }}
                     onDraft={item => { setQuickEdit(null); setDraft(item); }} />}
-                  {selectedShift && ["opportunities", "roster"].includes(screen) && (
+                  {selectedShift && screen === "roster" && (
                     <div className="workspace-occurrence">
                       <RecordRow title={selectedShift.title} subtitle={`${displayTime(selectedShift.startsAt)} · ${locationLabel}`}
                         leading={<WorkspaceRecordIcon icon={workspaceIcons.schedule} />}
