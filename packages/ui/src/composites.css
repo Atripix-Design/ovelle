@@ -42,7 +42,7 @@
   .ov-download-slot > .ov-download-action { width:100%; }
   .ov-download-requirements { width:100%; font-size:12px; line-height:18px; font-weight:400; letter-spacing:.1px; color:var(--ov-text-secondary); }
   .ov-site-navigation-desktop { display:flex; align-items:center; gap:24px; width:889px; min-width:720px; height:80px; padding:14px 24px; border:1px solid var(--ov-border-default); border-radius:12px; }
-  .ov-brand { font-size:22px; line-height:28px; font-weight:600; letter-spacing:-.7px; }
+  .ov-brand { font-size:22px; line-height:28px; font-weight:600; letter-spacing:-.7px; -webkit-user-select:none; user-select:none; }
   .ov-site-navigation-desktop > .ov-brand { flex:1; min-width:0; }
   .ov-site-navigation-desktop > .ov-nav-links { display:flex; align-items:center; gap:8px; height:44px; flex:none; }
   .ov-site-navigation-desktop .ov-navigation-item { width:104px; flex:none; }
