@@ -53,7 +53,26 @@ it('routes an authenticated desktop organization and schedule through the real d
   const locations = await (await worker.fetch(request(`/api/v1/native/organizations/${organization.id}/locations?programId=${programs.programs[0].id}`, common), env)).json() as { locations: { id: string }[] }
   const shift = await worker.fetch(request(`/api/v1/native/organizations/${organization.id}/volunteer-schedule`, { ...common, method: 'POST', key: 'fixture-shift-key-01', body: { programId: programs.programs[0].id, locationId: locations.locations[0].id, title: 'Fixture shift', startsAt: 1, endsAt: 60001, capacity: 1 } }), env)
   expect(shift.status).toBe(201)
-  expect((await shift.json() as { id: string }).id).toBeTruthy()
+  const occurrence = await shift.json() as { id: string }
+  const orgPath = `/api/v1/native/organizations/${organization.id}`
+  const scope = { programId: programs.programs[0].id, locationId: locations.locations[0].id }
+  const query = new URLSearchParams(scope).toString()
+  const patch = (path: string, key: string, body: unknown) => worker.fetch(request(orgPath + path, { ...common, method: 'PATCH', key, body }), env)
+  const get = (path: string) => worker.fetch(request(orgPath + path, common), env)
+  expect((await get('')).status).toBe(200)
+  expect((await get(`/event-drafts?${query}`)).status).toBe(200)
+  expect((await patch(`/programs/${scope.programId}`, 'fixture-program-edit', { name: 'Edited program', expectedVersion: 1 })).status).toBe(200)
+  expect((await patch(`/locations/${scope.locationId}`, 'fixture-location-edit', { name: 'Edited site', expectedVersion: 1 })).status).toBe(200)
+  const shiftPath = `/volunteer-occurrences/${occurrence.id}`
+  expect((await patch(shiftPath, 'fixture-shift-edit', { ...scope, title: 'Edited shift', startsAt: 1, endsAt: 60001, capacity: 2,
+    expectedTitle: 'Fixture shift', expectedStartsAt: 1, expectedEndsAt: 60001, expectedCapacity: 1 })).status).toBe(200)
+  expect(await (await get(shiftPath + '?' + query)).json()).toMatchObject({ occurrence: { title: 'Edited shift', capacity: 2 } })
+  const personResponse = await worker.fetch(request(orgPath + '/volunteers', { ...common, method: 'POST', key: 'fixture-person-create', body: { ...scope, displayName: 'Fixture person' } }), env)
+  expect(personResponse.status).toBe(201)
+  const person = await personResponse.json() as { id: string }
+  const personPath = `/volunteers/${person.id}`
+  expect((await patch(personPath, 'fixture-person-edit', { ...scope, displayName: 'Edited person', expectedName: 'Fixture person' })).status).toBe(200)
+  expect(await (await get(personPath + '?' + query)).json()).toMatchObject({ displayName: 'Edited person', editable: true })
   expect((await worker.fetch(request('/api/v1/native/organizations', { ...common, method: 'POST', key: 'fixture-org-key-0002', body: { name: 'Second', contactEmail: 'org@example.test', timeZone: 'UTC', firstProgram: 'Program', firstLocation: 'Site' } }), env)).status).toBe(409)
 })
 
