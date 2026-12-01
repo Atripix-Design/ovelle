@@ -1,6 +1,7 @@
 import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { verifyRemote } from './ci/verify-network.mjs'
+import { verifyLegacyResponse } from './ci/verify-legacy-download.mjs'
 import { assertPresignedDownload, assertReleaseSample, releaseSample } from './desktop-release-validation.mjs'
 
 const version = JSON.parse(readFileSync(resolve(import.meta.dirname, '../apps/desktop/package.json'), 'utf8')).version
@@ -52,30 +53,27 @@ for (const environment of environments) {
       const cdn = await fetch(cdnUrl, { headers: { Range: range }, signal })
       await assertReleaseSample(cdn, { filename, size })
     })
-    await verifyRemote(`${environment} download metadata ${filename}`, async signal => {
-      const response = await fetch(`${base}/downloads/${filename}`, { method: 'HEAD', signal })
-      if (!response.ok || Number(response.headers.get('content-length')) !== size) {
-        throw new Error(`${environment} download mismatch: ${filename}`)
-      }
-      await response.body?.cancel()
-    })
-    await verifyRemote(`${environment} download ${filename}`, async signal => {
-      const redirect = await fetch(`${base}/downloads/${filename}`, {
-        redirect: 'manual', signal,
-      })
-      if (redirect.status === 302) {
-        const signed = new URL(redirect.headers.get('location') ?? 'https://invalid.example')
+    const legacy = `${base}/downloads/${filename}`
+    const currentMetadata = response => response.status === 200
+      && Number(response.headers.get('content-length')) === size
+      && response.headers.get('cache-control')?.includes('no-store')
+      && response.headers.get('content-disposition')?.includes(filename)
+    await verifyLegacyResponse(`${environment} download metadata ${filename}`,
+      signal => fetch(legacy, { method: 'HEAD', signal }), currentMetadata)
+    await verifyLegacyResponse(`${environment} download ${filename}`,
+      signal => fetch(legacy, { redirect: 'manual', signal }), async (response, signal) => {
+      if (response.status === 302) {
+        const signed = new URL(response.headers.get('location') ?? 'https://invalid.example')
         const accountId = process.env.CLOUDFLARE_ACCOUNT_ID
         assertPresignedDownload(signed, { accountId, environment, filename })
         const sample = await fetch(signed, { headers: { Range: 'bytes=0-0' }, signal })
-        if (sample.status !== 206 || !sample.headers.get('content-disposition')?.includes(filename)) {
-          throw new Error(`${environment} presigned download failed: ${filename} (${sample.status})`)
+        try {
+          return sample.status === 206 && sample.headers.get('content-disposition')?.includes(filename)
+        } finally {
+          await sample.body?.cancel()
         }
-        await sample.body?.cancel()
-      } else if (redirect.status !== 200 || !redirect.headers.get('content-disposition')?.includes(filename)) {
-        throw new Error(`${environment} download failed: ${filename} (${redirect.status})`)
       }
-      await redirect.body?.cancel()
+      return currentMetadata(response)
     })
     console.log(`ovelle ${environment} download verified: ${filename}`)
   }

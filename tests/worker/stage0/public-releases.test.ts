@@ -4,7 +4,7 @@ import { downloadRelease, releaseCatalog, type ReleaseEnv } from '../../../src/c
 
 function fixture() {
   const head = vi.fn(async () => ({ size: 7, etag: 'stored-etag' }))
-  const get = vi.fn(async () => ({ body: new Blob(['archive']).stream() }))
+  const get = vi.fn(async () => ({ size: 7, body: new Blob(['archive']).stream() }))
   const env = {
     APP_ENV: 'development', STORAGE: { head, get },
     R2_ACCOUNT_ID: 'fixture-account', R2_BUCKET_NAME: 'fixture-bucket',
@@ -104,22 +104,30 @@ it('serves HEAD metadata without body access and streams GET without signing cre
   expect(response.headers.get('content-length')).toBe('7')
   expect(response.headers.get('content-type')).toBe('application/zip')
   expect(response.headers.get('content-disposition')).toBe('attachment; filename="Ovelle-a.zip"')
+  expect(response.headers.get('cache-control')).toBe('no-store')
   expect(await response.text()).toBe('')
   expect(get).not.toHaveBeenCalled()
+  get.mockResolvedValueOnce({ size: 11, body: new Blob(['new archive']).stream() })
   const body = await downloadRelease(request('/downloads/Ovelle-a.exe'), env)
-  expect(new TextDecoder().decode(await body.arrayBuffer())).toBe('archive')
+  expect(new TextDecoder().decode(await body.arrayBuffer())).toBe('new archive')
   expect(body.headers.get('content-type')).toBe('application/octet-stream')
-  expect(head).toHaveBeenLastCalledWith('releases/desktop/Ovelle-a.exe')
+  expect(body.headers.get('content-length')).toBe('11')
+  expect(body.headers.get('cache-control')).toBe('no-store')
+  expect(head).toHaveBeenCalledExactlyOnceWith('releases/desktop/Ovelle-a.zip')
   expect(get).toHaveBeenCalledWith('releases/desktop/Ovelle-a.exe')
 })
 
-it('returns not found for absent metadata or a body removed after HEAD', async () => {
+it('does not cache absent metadata or a missing stream', async () => {
   const { env, head, get } = fixture()
   head.mockResolvedValueOnce(null as never)
-  expect((await downloadRelease(request('/downloads/Ovelle-a.zip'), env)).status).toBe(404)
+  const missingHead = await downloadRelease(request('/downloads/Ovelle-a.zip', 'HEAD'), env)
+  expect(missingHead.status).toBe(404)
+  expect(missingHead.headers.get('cache-control')).toBe('no-store')
   expect(get).not.toHaveBeenCalled()
   get.mockResolvedValueOnce(null as never)
-  expect((await downloadRelease(request('/downloads/Ovelle-a.zip'), env)).status).toBe(404)
+  const missingGet = await downloadRelease(request('/downloads/Ovelle-a.zip'), env)
+  expect(missingGet.status).toBe(404)
+  expect(missingGet.headers.get('cache-control')).toBe('no-store')
 })
 
 it('signs a five-minute no-store redirect without reading R2 bodies', async () => {
@@ -154,8 +162,10 @@ it('keeps public routing, health and assets separate and leaves Stage 0 disabled
 })
 
 it('propagates storage failures instead of reporting a missing or available release', async () => {
-  const { env, head } = fixture()
+  const { env, head, get } = fixture()
   head.mockRejectedValue(new Error('storage unavailable'))
+  get.mockRejectedValue(new Error('storage unavailable'))
+  await expect(downloadRelease(request('/downloads/Ovelle-a.zip', 'HEAD'), env)).rejects.toThrow('storage unavailable')
   await expect(downloadRelease(request('/downloads/Ovelle-a.zip'), env)).rejects.toThrow('storage unavailable')
 })
 
