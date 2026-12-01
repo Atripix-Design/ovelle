@@ -56,7 +56,8 @@
     "check:live-workflow-ui": "node scripts/check-live-workflow-ui.mjs",
     "check:workspace-filters": "node scripts/check-workspace-filters.mjs",
     "test:macos-window-visual": "node --test scripts/check-macos-window-visual.test.mjs",
-    "check:macos-window-visual": "bash scripts/check-macos-window-live.sh"
+    "check:macos-window-visual": "bash scripts/check-macos-window-live.sh",
+    "check:api-reference": "node scripts/check-api-reference.mjs"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.4.7",
@@ -81,5 +82,8 @@
     "@xmldom/xmldom": "0.9.12",
     "jose": "6.2.12",
     "openid-client": "6.8.8"
+  },
+  "scarfSettings": {
+    "enabled": false
   }
 }
