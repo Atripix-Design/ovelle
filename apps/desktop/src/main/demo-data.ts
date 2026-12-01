@@ -44,6 +44,17 @@ export async function seedDemoWorkspace(request: Request, details: Record<string
     { title: 'Neighborhood Delivery', startsAt: localDay(2, 13), capacity: 4, team: people.slice(4, 6) },
     { title: 'Pantry Packing', startsAt: localDay(-2, 10), capacity: 6, team: people.slice(0, 3) },
   ]
+  // Give every person approved history, plus separate examples in the review queues.
+  // These are real assignments and decisions in the demo's isolated database.
+  const roles = ['Food sorting', 'Pantry packing', 'Delivery support', 'Guest welcome', 'Inventory support']
+  const history = Array.from({ length: 10 }, (_, index) => ({
+    title: demoShiftNames[index % demoShiftNames.length], startsAt: localDay(-7 - index * 3, 9 + index % 4),
+    capacity: 6, team: people.slice(index * 5, index * 5 + 5), role: roles[index % roles.length], outcome: 'approve' as const,
+  }))
+  const reviewExamples = (['pending', 'clarify', 'reject', 'adjust'] as const).map((outcome, index) => ({
+    title: demoShiftNames[(index + 2) % demoShiftNames.length], startsAt: localDay(-3 - index, 10 + index),
+    capacity: 6, team: people.slice(6 + index * 5, 11 + index * 5), role: roles[(index + 1) % roles.length], outcome,
+  }))
   const gridMonth = today.getMonth()
   const inMonth = (value: number) => new Date(value).getMonth() === gridMonth
   const dayNumber = (value: number) => new Date(value).getDate()
@@ -62,26 +73,32 @@ export async function seedDemoWorkspace(request: Request, details: Record<string
     shifts.push({ title: demoShiftNames[number % demoShiftNames.length], startsAt: start, capacity: 6 + number % 5, team })
     scheduledDays.add(number)
   }
-  for (const [shiftIndex, { team, ...shift }] of shifts.entries()) {
+  for (const [shiftIndex, { team, role, outcome, ...shift }] of [...shifts.map(item => ({ ...item, role: 'Pantry volunteer', outcome: undefined })), ...history, ...reviewExamples].entries()) {
     const endsAt = shift.startsAt + 3 * hour
     const { id: occurrenceId } = await write<{ id: string }>('createOccurrence', { ...scope, ...shift, endsAt })
     const occurrence = { ...scope, occurrenceId }
-    const { id: roleId } = await write<{ id: string }>('createRole', { ...occurrence, name: 'Pantry volunteer', capacity: shift.capacity })
+    const { id: roleId } = await write<{ id: string }>('createRole', { ...occurrence, name: role, capacity: shift.capacity })
     await write('publishOccurrence', occurrence)
     for (const [index, person] of team.entries()) {
       const identity = { ...occurrence, roleId, personId: person.id }
       await write('openReadiness', identity)
       await write('decideReadiness', { ...identity, state: 'ready', evidenceNote: 'Volunteer orientation completed.' })
       const { id: assignmentId } = await write<{ id: string }>('assign', identity)
-      if (endsAt < now && shiftIndex < 4) {
+      if (endsAt < now && (shiftIndex < 4 || outcome)) {
         const assignment = { ...scope, assignmentId }
         await write('checkIn', assignment)
         await write('checkOut', assignment)
         const { id: submissionId } = await write<{ id: string }>('submitHours', { ...assignment, startAt: shift.startsAt, endAt: endsAt, breakMinutes: 15 })
-        if (index === 0) await write('reviewHours', { ...scope, submissionId, decision: 'approve', approvedMinutes: 165, reason: null })
+        const decision = outcome ?? (index === 0 ? 'approve' : 'pending')
+        if (decision !== 'pending') await write('reviewHours', {
+          ...scope, submissionId, decision, approvedMinutes: decision === 'approve' ? 165 : decision === 'adjust' ? 150 : null,
+          reason: decision === 'clarify' ? 'Please confirm the break taken during this shift.'
+            : decision === 'reject' ? 'This submission duplicates another record.'
+              : decision === 'adjust' ? 'Adjusted for an additional break.' : null,
+        })
       }
     }
-    if (shift.onboardingEventId) {
+    if ('onboardingEventId' in shift && shift.onboardingEventId) {
       await write('joinWaitlist', { ...occurrence, roleId, personId: people[5].id })
     }
   }

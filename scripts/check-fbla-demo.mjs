@@ -160,7 +160,28 @@ try {
   await assertSampleCover(eventCover)
   await workspace.getByRole('button', { name: 'Fresh Produce Sort' }).waitFor()
   await workspace.getByRole('button', { name: 'Neighborhood Delivery' }).waitFor()
-  await workspace.getByRole('button', { name: 'Review 2 submissions' }).waitFor()
+  await workspace.getByRole('button', { name: /Review [7-9] submissions/ }).waitFor()
+  const seeded = await page.evaluate(async () => {
+    const request = window.ovelleDemo.request
+    const { organizations } = await request({ operation: 'organizations' })
+    const organizationId = organizations[0].id
+    const { programs } = await request({ operation: 'programs', organizationId })
+    const programId = programs[0].id
+    const { locations } = await request({ operation: 'locations', organizationId, programId })
+    const scope = { organizationId, programId, locationId: locations[0].id }
+    const { volunteers } = await request({ operation: 'volunteers', ...scope })
+    const { submissions } = await request({ operation: 'hours', ...scope })
+    const histories = await Promise.all(volunteers.map(person => request({ operation: 'serviceHistory', ...scope, personId: person.id })))
+    return { volunteers, submissions, histories }
+  })
+  assert.equal(seeded.volunteers.length, 50)
+  for (const [index, person] of seeded.volunteers.entries()) {
+    assert.ok(seeded.histories[index].records.some(record => record.personId === person.id), `${person.displayName} has linked approved service`)
+  }
+  for (const state of ['pending', 'approved', 'clarification', 'rejected']) {
+    assert.ok(seeded.submissions.filter(record => record.state === state).length >= 5, `Multiple ${state} submissions`)
+  }
+  assert.ok(seeded.submissions.every(record => seeded.volunteers.some(person => person.id === record.personId) && record.occurrenceId), 'All hours link to a seeded volunteer and shift')
   const nav = workspace.getByRole('navigation', { name: 'Workspace' })
   await nav.getByRole('button', { name: 'Schedule', exact: true }).click()
   const grid = workspace.getByRole('region', { name: 'Monthly schedule' })
@@ -356,7 +377,8 @@ try {
   assert.equal(await workspace.getByRole('button', { name: /Readiness for/ }).count(), 0)
   await workspace.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Service hours' }).click()
   await workspace.getByRole('button', { name: 'Follow-up', exact: true }).click()
-  await workspace.getByRole('heading', { name: 'Nothing needs clarification' }).waitFor()
+  await workspace.getByRole('heading', { name: 'Awaiting clarification' }).waitFor()
+  assert.ok(await workspace.getByRole('listitem').count() >= 5)
   await workspace.getByRole('button', { name: 'Pending', exact: true }).click()
   await workspace.getByRole('button', { name: 'Mateo Rivera', exact: true }).first().click()
   await workspace.getByRole('button', { name: 'Pantry Packing', exact: true }).waitFor()
