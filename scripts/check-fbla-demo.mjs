@@ -249,7 +249,13 @@ try {
   for (const person of ['Amara Brooks', 'Mateo Rivera', 'Priya Shah', 'Jordan Ellis', 'Sofia Nguyen', 'Noah Williams']) {
     await directory.getByText(person, { exact: true }).waitFor()
   }
+  assert.equal(await directory.getByRole('listitem').count(), 50, 'Demo directory has 50 volunteers')
+  assert.equal(await workspace.getByRole('navigation', { name: 'Volunteers views' }).count(), 0)
+  assert.equal(await workspace.getByRole('button', { name: /Readiness for/ }).count(), 0)
   await workspace.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Service hours' }).click()
+  await workspace.getByRole('button', { name: 'Follow-up', exact: true }).click()
+  await workspace.getByRole('heading', { name: 'Nothing needs clarification' }).waitFor()
+  await workspace.getByRole('button', { name: 'Pending', exact: true }).click()
   await workspace.getByRole('button', { name: 'Mateo Rivera', exact: true }).first().click()
   await workspace.getByRole('button', { name: 'Pantry Packing', exact: true }).waitFor()
   await page.getByRole('button', { name: 'Exit FBLA Demo' }).click()
