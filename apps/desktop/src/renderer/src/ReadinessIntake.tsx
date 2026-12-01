@@ -48,7 +48,7 @@ export default function ReadinessIntake({ request, scope, occurrenceId, onOpened
   }
   const open = () => {
     void send({ operation: 'openReadiness', ...scope, occurrenceId, roleId: role, personId: person }, () => {
-      setNotice('Volunteer added to the list below. Review their requirements to complete the assignment.')
+      setNotice('Review the volunteer’s requirements below to complete the assignment.')
       onOpened(person, role)
     })
   }

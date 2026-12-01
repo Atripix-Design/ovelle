@@ -1,7 +1,7 @@
 import type { DemoWorkspace } from "../../contracts/workflow";
 import { WorkspaceGiving } from "./WorkspaceGiving";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, DateTimePicker, EmptyState, Field, LaunchView, LoadingBoundary, RecordRow, Select, workspaceIcons, glassVariables, useOvelleSettings } from "@ovelle/ui";
+import { Button, EmptyState, Field, LaunchView, LoadingBoundary, RecordRow, Select, workspaceIcons, glassVariables, useOvelleSettings } from "@ovelle/ui";
 import ScheduleEditor from "./ScheduleEditor";
 import ReadinessEvidence from "./ReadinessEvidence";
 import ReadinessIntake from "./ReadinessIntake";
@@ -11,7 +11,7 @@ import OrganizationSetup from "./OrganizationSetup";
 import VolunteerSetup from "./VolunteerSetup";
 import { ScheduleMonth, ScheduleMonthToolbar } from "./ScheduleMonth";
 import { ScheduleQuickEdit, type CalendarShiftSelection } from "./ScheduleQuickEdit";
-import { localDateTimeMs, shiftMonth, startOfMonth } from "./schedule-dates";
+import { shiftMonth, startOfMonth } from "./schedule-dates";
 import "./schedule.css";
 import { workspaceRoute } from "./WorkspaceNavigation";
 import { WorkspaceRail } from "./WorkspaceRail";
@@ -74,15 +74,6 @@ type Criterion = {
   state: string | null;
   validUntil: number | null;
   note: string | null;
-};
-type WaitlistEntry = {
-  id: string;
-  name: string;
-  role: string;
-  readiness: string | null;
-  state: "waiting" | "offered" | "assigned" | "withdrawn";
-  offerId: string | null;
-  offerExpiresAt: number | null;
 };
 
 declare global {
@@ -185,19 +176,12 @@ export default function LiveWorkspace({ demo, demoToggle }: {
   const [scheduleNotice, setScheduleNotice] = useState("");
   const [todayWork, setTodayWork] = useState<TodayData | null>(null);
   const [shifts, setShifts] = useState<Shift[]>([]),
-    [cases, setCases] = useState<Case[]>([]),
     [roster, setRoster] = useState<RosterPerson[]>([]),
-    [hours, setHours] = useState<Hours[]>([]),
-    [waitlist, setWaitlist] = useState<WaitlistEntry[]>([]);
+    [hours, setHours] = useState<Hours[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [rosterError, setRosterError] = useState("");
-  const [coverageError, setCoverageError] = useState("");
-  const [coverageLoading, setCoverageLoading] = useState(false);
   const [reviewsLoading, setReviewsLoading] = useState(false);
-  const rosterResourceGeneration = useRef(0);
-  const [coverageCursor, setCoverageCursor] = useState<string | null>(null);
   const [reviewsError, setReviewsError] = useState("");
-  const [reviewsCursor, setReviewsCursor] = useState<string | null>(null);
   const [addingToRoster, setAddingToRoster] = useState(false);
   const [occurrenceDetails, setOccurrenceDetails] = useState<{ eventAddress?: string | null; eventDescription?: string | null } | null>(null);
   const [detailsError, setDetailsError] = useState(false);
@@ -208,11 +192,6 @@ export default function LiveWorkspace({ demo, demoToggle }: {
   const locationInFlight = useRef(false);
   const locationCommand = useRef<{ organizationId: string; name: string; key: string } | null>(null);
   const [hoursPerson, setHoursPerson] = useState<RosterPerson | null>(null);
-  const [offerEntry, setOfferEntry] = useState<WaitlistEntry | null>(null);
-  const [offerDeadline, setOfferDeadline] = useState("");
-  const offerExpiry = localDateTimeMs(offerDeadline);
-  const [offerNote, setOfferNote] = useState("");
-  const [offerConfirmation, setOfferConfirmation] = useState(false);
   const [selectedCase, setSelectedCase] = useState<Case | null>(null);
   const selectedCaseIdentity = useRef<{ occurrenceId: string; roleId: string; personId: string } | null>(null);
   const [criteria, setCriteria] = useState<Criterion[] | null>(null);
@@ -365,14 +344,10 @@ export default function LiveWorkspace({ demo, demoToggle }: {
     setShifts([]);
     setQuickEdit(null);
     setVolunteers([]);
-    setCases([]);
     setRoster([]);
     setRosterError("");
     setHoursPerson(null);
     setHours([]);
-    setWaitlist([]);
-    setOfferEntry(null);
-    setOfferConfirmation(false);
     listQuery.current = null;
     setSelectedCase(null);
     if (
@@ -441,54 +416,29 @@ export default function LiveWorkspace({ demo, demoToggle }: {
     };
   }, [workflowRequest, org, program, location, screen, rosterShift, revision, month, scheduleScopeKey]);
 
-  // Coverage and eligibility are separate permission-scoped resources. A failure
-  // in one must not hide the attendance roster or imply an empty result.
-  useEffect(() => {
-    const generation = ++rosterResourceGeneration.current;
-    setCoverageError(""); setCoverageCursor(null); setReviewsError(""); setReviewsCursor(null);
-    setCoverageLoading(false); setReviewsLoading(false);
-    if (!workflowRequest || screen !== "roster" || !org || !program || !location || !shift) return;
-    let active = true;
-    setCoverageLoading(true); setReviewsLoading(true);
-    const scope = { organizationId: org, programId: program, locationId: location };
-    void request<{ entries: WaitlistEntry[]; nextCursor: string | null }>({ operation: "waitlist", ...scope, occurrenceId: shift })
-      .then(data => { if (active) { setWaitlist(data.entries); setCoverageCursor(data.nextCursor); } })
-      .catch(() => { if (active) setCoverageError("Coverage could not be loaded. Check access and try again."); })
-      .finally(() => { if (active && generation === rosterResourceGeneration.current) setCoverageLoading(false); });
-    void request<{ cases: Case[]; nextCursor: string | null }>({ operation: "readiness", ...scope })
-      .then(data => { if (active) { setCases(data.cases); setReviewsCursor(data.nextCursor); } })
-      .catch(() => { if (active) setReviewsError("Volunteer requirements could not be loaded. Check access and try again."); })
-      .finally(() => { if (active && generation === rosterResourceGeneration.current) setReviewsLoading(false); });
-    return () => { active = false; };
-  }, [workflowRequest, screen, org, program, location, shift, revision]);
-
-  // Restore the selected assignment after a refresh using the authoritative
-  // server record, rather than continuing with an old decision identity.
+  // Resolve only the volunteer being added; readiness pages can contain other shifts.
   useEffect(() => {
     const identity = selectedCaseIdentity.current;
-    if (!identity || screen !== "roster" || identity.occurrenceId !== shift) return;
-    const current = cases.find(item => item.occurrenceId === identity.occurrenceId && item.roleId === identity.roleId && item.personId === identity.personId);
-    if (current) setSelectedCase(current);
-  }, [cases, screen, shift]);
-
-  const loadRosterResourcePage = async (resource: "waitlist" | "readiness") => {
-    const next = resource === "waitlist" ? coverageCursor : reviewsCursor;
-    if (!workflowRequest || !next) return;
-    const generation = rosterResourceGeneration.current;
-    const setPending = resource === "waitlist" ? setCoverageLoading : setReviewsLoading;
-    setPending(true);
-    try {
-      const result = await request<{ entries?: WaitlistEntry[]; cases?: Case[]; nextCursor: string | null }>({
-        operation: resource, organizationId: org, programId: program, locationId: location,
-        ...(resource === "waitlist" ? { occurrenceId: shift } : {}), cursor: next,
-      });
-      if (generation !== rosterResourceGeneration.current) return;
-      if (resource === "waitlist") { setWaitlist(previous => [...previous, ...(result.entries ?? [])]); setCoverageCursor(result.nextCursor); }
-      else { setCases(previous => [...previous, ...(result.cases ?? [])]); setReviewsCursor(result.nextCursor); }
-    } catch {
-      if (generation === rosterResourceGeneration.current) (resource === "waitlist" ? setCoverageError : setReviewsError)("More results could not be loaded. Try again.");
-    } finally { if (generation === rosterResourceGeneration.current) setPending(false); }
-  };
+    if (!workflowRequest || screen !== "roster" || !addingToRoster || !identity || identity.occurrenceId !== shift) return;
+    let active = true;
+    setReviewsLoading(true); setReviewsError(""); setSelectedCase(null);
+    void (async () => {
+      let cursor: string | null = null;
+      const seen = new Set<string>();
+      do {
+        const data: { cases: Case[]; nextCursor: string | null } = await request({ operation: "readiness", organizationId: org, programId: program, locationId: location, ...(cursor ? { cursor } : {}) });
+        if (!active) return;
+        const match = data.cases.find(item => item.occurrenceId === identity.occurrenceId && item.roleId === identity.roleId && item.personId === identity.personId);
+        if (match) { setSelectedCase(match); return; }
+        cursor = data.nextCursor;
+        if (cursor && seen.has(cursor)) throw new Error("Repeated cursor");
+        if (cursor) seen.add(cursor);
+      } while (cursor);
+      throw new Error("Assignment unavailable");
+    })().catch(() => { if (active) setReviewsError("Volunteer requirements could not be loaded. Try again."); })
+      .finally(() => { if (active) setReviewsLoading(false); });
+    return () => { active = false; };
+  }, [workflowRequest, screen, org, program, location, shift, revision, addingToRoster]);
 
   const loadMore = async () => {
     const query = listQuery.current;
@@ -777,7 +727,6 @@ export default function LiveWorkspace({ demo, demoToggle }: {
     if (!demoMode) rememberScope(org, program, id);
     navigate("schedule");
   };
-  const visibleCases = cases.filter(item => item.occurrenceId === shift);
   useEffect(() => {
     if (demoMode && hasWorkspace) {
       window.scrollTo({ top: 0, behavior: 'instant' });
@@ -1024,7 +973,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                     <div><span>Places held</span><strong>{selectedShift.held}</strong></div>
                     <p>Counts reflect the last loaded shift details.</p>
                   </section>}
-                  {screen === "roster" && shift && <div className="roster-heading"><div><h2>Volunteers</h2><p>Manage assignments and attendance for this shift.</p></div><Button disabled={busy} onClick={() => setAddingToRoster(value => !value)}>{addingToRoster ? "Close volunteer setup" : "Add volunteer"}</Button></div>}
+                  {screen === "roster" && shift && <div className="roster-heading"><div><h2>Volunteers</h2><p>Manage assignments and attendance for this shift.</p></div><Button disabled={busy} onClick={() => { selectedCaseIdentity.current = null; setSelectedCase(null); setAddingToRoster(value => !value); }}>{addingToRoster ? "Close volunteer setup" : "Add volunteer"}</Button></div>}
                   {screen === "roster" &&
                     (!shift ? (
                       <p>
@@ -1053,35 +1002,11 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                         onSubmitted={id => { setHoursPerson(null); navigate("hours", id); setRevision(value => value + 1); }}
                         onCancel={() => setHoursPerson(null)} onBusyChange={setMutating} />}</>
                     ))}
-                  {screen === "roster" && shift && (
+                  {screen === "roster" && shift && addingToRoster && (
                     <>
-                      {addingToRoster && <ReadinessIntake key={`${org}:${program}:${location}:${shift}`} request={workflowRequest!} scope={{organizationId: org, programId: program, locationId: location}} occurrenceId={shift} onOpened={(personId, roleId) => { selectedCaseIdentity.current = { occurrenceId: shift, personId, roleId }; setRevision(v => v + 1) }} onBusyChange={setMutating} />}
-                      <h3>Assignment requirements</h3>
-                      {reviewsError && screen === "roster" && <div className="live-actions"><p role="alert">{reviewsError}</p><Button variant="secondary" onClick={() => setRevision(value => value + 1)}>Retry requirements</Button></div>}
-                      {reviewsLoading && <p role="status">Loading volunteers…</p>}
-                      {!reviewsLoading && !reviewsError && visibleCases.length === 0 ? (
-                        reviewsCursor ? <p>No matching assignment records are in the loaded results. Load more to continue.</p> : <EmptyState material="solid" align="start" title="No volunteers awaiting assignment" />
-                      ) : (
-                        visibleCases.map((item) => (
-                          <button
-                            className="row-button"
-                            key={`${item.occurrenceId}:${item.roleId}:${item.personId}`}
-                            aria-pressed={selectedCase === item}
-                            onClick={() => {
-                              selectedCaseIdentity.current = { occurrenceId: item.occurrenceId, roleId: item.roleId, personId: item.personId };
-                              setSelectedCase(item);
-                              setReadinessNote("");
-                            }}
-                          >
-                            <strong>{item.name}</strong>
-                            <span>
-                              {item.title} · {item.role}
-                            </span>
-                            <span>{item.state}</span>
-                          </button>
-                        ))
-                      )}
-                      {screen === "roster" && reviewsCursor && <Button variant="secondary" disabled={reviewsLoading} onClick={() => void loadRosterResourcePage("readiness")}>Load more assignment records</Button>}
+                      {<ReadinessIntake key={`${org}:${program}:${location}:${shift}`} request={workflowRequest!} scope={{organizationId: org, programId: program, locationId: location}} occurrenceId={shift} onOpened={(personId, roleId) => { selectedCaseIdentity.current = { occurrenceId: shift, personId, roleId }; setRevision(v => v + 1) }} onBusyChange={setMutating} />}
+                      {reviewsError && <div className="live-actions"><p role="alert">{reviewsError}</p><Button variant="secondary" onClick={() => setRevision(value => value + 1)}>Retry requirements</Button></div>}
+                      {reviewsLoading && <p role="status">Loading volunteer requirements…</p>}
                       {selectedCase && (
                         <div className="live-review">
                           <h2>Review {selectedCase.name}</h2>
@@ -1191,166 +1116,6 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                       )}
                     </>
                   )}
-                  {screen === "roster" &&
-                    (!shift ? (
-                      <p>
-                        Choose an occurrence from Schedule, then open Coverage.
-                      </p>
-                    ) : (
-                      <>
-                        <h2>Coverage and waitlist</h2>
-                        <p>
-                          Waitlist offers hold a place until the deadline.
-                          Contact volunteers separately; Ovelle does not send an
-                          offer message.
-                        </p>
-                        {coverageError && <div className="live-actions"><p role="alert">{coverageError}</p><Button variant="secondary" onClick={() => setRevision(value => value + 1)}>Retry coverage</Button></div>}
-                        {coverageLoading && <p role="status">Loading coverage…</p>}
-                        {!coverageLoading && !coverageError && waitlist.length === 0 ? (
-                          <p>No waitlist entries for this occurrence.</p>
-                        ) : (
-                          waitlist.map((item) => (
-                            <div className="table-row" key={item.id}>
-                              <strong>{item.name}</strong>
-                              <span>
-                                {item.role} · readiness:{" "}
-                                {item.readiness ?? "not recorded"}
-                              </span>
-                              <span>
-                                {item.state}
-                                {item.offerExpiresAt
-                                  ? ` until ${displayTime(item.offerExpiresAt)}`
-                                  : ""}
-                              </span>
-                              {(item.state === "waiting" ||
-                                (item.state === "offered" && item.offerId)) && (
-                                <Button
-                                  size="compact"
-                                  variant="secondary"
-                                  onClick={() => {
-                                    setOfferEntry(item);
-                                    setOfferDeadline("");
-                                    setOfferNote("");
-                                    setOfferConfirmation(false);
-                                  }}
-                                >
-                                  {item.state === "waiting"
-                                    ? "Prepare offer"
-                                    : "Record acceptance"}
-                                </Button>
-                              )}
-                            </div>
-                          ))
-                        )}
-                        {coverageCursor && <Button variant="secondary" disabled={coverageLoading} onClick={() => void loadRosterResourcePage("waitlist")}>Load more waitlist entries</Button>}
-                        {offerEntry && (
-                          <div className="workflow-card">
-                            <h3>
-                              {offerEntry.state === "waiting"
-                                ? "Prepare offer"
-                                : "Record acceptance"}
-                              : {offerEntry.name}
-                            </h3>
-                            {offerEntry.state === "waiting" ? (
-                              <>
-                                <p>
-                                  Contact the volunteer separately. Recording
-                                  this offer holds capacity but does not send a
-                                  message. The deadline must be within seven
-                                  days and no later than the occurrence end.
-                                </p>
-                                <DateTimePicker label="Offer deadline" value={offerDeadline}
-                                  onValueChange={value => { setOfferDeadline(value); setOfferConfirmation(false); }} />
-                              </>
-                            ) : (
-                              <>
-                                <p>
-                                  Record acceptance only after the volunteer has
-                                  agreed through another channel.
-                                </p>
-                                <label>
-                                  Acceptance note{" "}
-                                  <input
-                                    value={offerNote}
-                                    onChange={(e) => {
-                                      setOfferNote(e.target.value);
-                                      setOfferConfirmation(false);
-                                    }}
-                                  />
-                                </label>
-                              </>
-                            )}
-                            {!offerConfirmation ? (
-                              <Button
-                                disabled={
-                                  busy ||
-                                  (offerEntry.state === "waiting"
-                                    ? !Number.isFinite(offerExpiry) ||
-                                      offerExpiry <= Date.now() ||
-                                      offerExpiry >
-                                        Date.now() + 7 * 86400000
-                                    : !offerNote.trim())
-                                }
-                                onClick={() => setOfferConfirmation(true)}
-                              >
-                                Review{" "}
-                                {offerEntry.state === "waiting"
-                                  ? "offer"
-                                  : "acceptance"}
-                              </Button>
-                            ) : (
-                              <>
-                                <p>
-                                  Confirm{" "}
-                                  {offerEntry.state === "waiting"
-                                    ? `an offer expiring ${displayTime(offerExpiry)}`
-                                    : "the volunteer accepted this offer"}
-                                  .
-                                </p>
-                                <Button
-                                  disabled={busy}
-                                  onClick={() =>
-                                    void action(
-                                      offerEntry.state === "waiting"
-                                        ? "offerWaitlist"
-                                        : "confirmOffer",
-                                      offerEntry.state === "waiting"
-                                        ? {
-                                            waitlistId: offerEntry.id,
-                                            expiresAt: offerExpiry,
-                                          }
-                                        : {
-                                            offerId: offerEntry.offerId,
-                                            confirmationNote: offerNote.trim(),
-                                          },
-                                    )
-                                  }
-                                >
-                                  Confirm{" "}
-                                  {offerEntry.state === "waiting"
-                                    ? "offer"
-                                    : "acceptance"}
-                                </Button>
-                                <Button
-                                  variant="secondary"
-                                  disabled={busy}
-                                  onClick={() => setOfferConfirmation(false)}
-                                >
-                                  Back
-                                </Button>
-                              </>
-                            )}
-                            <Button
-                              variant="secondary"
-                              disabled={busy}
-                              onClick={() => setOfferEntry(null)}
-                            >
-                              Cancel
-                            </Button>
-                          </div>
-                        )}
-                      </>
-                    ))}
                   {cursor && screen === "roster" && <Button variant="secondary" onClick={() => void loadMore()}>Load more volunteers</Button>}
                 </section>
               </LoadingBoundary>
