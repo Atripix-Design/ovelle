@@ -16,6 +16,8 @@
     "@serenity-kit/opaque": "1.1.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
     "swagger-ui-dist": "^5.36.0"
   },
   "devDependencies": {

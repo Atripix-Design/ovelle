@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { GitHubLink, Button, Checkbox, ConfirmationDialog, DatePicker, DateTimePicker, DownloadAction, DownloadCard, EmptyState, FAQRow, FeatureCard, Field, FileUpload, FilterChip, IconAction, NavigationItem, OvelleProvider, Pagination, SectionLabel, SegmentedControl, Select, SiteFooter, SiteNavigationDesktop, SiteNavigationMobile, Skeleton, SkeletonRegion, StatusMessage, Switch } from '@ovelle/ui';
+import { GitHubLink, Button, Checkbox, ConfirmationDialog, Drawer, DatePicker, DateTimePicker, DownloadAction, DownloadCard, EmptyState, FAQRow, FeatureCard, Field, FileUpload, FilterChip, IconAction, NavigationItem, OvelleProvider, Pagination, SectionLabel, SegmentedControl, Select, SiteFooter, SiteNavigationDesktop, SiteNavigationMobile, Skeleton, SkeletonRegion, StatusMessage, Switch } from '@ovelle/ui';
 import { websiteSpecimens } from './WebsiteSpecimens';
 import WebsiteVariants from './WebsiteVariants';
 import './component-preview.css';
@@ -22,6 +22,7 @@ function ComponentGallery() {
   const [date, setDate] = useState('2026-10-08'), [page, setPage] = useState(4);
   const [dateTime, setDateTime] = useState('2026-10-08T09:00');
   const [fileName, setFileName] = useState('');
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const specimens: [string, ReactNode][] = [
     ...websiteSpecimens,
     ['Button', <Button>Save contact</Button>],
@@ -52,6 +53,7 @@ function ComponentGallery() {
     <main className="component-preview" id="components">
       <header><p>Ovelle / Components</p><h1>Content, waiting.</h1><p>Source components and dynamic loading from their actual layout.</p></header>
       <div className="preview-settings"><Switch label="Dark theme" checked={theme === 'dark'} onChange={event => setTheme(event.target.checked ? 'dark' : 'light')}/><Switch label="Liquid Glass" checked={glass} onChange={event => setGlass(event.target.checked)}/><Switch label="Reduce transparency" checked={opaque} onChange={event => setOpaque(event.target.checked)}/><label>Frost {frost}<input type="range" min="0" max="100" value={frost} onChange={event => setFrost(Number(event.target.value))}/></label></div>
+      <section className="preview-drawer"><h2>Drawer</h2><Button onClick={() => setDrawerOpen(true)}>Open drawer</Button><Drawer open={drawerOpen} onOpenChange={setDrawerOpen} title="Project overview" description="A shared panel for longer content."><p>Drawer content follows the selected theme and material settings.</p></Drawer></section>
       <LoadingPreview/>
       <section className="preview-interactive"><h2>Date picker and pagination</h2><DateTimePicker label="Report begins" value={dateTime} onValueChange={setDateTime}/><DatePicker label="Report date" value={date} onValueChange={setDate} min="2026-10-03" max="2026-11-20"/><p>Selected date: <output>{date || 'None'}</output></p><Pagination page={page} pageCount={12} onPageChange={setPage}/><p>Selected page: <output>{page}</output></p></section>
       <section><h2>Contextual empty regions</h2><div className="preview-empty-grid"><div><h3>Search results</h3><Field label="Search" kind="search" defaultValue="Morgan"/><EmptyState size="compact" align="start" title="No matching contacts" action={<Button variant="secondary">Clear search</Button>}>Try a different name or clear your search.</EmptyState></div><div><h3>Desktop downloads</h3><EmptyState align="start" title="No builds available" action={<Button variant="secondary">Check again</Button>}>Mac and Windows builds will appear here when a release is ready.</EmptyState></div></div></section>
