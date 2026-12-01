@@ -11,18 +11,18 @@ const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-di
 export function ScheduleMonthToolbar({ month, onMonthChange, view, onViewChange, disabled }: {
   month: Date; onMonthChange: (date: Date) => void; view: 'month' | 'agenda'; disabled?: boolean; onViewChange: (view: 'month' | 'agenda') => void
 }) {
+  const arrow = (step: -1 | 1) => <Button className="schedule-chevron" size="compact" variant="quiet"
+    disabled={disabled} aria-label={step < 0 ? 'Previous month' : 'Next month'} onClick={() => onMonthChange(shiftMonth(month, step))}>
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d={step < 0 ? 'M10 3 5 8l5 5' : 'm6 3 5 5-5 5'} stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  </Button>
   return <div className="schedule-month-toolbar">
-    <div className="schedule-period">
+    <Button className="schedule-today" size="compact" variant="quiet" disabled={disabled} onClick={() => onMonthChange(startOfMonth())}>Today</Button>
+    <div className="schedule-period" role="group" aria-label="Month navigation">
+      {arrow(-1)}
       <h2 aria-live="polite">{monthLabel.format(month)}</h2>
-      <div className="schedule-month-nav" role="group" aria-label="Month navigation">
-        {[-1, 1].map(step => <Button key={step} className="schedule-chevron" size="compact" variant="quiet"
-          disabled={disabled} aria-label={step < 0 ? 'Previous month' : 'Next month'} onClick={() => onMonthChange(shiftMonth(month, step))}>
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d={step < 0 ? 'M10 3 5 8l5 5' : 'm6 3 5 5-5 5'} stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </Button>)}
-        <Button className="workspace-action" size="compact" variant="quiet" disabled={disabled} onClick={() => onMonthChange(startOfMonth())}>Today</Button>
-      </div>
+      {arrow(1)}
     </div>
     <div className="workspace-view-switch" role="group" aria-label="Calendar display">
       <Button size="compact" variant={view === 'month' ? 'secondary' : 'quiet'} disabled={disabled} aria-pressed={view === 'month'} onClick={() => onViewChange('month')}>Month</Button>

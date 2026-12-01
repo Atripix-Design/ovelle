@@ -127,10 +127,22 @@ try {
   const next = new Date(today.getFullYear(), today.getMonth() + 1, 1)
   const format = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' })
   await grid.getByRole('table', { name: format.format(next) }).waitFor()
-  await workspace.getByRole('group', { name: 'Month navigation' }).getByRole('button', { name: 'Today', exact: true }).click()
+  await workspace.locator('.schedule-month-toolbar').getByRole('button', { name: 'Today', exact: true }).click()
   await grid.getByRole('table', { name: format.format(today) }).waitFor()
 
-  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  const toolbar = workspace.locator('.schedule-month-toolbar')
+  const [monthRect, gridRect, todayRect, prevRect, nextRect, scopeRect, newShiftRect] = await Promise.all([
+    toolbar.getByRole('heading').boundingBox(), grid.boundingBox(),
+    toolbar.getByRole('button', { name: 'Today', exact: true }).boundingBox(),
+    toolbar.getByRole('button', { name: 'Previous month' }).boundingBox(),
+    toolbar.getByRole('button', { name: 'Next month' }).boundingBox(),
+    workspace.getByRole('group', { name: 'Program and service location' }).boundingBox(),
+    workspace.getByRole('button', { name: 'New shift', exact: true }).boundingBox(),
+  ])
+  assert.ok(Math.abs(monthRect.x + monthRect.width / 2 - gridRect.x - gridRect.width / 2) <= 2, 'Month centered over grid')
+  assert.ok(todayRect.x < prevRect.x && prevRect.x < monthRect.x && monthRect.x < nextRect.x)
+  assert.ok(scopeRect.x + scopeRect.width <= newShiftRect.x && Math.abs(scopeRect.y + scopeRect.height / 2 - newShiftRect.y - newShiftRect.height / 2) <= 2)
   const sample = grid.locator('tbody tr').nth(2).locator('button.schedule-entry').first()
   await sample.waitFor()
   const captures = process.env.OVELLE_DEMO_CALENDAR_ARTIFACTS
@@ -142,6 +154,21 @@ try {
   await title.waitFor()
   assert.equal(await title.evaluate(node => document.activeElement === node), true)
   assert.equal(await sample.getAttribute('aria-expanded'), 'true')
+  const panel = page.locator('.schedule-editor-popover')
+  const hasMotion = await panel.evaluate(node => getComputedStyle(node).transitionDuration !== '0s')
+  assert.equal(hasMotion, true, 'The open dialog has an anchored transition')
+  await title.fill('Temporary edit during transition')
+  await panel.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)))
+  const animatedExit = await sample.evaluate(button => {
+    button.click()
+    const dialog = document.querySelector('.schedule-editor-popover')
+    const closing = dialog.inert && !dialog.matches(':popover-open') &&
+      dialog.getAnimations().some(animation => animation.transitionProperty === 'opacity')
+    button.click()
+    return closing
+  })
+  assert.equal(animatedExit, true, 'Closing takes the panel out of interaction while retaining its exit animation')
+  assert.equal(await title.inputValue(), 'Temporary edit during transition', 'Reopening keeps unsaved edits in the same panel')
   await page.keyboard.press('Escape')
   await editor.waitFor({ state: 'detached' })
   assert.equal(await sample.evaluate(node => document.activeElement === node), true)
@@ -157,6 +184,11 @@ try {
   const changeTimes = await start.evaluate(node => !node.readOnly)
   let newStart
   if (changeTimes) {
+    const originalEnd = await end.inputValue()
+    await end.fill(await start.inputValue())
+    assert.equal(await end.getAttribute('aria-invalid'), 'true')
+    assert.equal(await editor.getByRole('button', { name: 'Save changes', exact: true }).isDisabled(), true)
+    await end.fill(originalEnd)
     const fifteenMinutesLater = value => {
       const date = new Date(new Date(value).getTime() + 15 * 60000)
       return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
@@ -170,8 +202,10 @@ try {
   await page.getByText('Shift updated', { exact: true }).waitFor()
 
   await page.setViewportSize({ width: 360, height: 640 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
   await workspace.getByRole('button', { name: 'Agenda', exact: true }).click()
   await workspace.getByRole('button', { name: savedTitle, exact: true }).click()
+  assert.equal(await panel.evaluate(node => getComputedStyle(node).transitionDuration), '0s')
   assert.equal(await title.inputValue(), savedTitle, 'The saved edit is returned by the local workflow and visible in Agenda')
   if (newStart) assert.equal(await start.inputValue(), newStart, 'The edited start time is persisted')
   const popoverBounds = await editor.boundingBox()

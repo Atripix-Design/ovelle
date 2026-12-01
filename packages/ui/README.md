@@ -267,7 +267,7 @@ state, and tone variants are not needed.
 
 ### Anchored dialog
 
-Use `AnchoredDialog` for contextual editing that needs to stay near a trigger. Pass the clicked element as `anchor`, provide a short `title`, and conditionally render it while open. Give the trigger `aria-haspopup="dialog"` and keep `aria-expanded` in sync. Add `data-dialog-initial-focus` to an editable control when opening directly into a form. The dialog is nonmodal. It joins the browser top layer, adapts to viewport space, and dismisses on Escape or an outside press unless it is busy.
+Use `AnchoredDialog` for contextual editing that needs to stay near a trigger. Pass the clicked element as `anchor`, provide a short `title`, and conditionally render it while open. Give the trigger `aria-haspopup="dialog"` and keep `aria-expanded` in sync. Add `data-dialog-initial-focus` to an editable control when opening directly into a form. The dialog is nonmodal. It joins the browser top layer, adapts to viewport space, and dismisses on Escape, an outside press or the originating trigger unless it is busy. For an explicit Cancel control, pass children as a render function and call its dismiss argument. This gives that action the same focus-return behavior and short exit as the native trigger.
 
 The default is soft glass. The component accepts `material`, `glassFrost`, `reduceTransparency`, `className`, and `contentClassName`. Reduce Transparency uses an opaque surface independently of the frost value. Reduced motion is inherited from the browser or the provider. The consuming app owns inputs, persistence, permissions, and handling changes that move or remove the trigger.
 

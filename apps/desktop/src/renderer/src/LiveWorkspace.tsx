@@ -662,6 +662,11 @@ export default function LiveWorkspace({ demo, demoToggle }: {
     setAddingShift(true);
   };
   const closeShiftEditor = () => { setAddingShift(false); setUseEventDraft(false); setDraft(null); };
+  const openCalendarShift = (item: Shift, anchor: HTMLButtonElement) => {
+    if (mutating || quickEdit?.anchor === anchor) return;
+    setScheduleNotice("");
+    setQuickEdit({ item, anchor });
+  };
   const selectOccurrence = (item: Shift) => {
     if (item.status === "draft") setDraft(item);
     else { setShift(item.id); setSelectedShift(item); }
@@ -823,10 +828,12 @@ export default function LiveWorkspace({ demo, demoToggle }: {
           <>
             <div className="workspace-page-heading">
               <h1 ref={demoMode ? demoHeading : undefined} tabIndex={demoMode ? -1 : undefined}>{label}</h1>
-              {(screen === "schedule" || screen === "opportunities") && scoped && <Button className="workspace-action" size="compact" disabled={busy}
-                aria-haspopup="dialog" onClick={() => openConstructor()}>
-                New shift
-              </Button>}
+              {scheduleContext && (programAndLocation || scoped && (screen === "schedule" || screen === "opportunities")) &&
+                <div className="schedule-header-tools">
+                  {programAndLocation}
+                  {scoped && (screen === "schedule" || screen === "opportunities") && <Button className="workspace-action schedule-new-shift" size="compact"
+                    disabled={busy} aria-haspopup="dialog" onClick={() => openConstructor()}>New shift</Button>}
+                </div>}
               {screen === "directory" && scoped && <Button className="workspace-action" size="compact" disabled={busy}
                 aria-haspopup="dialog" onClick={() => setAddingVolunteer(true)}>
                 New volunteer
@@ -835,7 +842,6 @@ export default function LiveWorkspace({ demo, demoToggle }: {
             {hoursScreen
               ? <div className="workspace-hours-context">{tabs}{programAndLocation}</div>
               : tabs}
-            {scheduleContext && programAndLocation && <div className="workspace-schedule-toolbar">{programAndLocation}</div>}
             {screen === "schedule" && scoped && <ScheduleMonthToolbar month={month} view={scheduleView} disabled={mutating}
               onMonthChange={value => { setQuickEdit(null); setScheduleNotice(""); setMonth(value); }}
               onViewChange={value => { setQuickEdit(null); setScheduleView(value); }} />}
@@ -891,14 +897,11 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                 <section className="workflow-card workspace-record-panel">
                   {(screen === "schedule" || screen === "opportunities") && <>
                     {screen === "schedule" && scheduleView === "month" ? <ScheduleMonth month={month} entries={shifts}
-                      anchor={quickEdit?.anchor} onOpen={(item, anchor) => { setScheduleNotice(""); setQuickEdit({ item, anchor }); }}>
+                      anchor={quickEdit?.anchor} onOpen={openCalendarShift}>
                       {cursor && <Button size="compact" variant="quiet" className="workspace-action" onClick={() => void loadMore()}>Load more shifts</Button>}
                     </ScheduleMonth>
                       : shifts.length ? <ShiftRows entries={shifts} editInPlace={screen === "schedule"} activeId={quickEdit?.item.id}
-                        onOpen={(item, anchor) => {
-                          if (screen === "schedule") { setScheduleNotice(""); setQuickEdit({ item, anchor }); }
-                          else selectOccurrence(item);
-                        }} /> : <EmptyState material="solid" align="start" title="No shifts scheduled" />}
+                        onOpen={screen === "schedule" ? openCalendarShift : selectOccurrence} /> : <EmptyState material="solid" align="start" title="No shifts scheduled" />}
                     {cursor && (screen !== "schedule" || scheduleView === "agenda") &&
                       <Button size="compact" variant="quiet" className="workspace-action" onClick={() => void loadMore()}>Load more shifts</Button>}
                   </>}

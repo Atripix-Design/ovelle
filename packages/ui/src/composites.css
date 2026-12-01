@@ -142,8 +142,28 @@
   }
   .ov-anchored-dialog-content > h2 { margin: 0; font-size: 1.33rem; letter-spacing: -.025em; }
   @media (prefers-reduced-motion: no-preference) {
-    .ov-anchored-dialog:popover-open { animation: ov-context-enter 120ms ease-out; }
-    [data-ovelle-reduced-motion="true"] .ov-anchored-dialog { animation: none; }
-    @keyframes ov-context-enter { from { opacity: .5; } to { opacity: 1; } }
+    .ov-anchored-dialog {
+      --ov-context-travel-x: 0px;
+      --ov-context-travel-y: 4px;
+      --ov-context-rest: translate(var(--ov-context-travel-x), var(--ov-context-travel-y)) scale(.98);
+      --ov-context-ease: cubic-bezier(.23, 1, .32, 1);
+      opacity: 0;
+      transform: var(--ov-context-rest);
+      pointer-events: none;
+      transition: opacity 100ms var(--ov-context-ease), transform 100ms var(--ov-context-ease),
+        display 100ms allow-discrete, overlay 100ms allow-discrete;
+    }
+    .ov-anchored-dialog[data-side="right"] { --ov-context-travel-x: -6px; --ov-context-travel-y: 0px; transform-origin: left var(--ov-pointer-y); }
+    .ov-anchored-dialog[data-side="left"] { --ov-context-travel-x: 6px; --ov-context-travel-y: 0px; transform-origin: right var(--ov-pointer-y); }
+    .ov-anchored-dialog:popover-open {
+      opacity: 1;
+      transform: none;
+      pointer-events: auto;
+      transition-duration: 160ms;
+    }
+    @starting-style {
+      .ov-anchored-dialog:popover-open { opacity: 0; transform: var(--ov-context-rest); }
+    }
+    [data-ovelle-reduced-motion="true"] .ov-anchored-dialog { transition: none; }
   }
 }

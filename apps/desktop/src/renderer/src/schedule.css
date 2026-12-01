@@ -6,22 +6,70 @@
 [data-schedule] .workspace-page-heading { margin-block-end: 10px; }
 [data-schedule] .workspace-page-heading h1 { font-size: clamp(24px, 2.1vw, 30px); }
 [data-schedule] .workspace-tabs { margin-block-end: 8px; }
-[data-schedule] .workspace-schedule-toolbar { margin-block-end: 4px; }
-
-.schedule-month-toolbar, .schedule-period, .schedule-month-nav, .workspace-view-switch {
+.schedule-header-tools {
   display: flex;
+  min-inline-size: 0;
+  flex: 1 1 auto;
   align-items: center;
+  justify-content: flex-end;
   flex-wrap: wrap;
+  gap: 4px 16px;
 }
-.schedule-month-toolbar { justify-content: space-between; gap: 4px 16px; margin-block: 4px 12px; }
-.schedule-period { gap: 2px 14px; }
+.schedule-header-tools .workspace-context-fields { flex: 0 1 auto; align-items: center; gap: 2px 12px; }
+.schedule-header-tools .workspace-context-fields > .workspace-context-value {
+  position: relative;
+  display: block;
+  max-width: min(42ch, 100%);
+  color: var(--ov-text-secondary);
+  font-size: 13px;
+}
+.schedule-header-tools .workspace-context-value > strong { font-weight: 550; }
+.schedule-header-tools .workspace-context-value > span,
+.schedule-header-tools .workspace-context-fields .ov-field-group > label {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.schedule-header-tools .workspace-context-value + .workspace-context-value { margin-inline-start: 6px; }
+.schedule-header-tools .workspace-context-value + .workspace-context-value::before {
+  position: absolute;
+  inset-inline-start: -10px;
+  top: .65em;
+  inline-size: 3px;
+  block-size: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+.schedule-header-tools .workspace-context-fields .ov-field-group { min-block-size: 0; }
+.schedule-month-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 12px;
+  margin-block: 4px 12px;
+}
+.schedule-today { justify-self: start; }
+.schedule-period, .workspace-view-switch { display: flex; align-items: center; gap: 2px; }
+.schedule-period { justify-content: center; gap: clamp(3px, 1vw, 14px); }
+.workspace-view-switch { justify-self: end; }
+@media (max-width: 680px) {
+  .schedule-header-tools { flex-basis: 100%; justify-content: space-between; }
+  .schedule-month-toolbar { grid-template-columns: 1fr 1fr; }
+  .schedule-period { grid-column: 1 / -1; grid-row: 1; }
+}
 .schedule-period h2 {
   margin: 0;
   font-size: clamp(25px, 2.65vw, 36px);
   line-height: 1.17;
   letter-spacing: -.04em;
 }
-.schedule-month-nav, .workspace-view-switch { gap: 2px; }
+@media (max-width: 420px) {
+  .schedule-period h2 { font-size: clamp(17px, 5vw, 21px); }
+}
 .schedule-month-toolbar .ov-button { width: auto; }
 .schedule-month-toolbar .ov-button > .ov-action-surface { padding-inline: 10px; }
 .schedule-month-toolbar .schedule-chevron > .ov-action-surface { padding: 0; }
@@ -132,6 +180,15 @@
 .schedule-editor-actions .ov-button { width: auto; }
 .schedule-editor-actions .ov-action-surface { padding-inline: 9px; }
 
-@media (min-width: 900px) {
-  [data-schedule] .workspace-context-fields > .workspace-context-value { max-width: min(260px, 100%); }
+
+.schedule-editor-popover[data-material="soft-glass"]:not([data-reduce-transparency="true"]) {
+  --ov-effective-alpha: calc(.94 + .05 * var(--ov-frost));
+}
+.schedule-editor-content .ov-field:has(input[aria-invalid="true"]) { border-color: var(--ov-border-error); }
+.schedule-editor-error { color: var(--ov-status-error); font-size: 13px; }
+.schedule-editor-actions .schedule-editor-save { min-inline-size: 116px; }
+@media (prefers-reduced-motion: no-preference) {
+  .schedule-editor-actions .ov-button > .ov-action-surface { transition: transform 110ms cubic-bezier(.23, 1, .32, 1); }
+  .schedule-editor-actions .ov-button:not(:disabled):active > .ov-action-surface { transform: scale(.97); }
+  [data-ovelle-reduced-motion="true"] .schedule-editor-actions .ov-button > .ov-action-surface { transition: none; transform: none; }
 }
