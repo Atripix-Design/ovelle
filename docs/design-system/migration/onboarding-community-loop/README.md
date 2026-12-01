@@ -26,8 +26,12 @@ The demo uses a fresh in-memory SQLite workspace and the existing local workflow
 commands. The dashboard reads its sample records through the same workspace
 views as guest mode. The demo username is recognized only by the local demo
 window. The real Ovelle Account window keeps the existing hosted approval and
-PKCE exchange. The demo pointer is decorative and uses the shared theme colors.
-Its position stays static between targets when reduced motion is enabled.
+PKCE exchange. The decorative demo pointer uses a compact arrow with a quiet violet halo, inspired by
+the pointer in [OpenAI’s computer-use demo](https://player.vimeo.com/video/1183780832?h=f579830b18).
+The renderer approaches each target on a short arc, slows into its hotspot, and
+shows a small tap cue. Reduced motion snaps between targets and retains the
+opacity cue without scaling. The static Penpot examples retain the previous
+cursor artwork until the source library can be updated.
 
 The [launcher board](https://design.penpot.app/?screen=viewer&file-id=51f2d744-23b9-8138-8008-f3bdd65662b2&page-id=cb37fa3a-905d-809a-8009-024a1ada5579&frame-id=1fd7f453-7e21-80c5-8009-06d6795c47b5)
 uses the linked glass Button on the existing onboarding composition. The

@@ -1,6 +1,7 @@
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import type { DemoPointerProps } from '@ovelle/ui'
 
-export type DemoPointerState = { point: { x: number; y: number }; pressed?: boolean }
+type DemoPointerState = Pick<DemoPointerProps, 'point' | 'pressed' | 'travelMs'>
 
 function pause(duration: number, signal: AbortSignal) {
   signal.throwIfAborted()
@@ -18,7 +19,8 @@ function pause(duration: number, signal: AbortSignal) {
 }
 
 type Playback = ReturnType<typeof createPlayback>
-function createPlayback(root: HTMLElement, signal: AbortSignal, reduced: boolean, show: (pointer: DemoPointerState) => void) {
+function createPlayback(root: HTMLElement, signal: AbortSignal, reduced: boolean,
+  currentPoint: React.RefObject<DemoPointerState['point'] | null>, show: (pointer: DemoPointerState) => void) {
   return async (target: string, type?: { value: string; update: (value: string) => void }) => {
     const element = root.querySelector<HTMLElement>(target)
     if (!element) throw new Error('Missing demo target: ' + target)
@@ -33,11 +35,16 @@ function createPlayback(root: HTMLElement, signal: AbortSignal, reduced: boolean
     }
     const bounds = element.getBoundingClientRect()
     const point = { x: type ? bounds.left + 17 : bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 }
-    show({ point })
-    await pause(reduced ? 130 : 460, signal)
-    show({ point, pressed: true })
-    await pause(105, signal)
-    show({ point })
+    const previous = currentPoint.current
+    const distance = previous ? Math.hypot(point.x - previous.x, point.y - previous.y) : 0
+    const travelMs = reduced || distance < 1 ? 0 : Math.round(Math.min(500, Math.max(175, 130 + distance * .42)))
+    currentPoint.current = point
+    const tracking = { point, travelMs }
+    show(tracking)
+    await pause(reduced ? 130 : travelMs + 70, signal)
+    show({ ...tracking, pressed: true })
+    await pause(95, signal)
+    show(tracking)
     if (type) {
       element.focus({ preventScroll: true })
       if (reduced) type.update(type.value)
@@ -62,18 +69,23 @@ export function useDemoPlayback(options: {
   onFailure: () => void
 }) {
   const [pointer, show] = useState<DemoPointerState | null>(null)
+  const currentPoint = useRef<DemoPointerState['point'] | null>(null)
   const play = useEffectEvent(options.play)
   const fail = useEffectEvent(options.onFailure)
   const { enabled, step, root, reduceMotion } = options
   useEffect(() => {
     if (!enabled || !root.current) {
+      currentPoint.current = null
       show(null)
       return
     }
     const controller = new AbortController()
     const reduced = Boolean(reduceMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-    const pointAt = createPlayback(root.current, controller.signal, reduced, show)
-    if (step === 0) show({ point: { x: 95, y: window.innerHeight - 42 } })
+    const pointAt = createPlayback(root.current, controller.signal, reduced, currentPoint, show)
+    if (step === 0) {
+      currentPoint.current = { x: 80, y: window.innerHeight - 38 }
+      show({ point: currentPoint.current, travelMs: 0 })
+    }
     void pause(step === 0 ? 250 : 360, controller.signal).then(() => play(pointAt)).catch(error => {
       if (!controller.signal.aborted) {
         console.error(error)

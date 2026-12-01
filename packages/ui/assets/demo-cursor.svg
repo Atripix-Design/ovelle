@@ -1,22 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="146" height="198" viewBox="0 0 146 198">
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
   <defs>
-    <radialGradient id="glow">
-      <stop stop-color="#549fff" stop-opacity=".56"/>
-      <stop offset=".25" stop-color="#549fff" stop-opacity=".43"/>
-      <stop offset=".5" stop-color="#549fff" stop-opacity=".18"/>
-      <stop offset=".75" stop-color="#549fff" stop-opacity=".04"/>
-      <stop offset="1" stop-color="#549fff" stop-opacity="0"/>
+    <radialGradient id="halo">
+      <stop stop-color="#7772f6" stop-opacity=".34"/>
+      <stop offset=".55" stop-color="#7772f6" stop-opacity=".14"/>
+      <stop offset="1" stop-color="#7772f6" stop-opacity="0"/>
     </radialGradient>
-    <filter id="shadow" filterUnits="userSpaceOnUse" x="37" y="94" width="66" height="69" color-interpolation-filters="sRGB">
-      <feDropShadow dx="0" dy="2.7" stdDeviation="2.1" flood-color="#294c72" flood-opacity=".42"/>
-    </filter>
-    <filter id="edge" filterUnits="userSpaceOnUse" x="43" y="99" width="55" height="54">
-      <feGaussianBlur stdDeviation=".55"/>
-    </filter>
   </defs>
-  <ellipse cx="67" cy="123" rx="82" ry="75" fill="url(#glow)"/>
-  <g filter="url(#shadow)">
-    <path d="M55.2 108.6C52.6 107.7 50.3 109.5 51.3 112.5L61.7 142.8C62.8 146 67.2 145.6 68.3 142.2L72.5 129.7Q72.9 128.4 74.2 128L86.3 124.5C89.9 123.5 90.1 120.3 86.5 119.1Z"
-      fill="#000" stroke="#fff" stroke-width="6.1" stroke-linejoin="round" paint-order="stroke fill" filter="url(#edge)"/>
-  </g>
+  <circle cx="15" cy="15" r="15" fill="url(#halo)"/>
+  <path d="M7 7 22 12.9Q23.2 13.4 22 13.9L16 16 13.8 22.2Q13.3 23.3 12.8 22.1Z"
+    fill="#211e44" stroke="#fff" stroke-width="1.8" stroke-linejoin="round" paint-order="stroke fill"/>
 </svg>

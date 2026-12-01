@@ -41,8 +41,22 @@ try {
     await image.decode()
     const bounds = image.getBoundingClientRect()
     const anchor = image.parentElement.getBoundingClientRect()
-    return [image.naturalWidth, image.naturalHeight, Math.round(anchor.x - bounds.x), Math.round(anchor.y - bounds.y)]
-  }), [146, 198, 53, 109])
+    return [bounds.width, bounds.height, Math.round(anchor.x - bounds.x), Math.round(anchor.y - bounds.y)]
+  }), [36, 36, 7, 7])
+  const curve = await (await page.waitForFunction(() => {
+    const tip = document.querySelector('.fbla-setup .ov-demo-pointer')
+    const flight = tip?.getAnimations().find(animation => animation.playState === 'running')
+    const frames = flight?.effect.getKeyframes()
+    if (!frames?.length) return false
+    const points = frames.map(frame => new DOMMatrixReadOnly(frame.transform))
+    const first = points[0], last = points.at(-1), middle = points[Math.floor(points.length / 2)]
+    const dx = last.m41 - first.m41, dy = last.m42 - first.m42
+    const deviation = Math.abs(dx * (middle.m42 - first.m42) - dy * (middle.m41 - first.m41)) / Math.hypot(dx, dy)
+    const box = document.querySelector('.fbla-setup #demo-setup-name').getBoundingClientRect()
+    return { deviation, endX: last.m41 - box.left, endY: last.m42 - box.top - box.height / 2 }
+  })).jsonValue()
+  assert.ok(curve.deviation > 10, 'The first flight visibly arcs away from a straight interpolation')
+  assert.ok(Math.abs(curve.endX - 17) < 1 && Math.abs(curve.endY) < 1, 'The arrow lands at the field hotspot')
   await page.waitForFunction(() => document.querySelector('.fbla-setup #demo-setup-name').value.length > 0)
   await name.click()
   await setup.waitFor({ state: 'detached' })
@@ -53,6 +67,16 @@ try {
   await setup.locator('header').click()
   await setup.waitFor({ state: 'detached' })
   await toggle.waitFor()
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await toggle.click()
+  await page.waitForFunction(() => document.querySelector('.fbla-setup #demo-setup-name').value.length > 0)
+  assert.equal(await pointer.evaluate(tip => tip.getAnimations().length), 0)
+  assert.equal(await cursor.evaluate(image => getComputedStyle(image).transform), 'none')
+  await name.click()
+  await setup.waitFor({ state: 'detached' })
+  await toggle.waitFor()
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
 
   const authOpened = app.waitForEvent('window', { timeout: 25_000 })
   await toggle.click()
