@@ -32,6 +32,13 @@ try {
   const pointer = setup.locator('.ov-demo-pointer')
   const name = setup.getByLabel('Organization name')
   await pointer.waitFor()
+  const cursor = pointer.locator('img')
+  assert.deepEqual(await cursor.evaluate(async image => {
+    await image.decode()
+    const bounds = image.getBoundingClientRect()
+    const anchor = image.parentElement.getBoundingClientRect()
+    return [image.naturalWidth, image.naturalHeight, Math.round(anchor.x - bounds.x), Math.round(anchor.y - bounds.y)]
+  }), [146, 198, 53, 109])
   await page.waitForFunction(() => document.querySelector('.fbla-setup #demo-setup-name').value.length > 0)
   await name.click()
   await pointer.waitFor({ state: 'detached' })

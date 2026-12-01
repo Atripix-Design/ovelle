@@ -342,7 +342,7 @@
       "propertyMapping": {
         "State": "Tracking and Pressed map to the pressed prop.",
         "Motion": "The runtime animates position between targets and suppresses travel with reduced motion.",
-        "Material": "Solid decorative artwork. The runtime uses shared brand and contrast colors."
+        "Material": "Solid decorative artwork with a black cursor, white outline, and blue glow."
       },
       "variants": [
         {

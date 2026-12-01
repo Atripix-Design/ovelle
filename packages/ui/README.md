@@ -231,9 +231,9 @@ network progress, success and cancellation belong to the caller's workflow.
 
 `DemoPointer` is a decorative arrow for guided walkthroughs. Pass a viewport
 `point` in CSS pixels and set `pressed` during a simulated click. It accepts
-`className`, follows the active brand colors and never intercepts pointer events.
-Use `reduceMotion` to suppress position animation. The arrow uses a solid fill
-for contrast, so glass and transparency variants do not apply.
+`className` and never intercepts pointer events. Use `reduceMotion` to suppress
+position animation. The SVG includes the black arrow, white outline, shadow and
+blue glow. Glass and transparency settings do not apply to this artwork.
 
 ### Record rows and dialogs
 

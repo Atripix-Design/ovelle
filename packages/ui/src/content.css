@@ -80,13 +80,19 @@
     top: 0;
     left: 0;
     z-index: 30;
+    width: 1px;
+    height: 1px;
     pointer-events: none;
     transform: translate3d(var(--ov-pointer-x), var(--ov-pointer-y), 0);
     transition: transform 440ms cubic-bezier(.25, .76, .3, 1);
   }
-  .ov-demo-pointer svg {
-    display: block;
-    filter: drop-shadow(0 2px 4px rgb(12 30 50 / 32%));
+  .ov-demo-pointer__art {
+    /* Align the tip of the 146 × 198 artwork with the playback point. */
+    position: absolute;
+    inset: -109px auto auto -53px;
+    width: 146px;
+    height: 198px;
+    max-width: none;
   }
   .ov-demo-pointer__pulse {
     position: absolute;
