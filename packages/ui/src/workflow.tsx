@@ -54,12 +54,14 @@ export type PinnedWalkthroughState = { stage: WorkflowStage; scrollProgress?: nu
 export type PinnedWorkflowProps = WorkflowSectionProps & {
   motion?: 'standard' | 'reduced';
   presentation?: 'scroll' | 'stage';
+  /** Minimum visible viewport height in CSS pixels needed to pin the stage. */
+  minPinnedViewportHeight?: number;
   /** Overall scroll progress, 0–1; omitted for a completed static source stage. */
   progress?: number;
   /** Replace the default stage controls and panel while retaining the shared heading and scroll runway. */
   renderWalkthrough?: (state: PinnedWalkthroughState) => ReactNode;
 };
-export function PinnedWorkflow({ stage: given, onStageChange, onExplore, motion, presentation = "scroll", progress: givenProgress, renderWalkthrough, material, glassFrost, reduceTransparency, className, style, layout: _layout, ...rest }: PinnedWorkflowProps) {
+export function PinnedWorkflow({ stage: given, onStageChange, onExplore, motion, presentation = "scroll", minPinnedViewportHeight = 701, progress: givenProgress, renderWalkthrough, material, glassFrost, reduceTransparency, className, style, layout: _layout, ...rest }: PinnedWorkflowProps) {
   const [internal, setInternal] = useState<WorkflowStage>('find'), [pin, setPin] = useState(false), [scrollProgress, setScrollProgress] = useState(0), [outgoing, setOutgoing] = useState<WorkflowStage | null>(null);
   const ref = useRef<HTMLElement>(null), settings = useOvelleSettings(), previousStage = useRef(given ?? internal);
   const stage = given ?? internal, phase = stages.indexOf(stage);
@@ -76,9 +78,9 @@ export function PinnedWorkflow({ stage: given, onStageChange, onExplore, motion,
     window.scrollTo({ top: top + (ref.current.offsetHeight - innerHeight) * destination + 1, behavior:'instant' });
   };
   useEffect(() => {
-    const query = matchMedia('(min-width: 1024px) and (min-height: 701px) and (prefers-reduced-motion: no-preference)');
+    const query = matchMedia(`(min-width: 1024px) and (min-height: ${minPinnedViewportHeight}px) and (prefers-reduced-motion: no-preference)`);
     const update = () => setPin(query.matches && presentation === 'scroll' && motion !== 'reduced' && !settings.reduceMotion); update(); query.addEventListener('change', update); return () => query.removeEventListener('change', update);
-  }, [motion, presentation, settings.reduceMotion]);
+  }, [minPinnedViewportHeight, motion, presentation, settings.reduceMotion]);
   useEffect(() => {
     if (!pin) return;
     let frame = 0;
