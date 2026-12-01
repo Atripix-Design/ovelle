@@ -48,7 +48,7 @@ export async function loginWithPassword(input: { email: string; password: string
   if (!result) throw new Error('unauthenticated')
   await post('/api/v1/auth/password/login/finish', text(reply.csrfToken, 43), { ticket: ticket(reply.ticket), request: result.finishLoginRequest })
 }
-export async function createPassword(flow: Flow, password: string): Promise<void> {
+export async function createPassword(flow: Flow, password: string, username?:string): Promise<void> {
   const csrfToken = await passwordFlowCsrf(flow), client = await opaque()
   const started = client.startRegistration({ password })
   const registration = await post(`/api/v1/auth/password/${flow}/registration`, csrfToken, { request: started.registrationRequest })
@@ -57,5 +57,5 @@ export async function createPassword(flow: Flow, password: string): Promise<void
   const proof = await post(`/api/v1/auth/password/${flow}/proof`, csrfToken, { record, request: login.startLoginRequest })
   const result = client.finishLogin({ password, clientLoginState: login.clientLoginState, loginResponse: text(proof.response, 427), keyStretching })
   if (!result) throw new Error('unauthenticated')
-  await post(`/api/v1/auth/password/${flow}/finish`, csrfToken, { record, ticket: ticket(proof.ticket), request: result.finishLoginRequest })
+  await post(`/api/v1/auth/password/${flow}/finish`, csrfToken, { record, ticket: ticket(proof.ticket), request: result.finishLoginRequest, ...(flow==='signup' && username!==undefined?{username}:{}) })
 }

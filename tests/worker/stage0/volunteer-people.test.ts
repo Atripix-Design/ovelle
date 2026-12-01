@@ -5,7 +5,7 @@ import {createVolunteer,listVolunteers} from '../../../src/cloudflare/stage0/vol
 
 it('creates a scoped person once and blocks replay after revocation',async()=>{
  const f=await databaseFixture()
- const principal=(await issueSession(f.ctx,{accountId:'d',method:'password'},'browser')).principal
+ const principal=(await issueSession(f.ctx,{accountId:'d',method:'passkey'},'browser')).principal
  const ctx={...f.ctx,principal,idempotencyKey:'volunteer-create-001'}
  const input={organizationId:'org-a',programId:'a1',locationId:'ax',displayName:'Volunteer'}
  await f.execute("INSERT INTO membership_grants(id,membership_id,organization_id,action,scope_kind) VALUES('read','md-a','org-a','program.read','organization')").run()
@@ -23,7 +23,7 @@ it('creates a scoped person once and blocks replay after revocation',async()=>{
  await expect(createVolunteer(ctx,input)).rejects.toMatchObject({code:'not_found'})
 })
 it('allows a scoped people reader to search without granting creation authority',async()=>{
- const f=await databaseFixture(),principal=(await issueSession(f.ctx,{accountId:'d',method:'password'},'browser')).principal
+ const f=await databaseFixture(),principal=(await issueSession(f.ctx,{accountId:'d',method:'passkey'},'browser')).principal
  const ctx={...f.ctx,principal,idempotencyKey:'people-read-only-0001'}
  await f.execute("INSERT INTO membership_grants(id,membership_id,organization_id,action,scope_kind) VALUES('read','md-a','org-a','program.read','organization')").run()
  await f.execute("INSERT INTO volunteer_grants VALUES('md-a','org-a','people.read','a1','ax')").run()

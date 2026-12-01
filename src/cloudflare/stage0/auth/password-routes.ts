@@ -35,10 +35,10 @@ function binding(ctx: RequestContext, request: Request, flow: Flow): Binding {
   if (parts.length !== 2 || !parts.every(part => secretPattern.test(part))) throw new Stage0Error('unauthenticated')
   return { token: parts[0], binding: parts[1] }
 }
-async function parse<T extends string>(request: Request, fields: T[], allowDelivery = false): Promise<Record<T, string> & { delivery?: 'code' }> {
-  const value = exactObject(await boundedJsonBody(request, 8192), allowDelivery ? [...fields, 'delivery'] : fields)
-  if (fields.some(field => typeof value[field] !== 'string') || (Object.hasOwn(value, 'delivery') && value.delivery !== 'code')) throw new Stage0Error('invalid_input')
-  return value as Record<T, string> & { delivery?: 'code' }
+async function parse<T extends string>(request: Request, fields: T[], allowDelivery = false, allowUsername = false): Promise<Record<T, string> & { delivery?: 'code'; username?:string }> {
+  const value = exactObject(await boundedJsonBody(request, 8192), [...fields,...(allowDelivery?['delivery']:[]),...(allowUsername?['username']:[])])
+  if (fields.some(field => typeof value[field] !== 'string') || (Object.hasOwn(value, 'delivery') && value.delivery !== 'code') || (Object.hasOwn(value,'username') && typeof value.username!=='string')) throw new Stage0Error('invalid_input')
+  return value as Record<T, string> & { delivery?: 'code'; username?:string }
 }
 
 /** Internal adapter only. The public Worker must not route here until trusted
@@ -95,14 +95,14 @@ export async function handlePasswordRequest(ctx: RequestContext, request: Reques
         : await proveResetCredential(ctx, { ...current, record: body.record, request: body.request }, deps.setup, deps.ticketKey, deps.server)
       return authResponse(ctx, result)
     }
-    const body = await parse(request, flow === 'login' ? ['ticket', 'request'] : ['record', 'ticket', 'request'])
+    const body = await parse(request, flow === 'login' ? ['ticket', 'request'] : ['record', 'ticket', 'request'],false,flow==='signup')
     if (flow === 'reset') {
       await finishPasswordReset(ctx, { ...current, record: body.record, ticket: body.ticket, request: body.request }, deps.setup, deps.ticketKey, deps.server)
       return authResponse(ctx, null, 204, { 'Set-Cookie': cookie(ctx, flow, null) })
     }
     const session = flow === 'login'
       ? await finishPasswordLogin(ctx, { ...current, ticket: body.ticket, request: body.request, ip: deps.trustedIp }, deps.setup, deps.ticketKey, deps.budgetKey, deps.server)
-      : await finishPasswordSignup(ctx, { ...current, record: body.record, ticket: body.ticket, request: body.request }, deps.setup, deps.ticketKey, deps.server)
+      : await finishPasswordSignup(ctx, { ...current, record: body.record, ticket: body.ticket, request: body.request, ...(body.username===undefined?{}:{username:body.username}) }, deps.setup, deps.ticketKey, deps.server)
     const headers = new Headers({ 'Set-Cookie': await browserSessionCookie(ctx, session) })
     headers.append('Set-Cookie', cookie(ctx, flow, null))
     return authResponse(ctx, { csrfToken: session.csrfToken }, 200, headers)

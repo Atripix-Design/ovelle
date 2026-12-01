@@ -13,7 +13,7 @@ function command(principal = owner, key = 'structure-command-0001'): CommandCont
 beforeEach(async () => {
   f = await databaseFixture()
   owner = (await issueSession(f.ctx, {accountId:'a',method:'passkey'}, 'browser')).principal
-  scoped = (await issueSession(f.ctx, {accountId:'d',method:'password'}, 'browser')).principal
+  scoped = (await issueSession(f.ctx, {accountId:'d',method:'passkey'}, 'browser')).principal
   await f.db.batch([
     f.execute("INSERT INTO membership_grants(id,membership_id,organization_id,action,scope_kind,program_id) VALUES('program-manager','md-a','org-a','program.manage','program_location','a1')"),
     f.execute("INSERT INTO membership_grants(id,membership_id,organization_id,action,scope_kind,location_id) VALUES('location-manager','md-a','org-a','location.manage','program_location','ax')"),

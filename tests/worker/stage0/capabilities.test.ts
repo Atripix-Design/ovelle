@@ -7,7 +7,7 @@ import {issueSession} from '../../../src/cloudflare/stage0/auth/sessions'
 import type {Action,Principal} from '../../../src/cloudflare/stage0/contracts'
 let f:Awaited<ReturnType<typeof databaseFixture>>,owner:Principal,admin:Principal,coordinator:Principal
 async function grant(member:string,org:string,action:Action,program:string|null=null,location:string|null=null){await f.execute('INSERT INTO membership_grants(id,membership_id,organization_id,action,scope_kind,program_id,location_id) VALUES(?,?,?,?,?,?,?)',f.ctx.ids.next(),member,org,action,program||location?'program_location':'organization',program,location).run()}
-beforeEach(async()=>{f=await databaseFixture();owner=(await issueSession(f.ctx,{accountId:'a',method:'passkey'},'browser')).principal;admin=(await issueSession(f.ctx,{accountId:'c',method:'passkey'},'browser')).principal;coordinator=(await issueSession(f.ctx,{accountId:'d',method:'password'},'desktop')).principal})
+beforeEach(async()=>{f=await databaseFixture();owner=(await issueSession(f.ctx,{accountId:'a',method:'passkey'},'browser')).principal;admin=(await issueSession(f.ctx,{accountId:'c',method:'passkey'},'browser')).principal;coordinator=(await issueSession(f.ctx,{accountId:'d',method:'passkey'},'desktop')).principal})
 it('returns only safe current org/action/scope display data and all current owner actions',async()=>{
  const result=await getAdvisoryCapabilities(f.ctx,owner,'org-a')
  expect(Object.keys(result).sort()).toEqual(['asOf','capabilities','organizationId','truncated'])
@@ -33,7 +33,7 @@ it('preserves complete intersections and one-dimensional grants without creating
 it('applies current assurance and recent owner authentication from D1 rather than forged fields',async()=>{
  const password=(await issueSession(f.ctx,{accountId:'a',method:'password'},'browser')).principal
  const before=(await getAdvisoryCapabilities(f.ctx,{...password,assurance:'passkey',passkeyVerifiedAt:f.ctx.clock.now()},'org-a')).capabilities.map(g=>g.action)
- expect(before).toEqual(['audit.read','location.read','organization.read','program.read','staff.read'])
+ expect(before).toEqual(['location.read','organization.read','program.read'])
  f.advance(300_001)
  const after=(await getAdvisoryCapabilities(f.ctx,owner,'org-a')).capabilities.map(g=>g.action)
  expect(after).toContain('program.manage');expect(after).not.toContain('ownership.transfer');expect(after).not.toContain('staff.manage_admins')

@@ -18,7 +18,7 @@ export const workspacePages = {
     ['giving', 'Giving'], ['external-connections', 'External connections'],
   ] },
   administration: { label: 'Administration', icon: workspaceIcons.administration, views: [
-    ['administration', 'Organization'], ['access', 'My access'], ['data-operations', 'Data operations'],
+    ['administration', 'Organization'], ['staff', 'Staff'], ['access', 'My access'], ['data-operations', 'Data operations'],
   ], records: [
     ['imports', 'Imports', 'data-operations'], ['reports', 'Reports', 'data-operations'],
   ] },

@@ -5,7 +5,7 @@ import { reviewHours, submitHours } from '../../../src/cloudflare/stage0/volunte
 
 it('records one scoped review and never silently adjusts an approval', async () => {
  const f=await databaseFixture()
- const principal=(await issueSession(f.ctx,{accountId:'d',method:'password'},'browser')).principal
+ const principal=(await issueSession(f.ctx,{accountId:'d',method:'passkey'},'browser')).principal
  const ctx={...f.ctx,principal,idempotencyKey:'hours-review-test-1'}
  await f.execute("INSERT INTO volunteer_people VALUES('p','org-a','Volunteer',1)").run()
  await f.execute("INSERT INTO volunteer_occurrences VALUES('s','org-a','a1','ax','Shift',100,200,1,'published')").run()
@@ -30,7 +30,7 @@ it('records one scoped review and never silently adjusts an approval', async () 
 
 it('creates a pending staff-assisted submission once and requires completed attendance', async () => {
  const f=await databaseFixture()
- const principal=(await issueSession(f.ctx,{accountId:'d',method:'password'},'browser')).principal
+ const principal=(await issueSession(f.ctx,{accountId:'d',method:'passkey'},'browser')).principal
  const ctx={...f.ctx,principal,idempotencyKey:'hours-submit-test-1'}
  await f.execute("INSERT INTO volunteer_people VALUES('p','org-a','Volunteer',1)").run()
  await f.execute("INSERT INTO volunteer_occurrences VALUES('s','org-a','a1','ax','Shift',100,200,1,'published')").run()

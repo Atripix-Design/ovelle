@@ -2,6 +2,8 @@ import {beforeEach,expect,it} from 'vitest'
 import {databaseFixture} from './database'
 import {issueSession,type IssuedSession} from '../../../src/cloudflare/stage0/auth/sessions'
 import {handleStaffInvitationRequest} from '../../../src/cloudflare/stage0/staff/routes'
+import {beginPasskeyRegistration,finishPasskeyRegistration} from '../../../src/cloudflare/stage0/auth/passkeys/service'
+import {passkeyFixture} from './passkey-fixture'
 
 let f:Awaited<ReturnType<typeof databaseFixture>>,owner:IssuedSession,recipient:IssuedSession,native:IssuedSession
 const deps={trustedIp:'127.0.0.1',budgetKey:new Uint8Array(32).fill(27)}
@@ -34,6 +36,18 @@ it('composes create/list/detail, read-only GET preview and explicit intended-acc
   const get=await send(request('/api/v1/invitations/accept','GET',undefined,recipient,{'X-Invitation-Token':token}));expect(get.status).toBe(405);expect(get.headers.get('Allow')).toBe('POST')
   const accepted=await send(request('/api/v1/invitations/accept','POST',{token},recipient));expect(accepted.status).toBe(200);expect(await accepted.json()).toMatchObject({state:'active',accountId:'new'})
   expect(await f.execute("SELECT count(*) AS n FROM organization_memberships WHERE account_id='new'").first('n')).toBe(1)
+})
+it('accepts an owner-reviewed workflow offer only after recipient passkey verification',async()=>{
+  const volunteerGrants=[{action:'hours.review',programId:'a1',locationId:'ax'}]
+  const created=await send(request(root,'POST',{email:'new@example.test',preset:'coordinator',grants:[{action:'program.read',scope:{kind:'program_location',programId:'a1'}}],volunteerGrants}))
+  expect(created.status).toBe(201)
+  const invite=await created.json() as {id:string}
+  expect(await (await send(request(`${root}/${invite.id}`))).json()).toMatchObject({volunteerGrants})
+  expect((await send(request('/api/v1/invitations/accept','POST',{token:secret()},recipient))).status).toBe(403)
+  const started=await beginPasskeyRegistration(f.ctx,recipient.principal,deps.trustedIp,deps.budgetKey),authenticator=await passkeyFixture()
+  recipient=(await finishPasskeyRegistration(f.ctx,recipient.principal,started.flowToken,await authenticator.registration(started.options.challenge),'Staff passkey',deps.trustedIp,deps.budgetKey)).session
+  expect((await send(request('/api/v1/invitations/accept','POST',{token:secret()},recipient))).status).toBe(200)
+  expect(await f.execute("SELECT count(*) AS n FROM volunteer_grants WHERE organization_id='org-a' AND action='hours.review'").first('n')).toBe(1)
 })
 it('rotates only through explicit resend and composes versioned revocation with safe replay',async()=>{
   const invite=await create(),old=secret()

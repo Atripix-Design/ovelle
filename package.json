@@ -52,6 +52,8 @@
     "check:desktop-approval-page": "node scripts/check-desktop-approval-page.mjs",
     "check:account-sign-in": "node scripts/check-account-sign-in.mjs",
     "check:account-enrollment": "node scripts/check-account-enrollment.mjs",
+    "check:staff-invitation": "node scripts/check-staff-invitation.mjs",
+    "check:workspace-staff": "node scripts/check-workspace-staff.mjs",
     "optimize:images": "node scripts/optimize-website-images.mjs",
     "check:live-workflow-ui": "node scripts/check-live-workflow-ui.mjs",
     "check:workspace-filters": "node scripts/check-workspace-filters.mjs",

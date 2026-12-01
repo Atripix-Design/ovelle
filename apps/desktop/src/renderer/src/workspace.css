@@ -367,6 +367,8 @@
 .workspace-hours-facts dd { margin: 0; font-weight: 600; }
 .workspace-inspector-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; padding: 16px 22px; }
 .workspace-form { display: grid; gap: 14px; }
+.workspace-permissions { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.workspace-permissions legend { padding: 0; margin-bottom: 10px; font-weight: 600; }
 .workspace-field-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .workspace-form h3, .workspace-form p, .workspace-shift-preview h3, .workspace-shift-preview p { margin: 0; }
 .workspace-inline-fields { display: grid; align-items: end; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 12px; }

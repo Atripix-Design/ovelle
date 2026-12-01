@@ -9,7 +9,7 @@ async function event(id:string,action='membership.grants',org='org-a',time=f.ctx
 }
 beforeEach(async()=>{
  f=await databaseFixture();owner=(await issueSession(f.ctx,{accountId:'a',method:'passkey'},'browser')).principal
- admin=(await issueSession(f.ctx,{accountId:'c',method:'password'},'browser')).principal
+ admin=(await issueSession(f.ctx,{accountId:'c',method:'passkey'},'browser')).principal
  coordinator=(await issueSession(f.ctx,{accountId:'d',method:'password'},'desktop')).principal
 })
 it('lists only organizations accessible to the actual live session with explicit safe snapshots',async()=>{

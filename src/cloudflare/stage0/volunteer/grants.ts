@@ -9,10 +9,10 @@ import {volunteerActions} from './policy'
 
 const actions=new Set<string>(volunteerActions)
 const valid=(v:unknown):v is string=>typeof v==='string' && !!v.trim() && v.length<=256 && !/\p{Cc}/u.test(v)
-type Grant={action:string;programId:string;locationId:string}
-function normalize(value:unknown):Grant[]{
+export type VolunteerGrant={action:string;programId:string;locationId:string}
+export function normalizeVolunteerGrants(value:unknown):VolunteerGrant[]{
  if(!Array.isArray(value) || value.length>100)throw new Stage0Error('invalid_input')
- const result=value.map(item=>{const row=exactObject(item,['action','programId','locationId'],true);if(typeof row.action!=='string' || !actions.has(row.action) || !valid(row.programId) || !valid(row.locationId))throw new Stage0Error('invalid_input');return row as Grant})
+ const result=value.map(item=>{const row=exactObject(item,['action','programId','locationId'],true);if(typeof row.action!=='string' || !actions.has(row.action) || !valid(row.programId) || !valid(row.locationId))throw new Stage0Error('invalid_input');return row as VolunteerGrant})
  result.sort((a,b)=>a.action.localeCompare(b.action)||a.programId.localeCompare(b.programId)||a.locationId.localeCompare(b.locationId))
  if(new Set(result.map(g=>JSON.stringify([g.action,g.programId,g.locationId]))).size!==result.length)throw new Stage0Error('invalid_input')
  return result
@@ -25,7 +25,7 @@ export async function replaceVolunteerGrants(ctx:CommandContext,value:unknown):P
  const input=exactObject(value,['organizationId','membershipId','expectedVersion','grants'],true)
  const {organizationId,membershipId,expectedVersion}=input
  if(!valid(organizationId) || !valid(membershipId) || !Number.isSafeInteger(expectedVersion) || (expectedVersion as number)<1 || typeof ctx.idempotencyKey!=='string' || !/^[A-Za-z0-9_-]{16,128}$/.test(ctx.idempotencyKey))throw new Stage0Error('invalid_input')
- const grants=normalize(input.grants),org=organizationId,id=membershipId,version=expectedVersion as number
+ const grants=normalizeVolunteerGrants(input.grants),org=organizationId,id=membershipId,version=expectedVersion as number
  await loadLiveSession(ctx,ctx.principal)
  const digest=await secretDigest(JSON.stringify(['volunteer-grants-v1',org,id,version,grants]))
  const replay=async():Promise<{membershipId:string;version:number}|null>=>{

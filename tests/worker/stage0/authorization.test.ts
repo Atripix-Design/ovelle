@@ -53,6 +53,22 @@ it('does not trust principal assurance, cached permissions, or an enrolled accou
   await f.execute("UPDATE accounts SET email_verified_at=? WHERE id='d'",f.ctx.clock.now()).run()
   await expect(getOrganization(f.ctx,enrolled,'org-a')).rejects.toMatchObject({code:'not_found'})
 })
+it('requires verified passkey assurance to use sensitive administrator read grants', async () => {
+  const password = (await issueSession(f.ctx,{accountId:'c',method:'password'},'browser')).principal
+  await grant('mc-a','org-a','staff.read')
+  await grant('mc-a','org-a','audit.read')
+  for (const action of ['staff.read','audit.read'] as const) {
+    await expect(authorizeOrganization(f.ctx,{...password,assurance:'passkey'},'org-a',action,{kind:'organization'})).rejects.toMatchObject({code:'forbidden'})
+    await authorizeOrganization(f.ctx,c,'org-a',action,{kind:'organization'})
+  }
+  expect((await getOrganization(f.ctx,password,'org-a')).id).toBe('org-a')
+})
+it('requires passkey assurance for coordinator management permissions', async () => {
+  await grant('md-a','org-a','program.manage')
+  await expect(authorizeOrganization(f.ctx,{...d,assurance:'passkey'},'org-a','program.manage',{kind:'program_location',programId:'a1'})).rejects.toMatchObject({code:'forbidden'})
+  const verified=(await issueSession(f.ctx,{accountId:'d',method:'passkey'},'browser')).principal
+  await authorizeOrganization(f.ctx,verified,'org-a','program.manage',{kind:'program_location',programId:'a1'})
+})
 it('revocation affects existing sessions immediately and does not affect other organizations', async () => {
   await f.execute("UPDATE organization_memberships SET state='revoked',version=version+1 WHERE id='mc-a'").run()
   await expect(getOrganization(f.ctx,c,'org-a')).rejects.toMatchObject({code:'not_found'})

@@ -47,6 +47,8 @@ it('lets only the owner grant scoped workflow access and invalidates it on membe
  expect((await send(request(path,'PATCH',{...body,grants:[entry,entry]}))).status).toBe(400)
  const original=request(path,'PATCH',body),retry=original.clone(),applied=await send(original);expect(applied.status).toBe(200)
  expect(await applied.json()).toEqual({membershipId:'md-a',version:2});expect(await (await send(retry)).json()).toEqual({membershipId:'md-a',version:2})
+ expect((await handleOrganizationRequest(f.ctx,schedule(),'browser')).status).toBe(409)
+ coordinator=await issueSession(f.ctx,{accountId:'d',method:'passkey'},'browser')
  expect((await handleOrganizationRequest(f.ctx,schedule(),'browser')).status).toBe(201)
  expect(await (await send(request(path,'GET',undefined,coordinator))).json()).toMatchObject({version:2,grants:[entry]})
  expect((await send(request(`${members}/mc-a/volunteer-grants`,'GET',undefined,coordinator))).status).toBe(404)

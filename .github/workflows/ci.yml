@@ -169,6 +169,8 @@ jobs:
       - run: npm run check:desktop-approval-page
       - run: npm run check:account-sign-in
       - run: npm run check:account-enrollment
+      - run: npm run check:staff-invitation
+      - run: npm run check:workspace-staff
       - run: node --test scripts/stage0-browser-proxy.test.mjs
       - run: npm run test:stage0-saml-browser
       - run: npm run test:stage0-oidc-browser
@@ -262,6 +264,12 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/ci/require-giving-schema.mjs
+      - name: Verify target staff schema
+        env:
+          APP_ENV: ${{ steps.source.outputs.environment }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/ci/require-staff-schema.mjs
       - name: Report development password schema
         if: github.ref == 'refs/heads/development'
         env:

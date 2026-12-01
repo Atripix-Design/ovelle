@@ -18,7 +18,9 @@ export function volunteerWritePredicate(b: Bindings, principal: Principal, organ
   return `(${base}) AND EXISTS(SELECT 1 FROM organizations vo JOIN organization_memberships vm ON vm.organization_id=vo.id
     JOIN stage0_live_sessions vs ON vs.account_id=vm.account_id AND vs.id=${b.add(principal.sessionId)}
     WHERE vo.id=${org} AND vm.account_id=${account} AND vm.state='active'
-      AND (vm.preset!='admin' OR vs.assurance='passkey')
+      -- Every workflow grant can expose or change volunteer records; require
+      -- user-verified passkey assurance regardless of the member's preset.
+      AND vs.assurance='passkey'
       AND (vo.owner_account_id=vm.account_id OR EXISTS(SELECT 1 FROM volunteer_grants vg
         WHERE vg.organization_id=vo.id AND vg.membership_id=vm.id AND vg.action=${requested}
           AND (vg.program_id IS NULL OR vg.program_id=${program}) AND (vg.location_id IS NULL OR vg.location_id=${location}))))`

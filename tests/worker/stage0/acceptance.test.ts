@@ -69,8 +69,8 @@ it('connects fresh organization creation, mail rotation, scoped access, same-ses
   const ownerA = await enroll(actors[0]), ownerB = await enroll(actors[1]), successor = await enroll(actors[3])
   // These exact two credentials survive acceptance and organization revocation;
   // the test never refreshes/reissues them after role changes.
-  const coordinator = await issueSession(f.ctx, { accountId: actors[2], method: 'password' }, 'browser')
-  const native = await issueSession(f.ctx, { accountId: actors[2], method: 'password' }, 'desktop')
+  const coordinator = await enroll(actors[2])
+  const native = await issueSession(f.ctx, { accountId: actors[2], method: 'passkey' }, 'desktop')
   const settings = (name: string) => ({ name, contactEmail: 'staff@example.test', timeZone: 'America/New_York', firstProgram: `${name} program`, firstLocation: `${name} center` })
   const createA = request('/api/v1/organizations', ownerA, 'POST', settings('Journey A')), replayCreateA = createA.clone()
   const a = await response<OrganizationSnapshot>(createA, 201)

@@ -6,7 +6,8 @@ import { volunteerWritePredicate } from '../../../src/cloudflare/stage0/voluntee
 
 it('requires live, scoped volunteer authority and revokes it immediately', async () => {
   const f = await databaseFixture()
-  const principal = (await issueSession(f.ctx, { accountId: 'd', method: 'password' }, 'browser')).principal
+  const password = (await issueSession(f.ctx, { accountId: 'd', method: 'password' }, 'browser')).principal
+  const principal = (await issueSession(f.ctx, { accountId: 'd', method: 'passkey' }, 'browser')).principal
   const allowed = async (programId = 'a1', locationId = 'ax') => {
     const b = new Bindings()
     const sql = volunteerWritePredicate(b, principal, 'org-a', { kind: 'program_location', programId, locationId }, 'assignment.manage', f.ctx.clock.now())
@@ -15,6 +16,9 @@ it('requires live, scoped volunteer authority and revokes it immediately', async
   await f.execute("INSERT INTO membership_grants(id,membership_id,organization_id,action,scope_kind) VALUES('read','md-a','org-a','program.read','organization')").run()
   expect(await allowed()).toBe(false)
   await f.execute("INSERT INTO volunteer_grants VALUES('md-a','org-a','assignment.manage','a1','ax')").run()
+  const unverified = new Bindings()
+  const policy = volunteerWritePredicate(unverified, {...password,assurance:'passkey'}, 'org-a', {kind:'program_location',programId:'a1',locationId:'ax'}, 'assignment.manage', f.ctx.clock.now())
+  expect(await f.db.prepare(`SELECT 1 WHERE ${policy}`).bind(...unverified.values).first()).toBeNull()
   expect(await allowed()).toBe(true)
   expect(await allowed('a2','ax')).toBe(false)
   expect(await allowed('a1','ay')).toBe(false)

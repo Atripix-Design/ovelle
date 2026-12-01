@@ -37,7 +37,7 @@ it('creates only pending authority, sends after commit, and previews without con
   const invite=await create()
   expect(invite).toMatchObject({email:'new@example.test',preset:'coordinator',state:'pending',version:1,delivery:'pending',expiresAt:f.ctx.clock.now()+259_200_000})
   expect(await getStaffInvitation(f.ctx,owner,'org-a',invite.id)).toMatchObject({delivery:'accepted'})
-  expect(await previewStaffInvitation(f.ctx,token())).toEqual({organizationName:'A',state:'pending',expiresAt:f.ctx.clock.now()+259_200_000})
+  expect(await previewStaffInvitation(f.ctx,token())).toEqual({organizationName:'A',state:'pending',expiresAt:f.ctx.clock.now()+259_200_000,requiresPasskey:false})
   await previewStaffInvitation(f.ctx,token())
   expect(await f.execute('SELECT state FROM staff_invitations WHERE id=?',invite.id).first('state')).toBe('pending')
   expect(await f.execute("SELECT count(*) AS n FROM organization_memberships WHERE account_id='new@example.test'").first('n')).toBe(0)
@@ -81,6 +81,39 @@ it('requires the intended verified account and passkey assurance for administrat
   await expect(acceptStaffInvitation(command(stepped),{token:token()},admission)).rejects.toMatchObject({code:'unauthenticated'})
   await f.execute('UPDATE accounts SET email_verified_at=? WHERE id=?',f.ctx.clock.now(),recipient.accountId).run()
   expect(await acceptStaffInvitation(command(stepped),{token:token()},admission)).toMatchObject({preset:'admin'})
+})
+it('requires a passkey before accepting a coordinator management grant',async()=>{
+  await create('new@example.test',owner,'invitation-command-0001',[{action:'program.manage',scope:{kind:'program_location',programId:'a1'}}])
+  await expect(acceptStaffInvitation(command({...recipient,assurance:'passkey'}),{token:token()},admission)).rejects.toMatchObject({code:'forbidden'})
+  const stepped=(await issueSession(f.ctx,{accountId:recipient.accountId,method:'passkey'},'browser')).principal
+  expect(await acceptStaffInvitation(command(stepped),{token:token()},admission)).toMatchObject({preset:'coordinator'})
+})
+it('seals scoped workflow grants and requires passkey assurance before atomic acceptance',async()=>{
+  const offered=[{action:'assignment.manage',programId:'a1',locationId:'ax'}]
+  const invite=await createStaffInvitation(command(),{organizationId:'org-a',email:'new@example.test',preset:'coordinator',grants,volunteerGrants:offered},admission)
+  expect(await previewStaffInvitation(f.ctx,token())).toMatchObject({requiresPasskey:true})
+  expect((await getStaffInvitation(f.ctx,owner,'org-a',invite.id)).volunteerGrants).toEqual(offered)
+  await expect(f.execute("INSERT INTO invitation_volunteer_grants VALUES(?,?,?,?,?)",invite.id,'org-a','hours.review','a1','ax').run()).rejects.toThrow()
+  await expect(acceptStaffInvitation(command(recipient),{token:token()},admission)).rejects.toMatchObject({code:'forbidden'})
+  const stepped=(await issueSession(f.ctx,{accountId:recipient.accountId,method:'passkey'},'browser')).principal
+  const member=await acceptStaffInvitation(command(stepped),{token:token()},admission)
+  expect((await f.execute('SELECT action,program_id,location_id FROM volunteer_grants WHERE membership_id=?',member.id).all()).results).toEqual([{action:'assignment.manage',program_id:'a1',location_id:'ax'}])
+})
+it('rejects workflow offers without owner authority or a matching program scope',async()=>{
+  const offered=[{action:'assignment.manage',programId:'a1',locationId:'ax'}]
+  await expect(createStaffInvitation(command(admin),{organizationId:'org-a',email:'new@example.test',preset:'coordinator',grants,volunteerGrants:offered},admission)).rejects.toMatchObject({code:'forbidden'})
+  await expect(createStaffInvitation(command(owner,'uncovered-invite-key'),{organizationId:'org-a',email:'new@example.test',preset:'coordinator',grants:[],volunteerGrants:offered},admission)).rejects.toThrow()
+  expect(await f.execute("SELECT count(*) AS n FROM staff_invitations WHERE email='new@example.test'").first('n')).toBe(0)
+})
+it.each(['owner','scope'])('rejects a workflow offer when its issuer %s authority changes',async change=>{
+  const volunteerGrants=[{action:'hours.review',programId:'a1',locationId:'ax'}]
+  await createStaffInvitation(command(),{organizationId:'org-a',email:'new@example.test',preset:'coordinator',grants,volunteerGrants},admission)
+  if(change==='owner')await f.execute("UPDATE organizations SET owner_account_id='c',version=version+1 WHERE id='org-a'").run()
+  else await f.execute("UPDATE locations SET archived_at=? WHERE id='ax'",f.ctx.clock.now()).run()
+  const stepped=(await issueSession(f.ctx,{accountId:recipient.accountId,method:'passkey'},'browser')).principal
+  await expect(acceptStaffInvitation(command(stepped),{token:token()},admission)).rejects.toMatchObject({code:'conflict'})
+  expect(await f.execute("SELECT count(*) AS n FROM organization_memberships WHERE account_id='new@example.test'").first('n')).toBe(0)
+  expect(await f.execute("SELECT count(*) AS n FROM volunteer_grants").first('n')).toBe(0)
 })
 it('rejects expired capabilities exactly at 72 hours and never revives revoked invitations',async()=>{
   const invite=await create()
@@ -165,11 +198,15 @@ it('replays simultaneous acceptance once without duplicate membership/grants/aud
 it('reactivates revoked memberships with only newly reviewed grants and protects former admin targets',async()=>{
   await f.execute("UPDATE organization_memberships SET state='revoked',version=version+1 WHERE id='md-a'").run()
   await f.execute("INSERT INTO membership_grants(id,membership_id,organization_id,action,scope_kind,program_id) VALUES('old-grant','md-a','org-a','program.manage','program_location','a2')").run()
+  // Even an inconsistent historical row left on a revoked membership must not
+  // regain authority when the new offer restores program access.
+  await f.execute("INSERT INTO volunteer_grants VALUES('md-a','org-a','assignment.manage','a1','ax')").run()
   await create('d@example.test',admin)
   const target=(await issueSession(f.ctx,{accountId:'d',method:'password'},'browser')).principal
   const result=await acceptStaffInvitation(command(target),{token:token()},admission)
   expect(result).toMatchObject({id:'md-a',version:3,preset:'coordinator'})
   expect((await f.execute("SELECT action,program_id FROM membership_grants WHERE membership_id='md-a'").all()).results).toEqual([{action:'program.read',program_id:'a1'}])
+  expect(await f.execute("SELECT count(*) AS n FROM volunteer_grants WHERE membership_id='md-a'").first('n')).toBe(0)
   await f.execute("UPDATE organization_memberships SET state='revoked',preset='admin',version=version+1 WHERE id='md-a'").run()
   await expect(create('d@example.test',admin,'invitation-command-0002')).rejects.toMatchObject({code:'forbidden'})
 })

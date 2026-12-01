@@ -21,6 +21,7 @@ import { useDesktopLaunch } from "./desktop-launch";
 import { EventDraftCard, ShiftRows, VolunteerDirectory, WorkspaceRecordIcon, WorkspaceToday } from "./WorkspaceRecords";
 import type { EventDraft, Shift, TodayData, Volunteer } from "./WorkspaceRecords";
 import { WorkspaceAdministration } from "./WorkspaceAdministration";
+import { WorkspaceStaff } from "./WorkspaceStaff";
 import type { Structure } from "./WorkspaceAdministration";
 import { WorkspaceHours } from "./WorkspaceHours";
 import { WorkspaceScopeField } from "./WorkspaceScopeField";
@@ -479,7 +480,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
   }, [workflowRequest, screen, org, program, location, revision]);
 
   useEffect(() => {
-    if (!workflowRequest || !org || screen !== "administration") return;
+    if (!workflowRequest || !org || (screen !== "administration" && screen !== "staff")) return;
     let current = true;
     setAdminLocations([]);
     setAdminLocationError("");
@@ -889,6 +890,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
               <WorkspaceAdministration key={org} organization={organization} programs={programs} locations={adminLocations} programId={program}
                 request={workflowRequest!} onDirectory={openProgramDirectory} onSchedule={openLocationCalendar} onSaved={onStructureSaved} />
             </> : <p>Choose an organization to manage its workspace.</p>)}
+            {screen === "staff" && (organization ? <>{adminLocationError && <p role="alert" className="live-error">{adminLocationError}</p>}<WorkspaceStaff key={org} organizationId={org} programs={programs} locations={adminLocations} guest={guest || demoMode} request={workflowRequest!}/></> : <p>Choose an organization to manage staff access.</p>)}
             {record && <Button variant="quiet" onClick={() => navigate(record[2])}>Back to {views.find(([id]) => id === record[2])?.[1]}</Button>}
             {!needsScope && destinations.map(([id, title]) => <Button key={id} variant="secondary" onClick={() => navigate(id)}>{title}</Button>)}
             {scoped && screen === "person" && personId && <VolunteerProfile key={`${org}:${program}:${location}:${personId}`} personId={personId}

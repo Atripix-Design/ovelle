@@ -13,7 +13,7 @@ const send=(req:Request,transport:'browser'|'desktop'='browser')=>handleOrganiza
 beforeEach(async()=>{
  f=await databaseFixture();key=0
  owner=await issueSession(f.ctx,{accountId:'a',method:'passkey'},'browser');admin=await issueSession(f.ctx,{accountId:'c',method:'passkey'},'browser')
- coordinator=await issueSession(f.ctx,{accountId:'d',method:'password'},'browser');native=await issueSession(f.ctx,{accountId:'a',method:'passkey'},'desktop')
+ coordinator=await issueSession(f.ctx,{accountId:'d',method:'passkey'},'browser');native=await issueSession(f.ctx,{accountId:'a',method:'passkey'},'desktop')
  for(const [id,action] of [['read-program','program.read'],['read-location','location.read']])await f.execute("INSERT INTO membership_grants(id,membership_id,organization_id,action,scope_kind,program_id,location_id) VALUES(?,'md-a','org-a',?,'program_location','a1','ax')",id,action).run()
 })
 it('composes safe organization directory/read/update with version and replay contracts',async()=>{
@@ -34,7 +34,8 @@ it('creates organization/initial structure/proposed policy through the existing 
  const policy=await (await send(request(`/api/v1/organizations/${org.id}/policies`,'GET',undefined,admin))).json()
  expect(policy).toMatchObject({status:'proposed',assignmentReview:'staff_reviewed',eligibilityBypass:false,automaticHourApproval:false,version:1})
  expect((await send(request('/api/v1/organizations','POST',input,admin))).status).toBe(409)
- expect((await send(request('/api/v1/organizations','POST',input,coordinator))).status).toBe(403)
+ const passwordOnly=await issueSession(f.ctx,{accountId:'d',method:'password'},'browser')
+ expect((await send(request('/api/v1/organizations','POST',input,passwordOnly))).status).toBe(403)
 })
 it('accepts an explicitly skipped initial program without creating a placeholder',async()=>{
  const req=request('/api/v1/organizations','POST',{...settings,firstProgram:null,firstLocation:'Center'},admin),retry=req.clone()
