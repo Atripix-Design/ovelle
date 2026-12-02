@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, safeStorage } from 'electron'
+import { app, BrowserWindow, ipcMain, safeStorage, shell } from 'electron'
 import { access, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { demoAuthQuery, workflowChannels } from '../contracts/workflow.js'
@@ -17,7 +17,7 @@ export function registerWorkflowHandlers(rendererURL: string, origin: string, mi
   let remote: ReturnType<typeof createWorkflowService> | null = null
   function remoteService() {
     if (!origin) return null
-    remote ??= createWorkflowService({ origin, handoff: desktopHandoff, openApproval: async () => { throw new Error('Ovelle Account window is unavailable') }, vault: createSessionVault(app.getPath('userData'), safeStorage, process.platform) })
+    remote ??= createWorkflowService({ origin, handoff: desktopHandoff, openApproval: async () => { throw new Error('Ovelle Account window is unavailable') }, openProvider: url => shell.openExternal(url), vault: createSessionVault(app.getPath('userData'), safeStorage, process.platform) })
     return remote
   }
   const marker = join(app.getPath('userData'), 'guest-mode')
