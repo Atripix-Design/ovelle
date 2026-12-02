@@ -517,10 +517,11 @@
 .staff-invite-section { display: grid; gap: 14px; min-width: 0; }
 .staff-invite-section + .staff-invite-section { padding-top: 20px; border-top: 1px solid var(--ov-border-default); }
 .staff-invite-section h3 { font-size: 15px; line-height: 1.35; }
-.staff-invite-fields, .staff-invite-permission-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.staff-invite-fields, .staff-invite-permission-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+.staff-invite-permission-groups { display: grid; gap: 20px; }
+.staff-invite-permission-group legend { color: var(--ov-text-secondary); font-size: 13px; font-weight: 600; line-height: 1.4; }
 .staff-invite-help { color: var(--ov-text-secondary); font-size: 13px; line-height: 1.5; }
 .staff-invite-section > .ov-button { justify-self: start; }
 @media (max-width: 600px) {
-  .staff-invite-fields, .staff-invite-permission-columns { grid-template-columns: minmax(0, 1fr); }
+  .staff-invite-fields, .staff-invite-permission-options { grid-template-columns: minmax(0, 1fr); }
 }
-.staff-invite-permission-columns .workspace-permissions { align-content: start; }
