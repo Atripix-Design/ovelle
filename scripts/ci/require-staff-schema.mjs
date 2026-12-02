@@ -9,11 +9,16 @@ const required=['migration:0026_invitation_volunteer_grants.sql','migration:0027
  ...['invitation_id','organization_id','action','program_id','location_id'].map(name=>`invitation-column:${name}`),
  ...['account_id','username','created_at'].map(name=>`username-column:${name}`)]
 const quote=values=>values.map(value=>`'${value}'`).join(',')
-export const query=`SELECT 'migration:'||name AS name FROM d1_migrations WHERE 'migration:'||name IN (${quote(required)}) UNION ALL SELECT type||':'||name AS name FROM sqlite_master WHERE type||':'||name IN (${quote(required)}) UNION ALL SELECT 'invitation-column:'||name AS name FROM pragma_table_info('invitation_volunteer_grants') UNION ALL SELECT 'username-column:'||name AS name FROM pragma_table_info('account_usernames')`
+export const query=`SELECT value AS name FROM json_each(json_array(${quote(required)})) WHERE CASE
+ WHEN value LIKE 'migration:%' THEN EXISTS (SELECT 1 FROM d1_migrations WHERE name=substr(value,11))
+ WHEN value LIKE 'table:%' OR value LIKE 'trigger:%' THEN EXISTS (SELECT 1 FROM sqlite_master WHERE type||':'||name=value)
+ WHEN value LIKE 'invitation-column:%' THEN EXISTS (SELECT 1 FROM pragma_table_info('invitation_volunteer_grants') WHERE name=substr(value,19))
+ WHEN value LIKE 'username-column:%' THEN EXISTS (SELECT 1 FROM pragma_table_info('account_usernames') WHERE name=substr(value,17))
+ ELSE 0 END`
 export function assertStaffSchema(result) {
  if(!Array.isArray(result)||result.length!==1||result[0]?.success!==true||!Array.isArray(result[0].results))throw new Error('Cannot verify development staff schema')
  const present=new Set(result[0].results.map(row=>row?.name))
- if(required.some(name=>!present.has(name)))throw new Error('Development staff schema is missing; apply the reviewed 0025 and 0026 migrations before delivery')
+ if(required.some(name=>!present.has(name)))throw new Error('Development staff schema is missing; apply the reviewed 0026 and 0027 migrations before delivery')
 }
 export function requiresStaffSchema(environment,config){
  if(environment!=='development' && environment!=='production')throw new Error('Invalid delivery environment')
