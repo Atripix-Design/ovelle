@@ -44,3 +44,6 @@ export type { WorkspaceFolioProps } from './workspace-folio.js';
 export { DemoPointer, type DemoPointerProps } from './demo-pointer.js';
 export { RecordDialog, RecordRow } from './records.js';
 export type { RecordDialogProps, RecordRowProps } from './records.js';
+
+export { Autocomplete } from './autocomplete.js';
+export type { AutocompleteProps, AutocompleteOption } from './autocomplete.js';

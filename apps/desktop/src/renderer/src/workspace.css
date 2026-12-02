@@ -427,3 +427,7 @@
 .workspace-hours-empty { display: grid; justify-items: center; text-align: center; gap: 10px; padding: 42px 24px 48px; }
 .workspace-hours-empty h3 { margin: 0; font-size: 1rem; }
 .workspace-hours-empty p { max-width: 32rem; margin: 0; color: var(--ov-text-secondary); line-height: 1.5; }
+
+.readiness-fields { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: start; gap: 16px; max-width: 780px; }
+.readiness-fields .ov-field-group { width: 100%; }
+@media (max-width: 660px) { .readiness-fields { grid-template-columns: 1fr; } }
