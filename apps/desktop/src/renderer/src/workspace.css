@@ -502,9 +502,9 @@
 .giving-connection-access h3 { margin: 0; }
 .giving-connection-access p:last-child { color: var(--ov-text-secondary); }
 
-/* The title remains the accessible button; its hit area covers the hours row. */
-.workspace-hours > .workspace-panel > .workspace-record-list .ov-record-row { position: relative; }
-.workspace-hours > .workspace-panel > .workspace-record-list .ov-record-title::after { content: ''; position: absolute; inset: 0; cursor: pointer; }
-.workspace-hours > .workspace-panel > .workspace-record-list .ov-record-title:focus-visible { outline: none; }
-.workspace-hours > .workspace-panel > .workspace-record-list .ov-record-title:focus-visible::after { outline: 2px solid var(--ov-focus); outline-offset: -2px; }
-.workspace-hours > .workspace-panel > .workspace-record-list .ov-record-actions { position: relative; z-index: 1; }
+/* The title remains the accessible button; its hit area covers the row. */
+:is(.workspace-hours > .workspace-panel, .workspace-directory-view) .workspace-record-list .ov-record-row { position: relative; }
+:is(.workspace-hours > .workspace-panel, .workspace-directory-view) .workspace-record-list .ov-record-title::after { content: ''; position: absolute; inset: 0; cursor: pointer; }
+:is(.workspace-hours > .workspace-panel, .workspace-directory-view) .workspace-record-list .ov-record-title:focus-visible { outline: none; }
+:is(.workspace-hours > .workspace-panel, .workspace-directory-view) .workspace-record-list .ov-record-title:focus-visible::after { outline: 2px solid var(--ov-focus); outline-offset: -2px; }
+:is(.workspace-hours > .workspace-panel, .workspace-directory-view) .workspace-record-list .ov-record-actions { position: relative; z-index: 1; }

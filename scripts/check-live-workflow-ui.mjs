@@ -32,6 +32,8 @@ try {
           case 'publishOccurrence': window.fixtureDraft.status = 'published'; return { id: 'draft', status: 'published' }
           case 'roster': { if (window.fixtureRosterDenied) throw Error('Not permitted'); const checkedIn = window.fixtureCalls.some(call => call.operation === 'checkIn'); return { volunteers: [{ assignmentId: 'a', name: 'Avery', role: 'Volunteer', readiness: checkedIn ? 'blocked' : 'ready', presence: window.fixtureCalls.some(call => call.operation === 'checkOut') ? 'departed' : checkedIn ? 'on_site' : 'expected' }], nextCursor: null } }
           case 'volunteers': return { volunteers: [{ id: 'person', displayName: 'Avery' }, ...(window.fixtureCalls.some(call => call.operation === 'createVolunteer') ? [{ id: 'new-person', displayName: 'Jordan' }] : [])], truncated: false }
+          case 'volunteer': return { id: input.personId, displayName: input.personId === 'new-person' ? 'Jordan' : 'Avery' }
+          case 'serviceHistory': return { records: [], nextCursor: null }
           case 'searchVolunteers': return { volunteers: input.search.toLowerCase() === 'avery' ? [{ id: 'person', displayName: 'Avery' }] : [], truncated: false, nextCursor: null }
           case 'createVolunteer': return { id: 'new-person' }
           case 'openReadiness': if (window.fixtureCalls.filter(call => call.operation === 'openReadiness').length === 1) throw Error('Workflow service unavailable'); return { status: 'pending' }
@@ -182,6 +184,7 @@ try {
   await volunteerSelect.waitFor()
   assert.equal(await volunteerSelect.inputValue(), 'Jordan')
   await volunteerSelect.fill('Avery')
+  await page.waitForFunction(() => window.fixtureCalls.filter(call => call.operation === 'searchVolunteers' && call.search === 'Avery').length >= 2)
   await page.getByRole('option', { name: 'Avery', exact: true }).waitFor()
   await volunteerSelect.press('ArrowDown')
   await volunteerSelect.press('Enter')
@@ -235,6 +238,22 @@ try {
   await page.waitForFunction(() => window.fixtureCalls.some(call => call.operation === 'reviewHours'))
   const decision = (await page.evaluate(() => window.fixtureCalls)).find(call => call.operation === 'reviewHours')
   assert.equal(decision.organizationId, 'org'); assert.equal(decision.approvedMinutes, 60)
+  await openPage('Volunteers')
+  const directory = page.getByRole('list', { name: 'Volunteer directory' })
+  const directoryRow = directory.getByRole('listitem').filter({ hasText: 'Avery' }).locator('.ov-record-row')
+  const listBounds = await directoryRow.boundingBox()
+  await page.mouse.click(listBounds.x + listBounds.width - 12, listBounds.y + listBounds.height / 2)
+  await page.getByRole('heading', { name: 'Avery', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await page.getByRole('button', { name: 'Cards', exact: true }).click()
+  const card = directory.getByRole('listitem').filter({ hasText: 'Avery' }).locator('.ov-record-row')
+  const cardBounds = await card.boundingBox()
+  await page.mouse.click(cardBounds.x + cardBounds.width - 12, cardBounds.y + cardBounds.height / 2)
+  await page.getByRole('heading', { name: 'Avery', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await directory.getByRole('button', { name: 'Avery', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('heading', { name: 'Avery', exact: true }).waitFor()
   assert.deepEqual(errors, [])
   const newAccount = await browser.newPage({ viewport: { width: 640, height: 850 } })
   await newAccount.addInitScript(() => {
