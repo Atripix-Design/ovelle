@@ -1,8 +1,8 @@
 # Giving: external connection research
 
 These are candidates for organization-authorized, read-only data access. Square
-has a local, fixture-tested authorization and review path; it is not registered,
-enabled, deployed, or verified with a live account. Stripe has fixture-tested
+has a fixture-tested authorization and review path deployed to development; it
+is not registered, enabled, or verified with a live account. Stripe has fixture-tested
 OAuth state, encrypted token escrow and serialized refresh, plus a fixture-tested
 development HTTP and desktop review path for charges, refunds and disputes. It
 has no app registration, provider-verified disconnect or live reconciliation.
@@ -94,9 +94,11 @@ not silently update. Match and unlink retries are bound to their original reques
 and saved link respectively.
 After an owner confirms removal at Stripe, Ovelle can retire the local saved
 authorization and allow a fresh one; this does not itself revoke provider access.
-Retirement is blocked while a refresh is in flight, preserves its audit history,
-and permits recovery after an ambiguous refresh. Requests already in flight may
-finish, but their results are rejected if their original authorization is retired.
+Retirement is blocked while a refresh is in flight. After ten minutes, an
+abandoned refresh is shown as needing attention; an owner who has removed the
+provider app can retire the local authorization. The interrupted refresh is
+recorded as unknown, its history is retained, and a late token cannot be saved.
+Retirement does not verify or perform removal at the provider.
 
 The development Stripe adapter remains off unless `GIVING_STRIPE_ENABLED` is
 `true` and trusted `GIVING_STRIPE_CLIENT_ID`, `GIVING_STRIPE_DEVELOPER_KEY`,
