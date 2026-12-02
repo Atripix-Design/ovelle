@@ -180,6 +180,10 @@
   .home-app-excerpt { right:clamp(26px, 4vw, 52px); width:44%; }
   .home-desktop-navigation { width:calc(100% - 64px); min-width:0; }
 }
+@media (min-width:768px) and (max-width:900px) {
+  .home-desktop-navigation { gap:12px; }
+  .home-desktop-navigation .ov-nav-links > .ov-navigation-item:not(.ov-github-link) { width:78px; }
+}
 @media (max-width:767px) {
   .home { --home-story-gutter:24px; }
   .home-story-heading h2,.home-questions > h2 { font-size:28px; line-height:34px; letter-spacing:-.7px; }
