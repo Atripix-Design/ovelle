@@ -54,25 +54,33 @@ function InviteStaff({ organizationId, programs, locations, request, onClose, on
   return <RecordDialog title="Invite staff" description="Choose what this person can access. They will receive an email invitation." busy={busy} onClose={onClose} footer={<>
     <Button variant="secondary" disabled={locked} onClick={onClose}>Cancel</Button>
     <Button disabled={locked||!/^\S+@\S+\.\S+$/.test(email.trim())||(needsProgram&&!program)||(needsLocation&&!location)} onClick={submit}>Send invitation</Button>
-  </>}><div className="workspace-form">
+  </>}><div className="workspace-form staff-invite-form">
+    <section className="staff-invite-section" aria-labelledby="staff-invite-person"><h3 id="staff-invite-person">Person</h3><div className="staff-invite-fields">
     <Field label="Email address" type="email" value={email} maxLength={254} disabled={locked} onChange={event=>setEmail(event.target.value)}/>
     <Select label="Access level" value={preset} disabled={locked} onValueChange={value=>{setPreset(value as typeof preset);if(value==='coordinator')setAdministrative([])}} options={[{value:'coordinator',label:'Coordinator'},{value:'admin',label:'Administrator'}]}/>
+    </div></section>
+    <section className="staff-invite-section" aria-labelledby="staff-invite-scope"><h3 id="staff-invite-scope">Scope</h3><div className="staff-invite-fields">
     <Select label="Program" value={program} disabled={locked||!programs.length} onValueChange={setProgram} options={programs.length?programs.map(item=>({value:item.id,label:item.name})):[{value:'',label:'No program available'}]}/>
     <Select label="Location" value={location} disabled={locked||!locations.length} onValueChange={setLocation} options={locations.length?locations.map(item=>({value:item.id,label:item.name})):[{value:'',label:'No location available'}]}/>
-    <fieldset className="workspace-permissions"><legend>Program and location permissions</legend>
+    </div></section>
+    <section className="staff-invite-section" aria-labelledby="staff-invite-permissions"><h3 id="staff-invite-permissions">Permissions</h3>
+    <p className="staff-invite-help">Choose what this person can do at the selected program and location.</p>
+    <div className="staff-invite-permission-columns"><fieldset className="workspace-permissions"><legend>Program and location</legend>
       <Checkbox label="View program" checked={programRead||programManage||workflow.length>0} disabled={locked||programManage||workflow.length>0} onChange={event=>setProgramRead(event.target.checked)}/>
       <Checkbox label="Manage program" checked={programManage} disabled={locked} onChange={event=>setProgramManage(event.target.checked)}/>
       <Checkbox label="View location" checked={locationRead||locationManage} disabled={locked||locationManage} onChange={event=>setLocationRead(event.target.checked)}/>
       <Checkbox label="Manage location" checked={locationManage} disabled={locked} onChange={event=>setLocationManage(event.target.checked)}/>
     </fieldset>
-    <fieldset className="workspace-permissions"><legend>Volunteer permissions at this program and location</legend>{workflowPermissions.map(([action,label])=><Checkbox key={action} label={label} checked={workflow.includes(action)} disabled={locked} onChange={()=>toggle(setWorkflow,workflow,action)}/>)}</fieldset>
+    <fieldset className="workspace-permissions"><legend>Volunteer work</legend>{workflowPermissions.map(([action,label])=><Checkbox key={action} label={label} checked={workflow.includes(action)} disabled={locked} onChange={()=>toggle(setWorkflow,workflow,action)}/>)}</fieldset>
+    </div>
     <Button variant="secondary" size="compact" disabled={locked||!canAddScope} onClick={()=>{
       setAdditionalScopes([...additionalScopes,{programId:program,locationId:location,programRead,programManage,locationRead,locationManage,workflow}])
       setProgramRead(false);setProgramManage(false);setLocationRead(false);setLocationManage(false);setWorkflow([])
     }}>Add another scope</Button>
     {additionalScopes.length>0 && <><h3>Additional scopes</h3><ul className="workspace-record-list">{additionalScopes.map((scope,index)=><li key={index}><RecordRow title={`${programs.find(item=>item.id===scope.programId)?.name??'Program'} · ${locations.find(item=>item.id===scope.locationId)?.name??'Location'}`} subtitle={[scope.programManage?'Manage program':scope.programRead?'View program':'',scope.locationManage?'Manage location':scope.locationRead?'View location':'',...scope.workflow.map(action=>workflowPermissions.find(([key])=>key===action)?.[1]??action)].filter(Boolean).join(' · ')} actions={<Button variant="quiet" size="compact" disabled={locked} onClick={()=>setAdditionalScopes(additionalScopes.filter((_,i)=>i!==index))}>Remove</Button>}/></li>)}</ul></>}
     {preset==='admin' && <fieldset className="workspace-permissions"><legend>Organization permissions</legend>{selectableAdminPermissions.map(([action,label])=><Checkbox key={action} label={label} checked={administrative.includes(action)} disabled={locked} onChange={()=>toggle(setAdministrative,administrative,action)}/>)}</fieldset>}
-    <p>Management and volunteer permissions require passkey verification. Administrator invitations always require it.</p>
+    <p className="staff-invite-help">Management and volunteer permissions require passkey verification. Administrator invitations always require it.</p>
+    </section>
     <WorkspaceCommandError error={error} retry={retry}/>
   </div></RecordDialog>
 }

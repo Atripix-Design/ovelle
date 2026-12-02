@@ -17,10 +17,18 @@ uses an Administration tab, stacked panels and dialogs composed from the existin
 `RecordRow`, `RecordDialog`, `Button`, `Field`, `Select`, `Checkbox` and
 `LoadingBoundary` components. The implementation boards document that composition;
 navigation icon selection and button dimensions are illustrative rather than
-pixel-identical. The invitation board shows a subset of the available permissions;
-the edit board does not illustrate every interaction and error state.
+pixel-identical. The invitation board groups person, scope and permissions and shows the coordinator
+permission choices. Its previous hierarchy is preserved on the adjacent board
+`ff69af7f-1891-8023-8009-086acb9b43d0`. The board is illustrative: the desktop
+uses a scrollable shared dialog with a close control, a cancel action, additional
+scopes, and conditional administrator permissions. The edit board does not illustrate
+every interaction and error state.
 
 The earlier cloud Penpot copy remains separate and is not automatically synced to
 the self-hosted file. The rendered owner and invitation states were inspected
 locally at 1440 × 900 and 320 × 800 with fixture data. These checks do not establish
 live delivery or cover all material, transparency and theme variants.
+
+The revised invitation layout was inspected in the local desktop renderer at
+1920 × 1080 and 320 × 800 with fixture data. The revised self-hosted Penpot board was exported and visually inspected at
+1920 × 1080.
