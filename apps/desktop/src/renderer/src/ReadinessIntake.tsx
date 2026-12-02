@@ -35,7 +35,9 @@ export default function ReadinessIntake({ request, scope, occurrenceId, onOpened
     let active = true
     const version = ++searchVersion.current
     const term = search.trim()
-    setSearching(true); setError(''); setPeople([]); setCursor(null)
+    setError(''); setPeople([]); setCursor(null)
+    if (term.length === 1) { setSearching(false); return () => { active = false; if (searchVersion.current === version) searchVersion.current++ } }
+    setSearching(true)
     const timer = window.setTimeout(() => {
       const query = term ? { operation: 'searchVolunteers', ...scope, search: term } : { operation: 'volunteers', ...scope }
       void (request(query) as Promise<VolunteerPage>).then(result => {
@@ -68,7 +70,7 @@ export default function ReadinessIntake({ request, scope, occurrenceId, onOpened
     <h3>Add a volunteer</h3>
     <p>Choose a volunteer and role, then review their requirements before assigning them.</p>
     <div className="readiness-fields">
-      <Autocomplete label="Volunteer" value={search} placeholder="Search by name" options={people.map(item => ({ value: item.id, label: item.name }))} loading={searching} disabled={loading || busy || !!retry} onChange={value => { setSearch(value); setPerson(''); setNotice('') }} onSelect={option => { setSearch(option.label); setPerson(option.value); setSearching(false); setNotice('') }} />
+      <Autocomplete label="Volunteer" value={search} placeholder="Search by name" maxLength={100} emptyMessage={search.trim().length === 1 ? "Type at least 2 characters" : "No matches found"} options={people.map(item => ({ value: item.id, label: item.name }))} loading={searching} disabled={loading || busy || !!retry} onChange={value => { setSearch(value); setPerson(''); setNotice('') }} onSelect={option => { setSearch(option.label); setPerson(option.value); setSearching(false); setNotice('') }} />
       <Select label="Role" value={role} disabled={loading || busy || !!retry} onValueChange={value => { setRole(value); setNotice('') }} options={[{ value: '', label: 'Choose role' }, ...roles.map(item => ({ value: item.id, label: item.name }))]} />
     </div>
     {cursor && !person && <Button variant="quiet" disabled={searching || busy} onClick={() => void loadMore()}>Load more volunteers</Button>}
