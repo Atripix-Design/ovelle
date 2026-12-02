@@ -1,6 +1,7 @@
 import './image-credits.css';
 
 const photographs = [
+  { placement: 'How it works', title: 'Community Gardening Project in Bloomington', photographer: 'Zack Gilbert', href: 'https://www.pexels.com/photo/community-gardening-project-in-bloomington-39778110/' },
   { placement: 'Coastal hero', title: 'View of a Coastline', photographer: 'Edwardo Calles', href: 'https://www.pexels.com/photo/view-of-a-coastline-12770564/' },
   { placement: 'Volunteer program', title: 'People Carrying Black Trash Bag while Walking on the Shore of a Beach', photographer: 'Inna Rabotyagina', href: 'https://www.pexels.com/photo/people-carrying-black-trash-bag-while-walking-on-the-shore-of-a-beach-8018592/' },
   { placement: 'Desktop companion', title: 'Volunteers Standing on Green Grass Field while Smiling at the Camera', photographer: 'Anna Shvets', href: 'https://www.pexels.com/photo/volunteers-standing-on-green-grass-field-while-smiling-at-the-camera-5029855/' },
