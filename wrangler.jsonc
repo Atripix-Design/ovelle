@@ -69,6 +69,7 @@
       "vars": {
         "APP_ENV": "production",
         "DOWNLOAD_EMAIL_FROM": "downloads@mail.ovelle.org",
+        "AUTH_EMAIL_FROM": "accounts@mail.ovelle.org",
         "R2_BUCKET_NAME": "ovelle-storage-production"
       },
       "assets": {
@@ -94,6 +95,10 @@
         {
           "name": "EMAIL",
           "allowed_sender_addresses": ["downloads@mail.ovelle.org"]
+        },
+        {
+          "name": "AUTH_EMAIL",
+          "allowed_sender_addresses": ["accounts@mail.ovelle.org"]
         }
       ]
     }
