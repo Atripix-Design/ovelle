@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Button, Checkbox, Field, LoadingBoundary, RecordDialog, RecordRow, Select } from '@ovelle/ui'
+import { Button, Checkbox, FAQRow, Field, LoadingBoundary, RecordDialog, RecordRow, Select } from '@ovelle/ui'
 import { useWorkspaceCommand, WorkspaceCommandError } from './useWorkspaceCommand'
 import type { Structure } from './WorkspaceAdministration'
 
@@ -65,13 +65,13 @@ function InviteStaff({ organizationId, programs, locations, request, onClose, on
     </div></section>
     <section className="staff-invite-section" aria-labelledby="staff-invite-permissions"><h3 id="staff-invite-permissions">Permissions</h3>
     <p className="staff-invite-help">Choose what this person can do at the selected program and location.</p>
-    <div className="staff-invite-permission-groups"><fieldset className="workspace-permissions staff-invite-permission-group"><legend>Program and location</legend><div className="staff-invite-permission-options">
+    <div className="staff-invite-permission-groups"><FAQRow number="" className="staff-invite-disclosure" question={<><span>Program and location</span><small>{[programRead||programManage||workflow.length>0,programManage,locationRead||locationManage,locationManage].filter(Boolean).length} selected</small></>} answer={<fieldset className="workspace-permissions staff-invite-permission-group"><legend className="staff-invite-visually-hidden">Program and location</legend><div className="staff-invite-permission-options">
       <Checkbox label="View program" checked={programRead||programManage||workflow.length>0} disabled={locked||programManage||workflow.length>0} onChange={event=>setProgramRead(event.target.checked)}/>
       <Checkbox label="Manage program" checked={programManage} disabled={locked} onChange={event=>setProgramManage(event.target.checked)}/>
       <Checkbox label="View location" checked={locationRead||locationManage} disabled={locked||locationManage} onChange={event=>setLocationRead(event.target.checked)}/>
       <Checkbox label="Manage location" checked={locationManage} disabled={locked} onChange={event=>setLocationManage(event.target.checked)}/>
-    </div></fieldset>
-    <fieldset className="workspace-permissions staff-invite-permission-group"><legend>Volunteer work</legend><div className="staff-invite-permission-options">{workflowPermissions.map(([action,label])=><Checkbox key={action} label={label} checked={workflow.includes(action)} disabled={locked} onChange={()=>toggle(setWorkflow,workflow,action)}/>)}</div></fieldset>
+    </div></fieldset>}/>
+    <FAQRow number="" className="staff-invite-disclosure" question={<><span>Volunteer work</span><small>{workflow.length} selected</small></>} answer={<fieldset className="workspace-permissions staff-invite-permission-group"><legend className="staff-invite-visually-hidden">Volunteer work</legend><div className="staff-invite-permission-options">{workflowPermissions.map(([action,label])=><Checkbox key={action} label={label} checked={workflow.includes(action)} disabled={locked} onChange={()=>toggle(setWorkflow,workflow,action)}/>)}</div></fieldset>}/>
     </div>
     <Button variant="secondary" size="compact" disabled={locked||!canAddScope} onClick={()=>{
       setAdditionalScopes([...additionalScopes,{programId:program,locationId:location,programRead,programManage,locationRead,locationManage,workflow}])

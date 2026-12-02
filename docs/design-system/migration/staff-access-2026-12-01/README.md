@@ -32,3 +32,8 @@ live delivery or cover all material, transparency and theme variants.
 The revised invitation layout was inspected in the local desktop renderer at
 1920 × 1080 and 320 × 800 with fixture data. The revised self-hosted Penpot board was exported and visually inspected at
 1920 × 1080.
+
+The desktop now uses two independently expandable shared FAQRow controls for
+permission groups, with selected counts. The self-hosted invitation board still
+shows the earlier static groups; update its linked disclosure instances and inspect
+both open and closed states when the dedicated editor session is available.
