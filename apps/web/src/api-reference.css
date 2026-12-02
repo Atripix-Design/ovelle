@@ -33,3 +33,6 @@ body { margin: 0; min-width: 320px; }
 }
 .swagger-ui .info .title small.version-stamp { background: var(--ov-surface-subtle); }
 .swagger-ui .info .title small pre { color: var(--ov-text-secondary); }
+
+/* Version remains in API paths; omit Swagger’s cramped metadata badges. */
+.swagger-ui .info .title > span { display: none; }
