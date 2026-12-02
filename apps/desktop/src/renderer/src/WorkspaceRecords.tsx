@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
-import { Button, EmptyState, Field, LoadingBoundary, RecordRow, workspaceIcons } from '@ovelle/ui'
+import { Button, EmptyState, Field, LoadingBoundary, RecordRow, SegmentedControl, workspaceIcons } from '@ovelle/ui'
 import pantryImage from './assets/pantry.jpg'
 import type { WorkspaceView } from './WorkspaceNavigation'
 
@@ -127,10 +127,11 @@ export function VolunteerDirectory({ volunteers, onOpen, onMore, truncated, cont
       {scoped && <div className="workspace-directory-view-tools">
         <Field label={truncated ? 'Find a loaded volunteer' : 'Find a volunteer'} kind="search" supportingText="hidden"
           value={search} onChange={event => setSearch(event.target.value)} />
-        <div className="live-actions" role="group" aria-label="Directory layout">
-          <Button size="compact" variant={layout === 'line' ? 'secondary' : 'quiet'} aria-pressed={layout === 'line'} onClick={() => setLayout('line')}>List</Button>
-          <Button size="compact" variant={layout === 'tile' ? 'secondary' : 'quiet'} aria-pressed={layout === 'tile'} onClick={() => setLayout('tile')}>Cards</Button>
-        </div>
+        <SegmentedControl className="workspace-directory-layout" label="Directory layout" value={layout} iconOnly
+          onValueChange={value => setLayout(value === 'tile' ? 'tile' : 'line')} options={[
+            { value: 'line', label: 'List', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4 6h1M4 12h1M4 18h1" strokeWidth="2.8" /></svg> },
+            { value: 'tile', label: 'Cards', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1" /><rect x="13.5" y="3.5" width="7" height="7" rx="1" /><rect x="3.5" y="13.5" width="7" height="7" rx="1" /><rect x="13.5" y="13.5" width="7" height="7" rx="1" /></svg> },
+          ]} />
       </div>}
       {context}
     </div>}
