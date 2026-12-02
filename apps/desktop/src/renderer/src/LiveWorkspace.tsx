@@ -790,7 +790,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
       <header className="workflow-topbar" data-ovelle-theme={settingUp || previewOpen ? "light" : undefined}
         style={settingUp || previewOpen ? glassVariables(glassFrost) : undefined}
         data-reduce-transparency={reduceTransparency || undefined}>
-        {hasWorkspace ? <>
+        {hasWorkspace ? <div className="workspace-header-identity">
           <strong className="workflow-brand workspace-wordmark">ovelle</strong>
           {organizations.length > 1 || !organization
             ? <div className="workspace-organization-switcher">
@@ -800,7 +800,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                   ...organizations.map(item => ({ value: item.id, label: item.name }))]} />
             </div>
             : <strong className="workspace-organization" title={organization.name}>{organization.name}</strong>}
-        </> : <strong className="workflow-brand">ovelle</strong>}
+        </div> : <strong className="workflow-brand">ovelle</strong>}
         {!demoMode && __OVELLE_ONBOARDING_PREVIEW__ && !settingUp && (
           <button type="button" className="text-action" ref={previewButton} disabled={!previewOpen && busy}
             onClick={previewOpen ? closePreview : () => setPreviewOpen(true)}>

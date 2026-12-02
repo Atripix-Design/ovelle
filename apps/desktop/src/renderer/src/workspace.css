@@ -9,6 +9,14 @@
   gap: clamp(10px, 2.4vw, 28px);
 }
 
+.workspace-header-identity {
+  display: flex;
+  align-items: baseline;
+  gap: clamp(10px, 2.4vw, 28px);
+  flex: 1;
+  min-width: 0;
+}
+
 .workspace-organization {
   flex: 1;
   min-width: 0;
@@ -20,6 +28,7 @@
 }
 
 .workspace-organization-switcher {
+  align-self: center;
   flex: 1;
   min-width: 0;
 }
