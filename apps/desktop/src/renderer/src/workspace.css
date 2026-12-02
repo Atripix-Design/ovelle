@@ -431,3 +431,30 @@
 .readiness-fields { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: start; gap: 16px; max-width: 780px; }
 .readiness-fields .ov-field-group { width: 100%; }
 @media (max-width: 660px) { .readiness-fields { grid-template-columns: 1fr; } }
+.opportunity-drawer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; padding: 18px 20px 22px 80px; background: var(--ov-surface-selected); }
+.opportunity-drawer-info { min-width: 0; }
+.opportunity-drawer-info h3 { margin: 0 0 8px; font-size: 14px; }
+.opportunity-drawer-info p { margin: 4px 0; overflow-wrap: anywhere; }
+.opportunity-drawer-actions { display: flex; align-items: start; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 720px) { .opportunity-drawer { grid-template-columns: minmax(0, 1fr); padding: 16px; } }
+.giving-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 16px 32px; }
+.giving-summary > div { display: grid; gap: 4px; min-width: 132px; }
+.giving-summary > div > span { color: var(--ov-text-secondary); font-size: .875rem; }
+.giving-summary > div > strong { font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.giving-summary > .ov-button { margin-inline-start: auto; }
+.giving-form-pair { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 14px; align-items: end; }
+@media (max-width: 600px) { .giving-form-pair { grid-template-columns: 1fr; } .giving-summary > .ov-button { margin-inline-start: 0; } }
+.giving-provider-image { display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid var(--ov-border-default); border-radius: 8px; background: white; flex: none; }
+.giving-provider-image img { width: 28px; height: 28px; object-fit: contain; }
+.giving-provider-detail { display: flex; align-items: center; gap: 12px; }
+.giving-provider-detail p { color: var(--ov-text-secondary); }
+.giving-record-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.giving-connection { gap: 20px; }
+.giving-connection > div, .giving-connection-access { min-width: 0; }
+.giving-connection h3 { font-size: 1rem; line-height: 1.4; margin-bottom: 4px; }
+.giving-connection p { line-height: 1.5; }
+.giving-connection-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.giving-connection-actions .live-actions { margin: 0; }
+.giving-connection-access { display: grid; gap: 6px; padding-top: 20px; border-top: 1px solid var(--ov-border-default); }
+.giving-connection-access h3 { margin: 0; }
+.giving-connection-access p:last-child { color: var(--ov-text-secondary); }

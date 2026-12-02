@@ -5,6 +5,25 @@ const scoped=['programId','locationId']
 const identity=[...scoped,'occurrenceId','roleId','personId']
 const specs:Record<string,Spec>={
   accountProfile:{path:'/me',method:'GET'},
+  giving:{path:'/organizations/:organizationId/giving',method:'GET'},
+  createGiving:{path:'/organizations/:organizationId/giving',method:'POST',body:['supporter','fund','amountCents','date','status','intervalCount','intervalUnit']},
+  endGivingSchedule:{path:'/organizations/:organizationId/giving/:recordId/end',method:'POST'},
+  squareStatus:{path:'/organizations/:organizationId/giving/connections/square/status',method:'GET'},
+  squarePreview:{path:'/organizations/:organizationId/giving/connections/square/preview',method:'GET'},
+  squareLink:{path:'/organizations/:organizationId/giving/connections/square/link',method:'POST',body:['paymentId','recordId']},
+  squareUnlink:{path:'/organizations/:organizationId/giving/connections/square/unlink',method:'POST',body:['paymentId','linkId']},
+  squareStart:{path:'/organizations/:organizationId/giving/connections/square/start',method:'POST'},
+  squareRevoke:{path:'/organizations/:organizationId/giving/connections/square/revoke',method:'POST',body:['confirmFullAuthorizationRevocation','authorizationId']},
+  stripeStatus:{path:'/organizations/:organizationId/giving/connections/stripe/status',method:'GET'},
+  stripePreview:{path:'/organizations/:organizationId/giving/connections/stripe/preview',method:'GET'},
+  stripeStart:{path:'/organizations/:organizationId/giving/connections/stripe/start',method:'POST'},
+  stripeRetire:{path:'/organizations/:organizationId/giving/connections/stripe/retire',method:'POST',body:['confirmedRemovedInStripe','authorizationId']},
+  stripeLink:{path:'/organizations/:organizationId/giving/connections/stripe/link',method:'POST',body:['chargeId','recordId']},
+  stripeUnlink:{path:'/organizations/:organizationId/giving/connections/stripe/unlink',method:'POST',body:['chargeId','linkId']},
+  justGivingStatus:{path:'/organizations/:organizationId/giving/connections/justgiving/status',method:'GET'},
+  justGivingPreview:{path:'/organizations/:organizationId/giving/connections/justgiving/preview',method:'GET'},
+  justGivingStart:{path:'/organizations/:organizationId/giving/connections/justgiving/start',method:'POST'},
+  justGivingRetire:{path:'/organizations/:organizationId/giving/connections/justgiving/retire',method:'POST',body:['confirmedRemovedInBlackbaud','authorizationId']},
   organization:{path:'/organizations/:organizationId',method:'GET'},
   updateOrganization:{path:'/organizations/:organizationId',method:'PATCH',body:['name','contactEmail','timeZone','expectedVersion']},
   updateProgram:{path:'/organizations/:organizationId/programs/:programId',method:'PATCH',body:['name','expectedVersion']},
@@ -66,7 +85,7 @@ type SessionVault={load:()=>Promise<NativeSession|null>;save:(session:NativeSess
 
 /** The bearer stays in main and optional OS-protected storage. The renderer
  * cannot select an origin, path, credentials or headers. */
-export function createWorkflowService(options:{origin:string;openApproval:ApprovalOpener;fetcher?:typeof fetch;vault?:SessionVault;handoff:(options:{origin:string;openApproval:ApprovalOpener;fetcher?:typeof fetch})=>Promise<NativeSession>}) {
+export function createWorkflowService(options:{origin:string;openApproval:ApprovalOpener;openProvider?:(url:string)=>Promise<void>;fetcher?:typeof fetch;vault?:SessionVault;handoff:(options:{origin:string;openApproval:ApprovalOpener;fetcher?:typeof fetch})=>Promise<NativeSession>}) {
   if(options.origin!=='https://dev.ovelle.org')throw unavailable()
   const fetcher:typeof fetch=(input,init)=>(options.fetcher ?? fetch)(input,init), handoff=options.handoff
   let session:NativeSession|null=null,candidate:NativeSession|null=null,generation=0,pending:Promise<void>|null=null,signingOut:Promise<{revoked:boolean;localCleared:boolean}>|null=null,persistent=false
@@ -179,7 +198,7 @@ export function createWorkflowService(options:{origin:string;openApproval:Approv
     const current=active();if(!current)throw new Error('Sign in required')
     headers.Authorization=`Bearer ${current.token}`
     let response:Response
-    try {response=await fetcher(`${options.origin}/api/v1/native${path}${query.size?`?${query}`:''}`,{method:spec.method,headers,body,redirect:'error',signal:AbortSignal.timeout(15_000)})} catch {throw unavailable()}
+    try {response=await fetcher(`${options.origin}/api/v1/native${path}${query.size?`?${query}`:''}`,{method:spec.method,headers,body,redirect:'error',signal:AbortSignal.timeout(['squarePreview','squareLink','stripePreview','stripeLink'].includes(operation)?120_000:15_000)})} catch {throw unavailable()}
     if(response.status===401){if(session===current){session=null;persistent=false;if(options.vault)await enqueue(()=>options.vault!.clear()).catch(()=>false)}throw new Error('Sign in required')}
     if(!response.ok){if(response.status===409)throw new Error('Workflow changed; refresh and retry');if(response.status===403 || response.status===404)throw new Error('Workflow unavailable or access denied');if(response.status===400)throw invalid();throw unavailable()}
     if (operation === 'accountProfile') {
@@ -188,7 +207,37 @@ export function createWorkflowService(options:{origin:string;openApproval:Approv
       const { displayName, email } = value.account
       return { displayName, email } satisfies AccountProfile
     }
-    return readJson(response, operation === 'eventDrafts' || operation === 'occurrence' ? 1_500_000 : 1_048_576)
+    if (operation==='squareStart') {
+      const value=await readJson(response,8192)
+      if (!value || typeof value!=='object' || Array.isArray(value) || Object.keys(value).join(',')!=='url' || typeof (value as {url?:unknown}).url!=='string' || !options.openProvider || active()!==current || signingOut) throw unavailable()
+      let url:URL
+      try {url=new URL((value as {url:string}).url)}catch{throw unavailable()}
+      const parameters=[...url.searchParams.keys()].sort().join(',')
+      if (url.origin!=='https://connect.squareupsandbox.com' || url.pathname!=='/oauth2/authorize' || url.username || url.password || url.hash || parameters!=='client_id,redirect_uri,scope,session,state' || !/^sandbox-[A-Za-z0-9_-]+$/.test(url.searchParams.get('client_id')??'') || url.searchParams.get('scope')!=='MERCHANT_PROFILE_READ PAYMENTS_READ' || url.searchParams.get('session')!=='false' || url.searchParams.get('redirect_uri')!=='https://dev.ovelle.org/api/v1/giving/connections/square/callback' || !/^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get('state')??'')) throw unavailable()
+      await options.openProvider(url.href)
+      return {opened:true}
+    }
+    if (operation==='stripeStart') {
+      const value=await readJson(response,8192)
+      if (!value || typeof value!=='object' || Array.isArray(value) || Object.keys(value).join(',')!=='url' || typeof (value as {url?:unknown}).url!=='string' || !options.openProvider || active()!==current || signingOut) throw unavailable()
+      let url:URL
+      try {url=new URL((value as {url:string}).url)}catch{throw unavailable()}
+      if(url.origin!=='https://marketplace.stripe.com' || url.pathname!=='/oauth/v2/authorize' || url.username || url.password || url.hash || [...url.searchParams.keys()].sort().join(',')!=='client_id,redirect_uri,state' || !/^ca_[A-Za-z0-9]+$/.test(url.searchParams.get('client_id')??'') || url.searchParams.get('redirect_uri')!=='https://dev.ovelle.org/api/v1/giving/connections/stripe/callback' || !/^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get('state')??''))throw unavailable()
+      await options.openProvider(url.href)
+      return {opened:true}
+    }
+    if (operation==='justGivingStart') {
+      const value=await readJson(response,8192)
+      if(!value || typeof value!=='object' || Array.isArray(value) || Object.keys(value).join(',')!=='url' || typeof (value as {url?:unknown}).url!=='string' || !options.openProvider || active()!==current || signingOut)throw unavailable()
+      let url:URL
+      try{url=new URL((value as {url:string}).url)}catch{throw unavailable()}
+      if(url.origin!=='https://app.blackbaud.com' || url.pathname!=='/oauth/authorize' || url.username || url.password || url.hash || [...url.searchParams.keys()].sort().join(',')!=='client_id,redirect_uri,response_type,state' || !/^[A-Za-z0-9-]{1,191}$/.test(url.searchParams.get('client_id')??'') || url.searchParams.get('response_type')!=='code' || url.searchParams.get('redirect_uri')!=='https://dev.ovelle.org/api/v1/giving/connections/justgiving/callback' || !/^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get('state')??''))throw unavailable()
+      await options.openProvider(url.href)
+      return {opened:true}
+    }
+    const result=await readJson(response, operation === 'eventDrafts' || operation === 'occurrence' ? 1_500_000 : 1_048_576)
+    if(active()!==current || signingOut)throw unavailable()
+    return result
   }
   async function status(){await ready;if(signingOut)await signingOut;return {signedIn:!!active(),persistent}}
   return Object.freeze({signIn,signOut,status,request})

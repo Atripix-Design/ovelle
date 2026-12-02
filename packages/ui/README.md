@@ -279,6 +279,12 @@ Use `DateTimePicker` for a local date and time without browser picker chrome. It
 
 [Editable Penpot states](https://design.penpot.app/?screen=viewer&file-id=51f2d744-23b9-8138-8008-f3bdd65662b2&page-id=b0bba1e7-a2a7-80b2-8009-06e68ad9e209&section=interactions&frame-id=b84657c8-151b-8084-8009-07fad84596e4) use the public Date and time picker asset and linked Date Picker and Field states. The app renders a tighter calendar below the date and time row and retains the parent dialog's scroll bounds.
 
+### Drawer
+
+`Drawer` is a controlled modal side panel for longer content. Set `open`, `title` and `onOpenChange`; pass content as children. It supports the shared material, frost, transparency and `className` props, plus `contentClassName` for the scrollable slot. Escape and Close dismiss the panel and focus returns to the opener. Set `dismissOnOutsideClick` to allow dismissal by clicking the backdrop; leave it disabled while an action must finish.
+
+The [editable Penpot variants](https://design.penpot.app/?screen=workspace&team-id=51f2d744-23b9-8138-8008-f26e22c5d30e&file-id=51f2d744-23b9-8138-8008-f3bdd65662b2&page-id=2afdd151-2efd-80d3-8008-f3bd24d05187) show wide and narrow light and dark examples with a linked Ovelle Button. Penpot uses representative README text and static surface fills; the website loads actual Markdown, while glass sampling, continuous frost, reduced transparency and keyboard behavior are implemented in React. The closed state is not visible, and size and tone do not apply to the panel itself.
+
 ### Autocomplete
 
 `Autocomplete` combines the shared search field and suggestion menu. Supply `value`, `onChange`, `options` (`{ value, label }`), and `onSelect`; the caller owns filtering and async requests. It supports keyboard navigation, loading and empty states, disabled state, material settings, and wrapper/menu class overrides.
