@@ -156,8 +156,7 @@ try {
   assert.equal(await account.count(), 0)
   await workspace.locator('.workspace-event-feature h2').waitFor()
   const eventCover = workspace.locator('.workspace-event-feature img')
-  await page.waitForFunction(() => document.querySelector('[data-fbla-demo] .workspace-event-feature img')?.src.startsWith('data:image/jpeg;base64,'))
-  await assertSampleCover(eventCover)
+  await eventCover.waitFor()
   assert.ok(await workspace.getByRole('list', { name: 'Scheduled shifts' }).getByRole('button').count() >= 2)
   await workspace.getByRole('button', { name: /Review [5-9] submissions/ }).waitFor()
   const seeded = await page.evaluate(async () => {
@@ -175,8 +174,13 @@ try {
     const from = new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime()
     const until = new Date(now.getFullYear(), now.getMonth() + 2, 1).getTime()
     const { occurrences } = await request({ operation: 'schedule', ...scope, from, until })
-    return { volunteers, submissions, histories, occurrences }
+    const onboarding = occurrences.find(item => item.title === 'Community Pantry Distribution' && new Date(item.startsAt).getMonth() === now.getMonth())
+    const details = onboarding ? await request({ operation: 'occurrence', ...scope, occurrenceId: onboarding.id }) : null
+    return { volunteers, submissions, histories, occurrences, onboardingId: onboarding?.id, nextId: occurrences.find(item => item.status === 'published' && item.endsAt >= Date.now())?.id, onboardingBanner: details?.occurrence?.eventBanner }
   })
+  assert.ok(seeded.onboardingBanner?.startsWith('data:image/jpeg;base64,'), 'Onboarding event retains its uploaded photo')
+  assert.equal(digest(Buffer.from(seeded.onboardingBanner.split(',')[1], 'base64')), coverDigest)
+  if (seeded.nextId === seeded.onboardingId) await assertSampleCover(eventCover)
   assert.equal(seeded.volunteers.length, 73)
   assert.ok(seeded.occurrences.length > 0 && seeded.occurrences.every(item => item.assigned > 0), 'Every seeded shift has assigned volunteers')
   for (const [index, person] of seeded.volunteers.entries()) {
@@ -426,7 +430,8 @@ try {
   const connection = page.getByRole('dialog', { name: 'Connect Stripe' })
   if (captures) await page.screenshot({ path: join(captures, 'giving-connections-electron.png'), animations: 'disabled' })
   await connection.getByText('Information requested').waitFor()
-  assert.equal(await connection.getByRole('button', { name: 'Connect', exact: true }).isDisabled(), true)
+  await connection.getByRole('heading', { name: 'Connection status unavailable' }).waitFor()
+  assert.equal(await connection.getByRole('button', { name: 'Connect', exact: true }).count(), 0)
   await connection.getByRole('button', { name: 'Close', exact: true }).last().click()
   await workspace.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Volunteers', exact: true }).click()
   const directory = workspace.getByRole('list', { name: 'Volunteer directory' })
