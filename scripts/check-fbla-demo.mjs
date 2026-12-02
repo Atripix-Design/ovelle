@@ -171,9 +171,14 @@ try {
     const { volunteers } = await request({ operation: 'volunteers', ...scope })
     const { submissions } = await request({ operation: 'hours', ...scope })
     const histories = await Promise.all(volunteers.map(person => request({ operation: 'serviceHistory', ...scope, personId: person.id })))
-    return { volunteers, submissions, histories }
+    const now = new Date()
+    const from = new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime()
+    const until = new Date(now.getFullYear(), now.getMonth() + 2, 1).getTime()
+    const { occurrences } = await request({ operation: 'schedule', ...scope, from, until })
+    return { volunteers, submissions, histories, occurrences }
   })
-  assert.equal(seeded.volunteers.length, 50)
+  assert.equal(seeded.volunteers.length, 73)
+  assert.ok(seeded.occurrences.length > 0 && seeded.occurrences.every(item => item.assigned > 0), 'Every seeded shift has assigned volunteers')
   for (const [index, person] of seeded.volunteers.entries()) {
     assert.ok(seeded.histories[index].records.some(record => record.personId === person.id), `${person.displayName} has linked approved service`)
   }
@@ -196,6 +201,12 @@ try {
   const next = new Date(today.getFullYear(), today.getMonth() + 1, 1)
   const format = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' })
   await grid.getByRole('table', { name: format.format(next) }).waitFor()
+  assert.ok(await grid.locator('td:has(.schedule-entry)').count() >= 14, 'Next month has scheduled shifts')
+  await workspace.getByRole('button', { name: 'Previous month', exact: true }).click()
+  await workspace.getByRole('button', { name: 'Previous month', exact: true }).click()
+  const previous = new Date(today.getFullYear(), today.getMonth() - 1, 1)
+  await grid.getByRole('table', { name: format.format(previous) }).waitFor()
+  assert.ok(await grid.locator('td:has(.schedule-entry)').count() >= 14, 'Previous month has scheduled shifts')
   await workspace.locator('.schedule-month-toolbar').getByRole('button', { name: 'Today', exact: true }).click()
   await grid.getByRole('table', { name: format.format(today) }).waitFor()
 
@@ -422,7 +433,7 @@ try {
   for (const person of ['Amara Brooks', 'Mateo Rivera', 'Priya Shah', 'Jordan Ellis', 'Sofia Nguyen', 'Noah Williams']) {
     await directory.getByText(person, { exact: true }).waitFor()
   }
-  assert.equal(await directory.getByRole('listitem').count(), 50, 'Demo directory has 50 volunteers')
+  assert.equal(await directory.getByRole('listitem').count(), 73, 'Demo directory has 73 volunteers')
   assert.equal(await workspace.getByRole('navigation', { name: 'Volunteers views' }).count(), 0)
   assert.equal(await workspace.getByRole('button', { name: /Readiness for/ }).count(), 0)
   await workspace.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Service hours' }).click()

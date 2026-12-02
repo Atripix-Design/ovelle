@@ -5,13 +5,22 @@ import { seedDemoWorkspace } from './demo-data.ts'
 async function seedAt(t, date) {
   t.mock.timers.setTime(date.getTime())
   const occurrences = []
+  const assignments = new Map()
+  let volunteerCount = 0
   let id = 0
   await seedDemoWorkspace(async input => {
     if (input.operation === 'createOrganization') return { id: 'org', initialScope: { programId: 'program', locationId: 'location' } }
     if (input.operation === 'eventDrafts') return { events: [{ id: 'event', title: 'Community Pantry Distribution' }] }
-    if (input.operation === 'createOccurrence') occurrences.push(input)
+    if (input.operation === 'createVolunteer') volunteerCount++
+    if (input.operation === 'createOccurrence') {
+      const occurrenceId = String(id + 1)
+      occurrences.push({ ...input, occurrenceId })
+    }
+    if (input.operation === 'assign') assignments.set(input.occurrenceId, (assignments.get(input.occurrenceId) ?? 0) + 1)
     return { id: String(++id) }
   }, {})
+  assert.equal(volunteerCount, 73)
+  assert.ok(occurrences.every(item => assignments.get(item.occurrenceId) > 0), 'Every event has assigned volunteers')
   return occurrences
 }
 
@@ -23,6 +32,9 @@ test('demo dates retain their events when opened on consecutive days and across 
     const date = new Date(item.startsAt)
     return date.getFullYear() === year && date.getMonth() === month && date.getDate() === day
   })
+  for (const [year, month] of [[2026, 10], [2026, 11], [2027, 0]]) {
+    assert.ok(first.filter(item => { const date = new Date(item.startsAt); return date.getFullYear() === year && date.getMonth() === month }).length >= 14)
+  }
   assert.equal(onDate(first, 2026, 11, 1).title, 'Community Pantry Distribution')
   assert.equal(onDate(first, 2026, 11, 2).title, 'Inventory Count')
   assert.equal(onDate(second, 2026, 11, 2).title, 'Inventory Count')
