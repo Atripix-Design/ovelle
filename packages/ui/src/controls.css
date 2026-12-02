@@ -118,3 +118,10 @@
   .ov-checkbox-source:has(> input:focus-visible) > .ov-check[data-material="liquid-glass"] { border-color: var(--ov-border-focus); }
 
 }
+
+@layer components {
+  .ov-autocomplete { position: relative; min-width: 0; }
+  .ov-autocomplete .ov-field-group { width: 100%; min-height: 0; }
+  .ov-autocomplete .ov-select-menu { top: calc(100% + 4px); max-height: 240px; overflow-y: auto; }
+  .ov-autocomplete-status { padding: 12px; color: var(--ov-text-secondary); font-size: 14px; }
+}

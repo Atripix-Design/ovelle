@@ -478,3 +478,8 @@
 .giving-provider-detail { display: flex; align-items: center; gap: 12px; }
 .giving-provider-detail p { color: var(--ov-text-secondary); }
 .giving-record-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* Keep the two decisions together and give the assignment controls a readable measure. */
+.readiness-fields { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: start; gap: 16px; max-width: 780px; }
+.readiness-fields .ov-field-group { width: 100%; }
+@media (max-width: 660px) { .readiness-fields { grid-template-columns: 1fr; } }

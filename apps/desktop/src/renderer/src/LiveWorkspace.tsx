@@ -969,7 +969,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                     <div><span>Places held</span><strong>{selectedShift.held}</strong></div>
                     <p>Counts reflect the last loaded shift details.</p>
                   </section>}
-                  {screen === "roster" && shift && <div className="roster-heading"><div><h2>Volunteers</h2><p>Manage assignments and attendance for this shift.</p></div><Button disabled={busy} onClick={() => { selectedCaseIdentity.current = null; setSelectedCase(null); setAddingToRoster(value => !value); }}>{addingToRoster ? "Close volunteer setup" : "Add volunteer"}</Button></div>}
+                  {screen === "roster" && shift && <div className="roster-heading"><div><h2>Volunteers</h2><p>Manage assignments and attendance for this shift.</p></div><Button variant={addingToRoster ? "secondary" : "primary"} disabled={busy} aria-expanded={addingToRoster} aria-controls="volunteer-assignment-setup" onClick={() => { selectedCaseIdentity.current = null; setSelectedCase(null); setAddingToRoster(value => !value); }}>{addingToRoster ? "Done adding" : "Add volunteer"}</Button></div>}
                   {screen === "roster" &&
                     (!shift ? (
                       <p>
@@ -999,7 +999,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                         onCancel={() => setHoursPerson(null)} onBusyChange={setMutating} />}</>
                     ))}
                   {screen === "roster" && shift && addingToRoster && (
-                    <>
+                    <div id="volunteer-assignment-setup">
                       {<ReadinessIntake key={`${org}:${program}:${location}:${shift}`} request={workflowRequest!} scope={{organizationId: org, programId: program, locationId: location}} occurrenceId={shift} onOpened={(personId, roleId) => { selectedCaseIdentity.current = { occurrenceId: shift, personId, roleId }; setRevision(v => v + 1) }} onBusyChange={setMutating} />}
                       {reviewsError && <div className="live-actions"><p role="alert">{reviewsError}</p><Button variant="secondary" onClick={() => setRevision(value => value + 1)}>Retry requirements</Button></div>}
                       {reviewsLoading && <p role="status">Loading volunteer requirements…</p>}
@@ -1110,7 +1110,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                           )}
                         </div>
                       )}
-                    </>
+                    </div>
                   )}
                   {cursor && screen === "roster" && <Button variant="secondary" onClick={() => void loadMore()}>Load more volunteers</Button>}
                 </section>
