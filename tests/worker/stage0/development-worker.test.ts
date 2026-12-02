@@ -30,6 +30,19 @@ it('keeps hosted identity and event drafts outside the public Worker and its dat
   }
 })
 
+it('admits an owner ending a scheduled commitment through the development Worker',async()=>{
+  const f=await databaseFixture(),env=environment(f.db);f.ctx.clock.now=Date.now
+  const owner=await issueSession(f.ctx,{accountId:'a',method:'password'},'desktop'),common={edge:true,ip:'192.0.2.9',authorization:`Bearer ${owner.token}`}
+  const path='/api/v1/native/organizations/org-a/giving'
+  const created=await worker.fetch(request(path,{...common,method:'POST',key:'giving-create-schedule',body:{supporter:'Donor',fund:'Pantry',amountCents:1500,date:'2026-12-01',status:'scheduled',intervalCount:1,intervalUnit:'month'}}),env)
+  expect(created.status).toBe(201)
+  const {id}=await created.json() as {id:string}
+  const ended=await worker.fetch(request(`${path}/${id}/end`,{...common,method:'POST',key:'giving-end-schedule-01',body:{}}),env)
+  expect(ended.status).toBe(200);expect(await ended.json()).toEqual({ended:true})
+  const list=await worker.fetch(request(path,common),env)
+  expect(await list.json()).toMatchObject({records:[{id,status:'scheduled',scheduleEndedAt:expect.any(Number)}]})
+})
+
 it('admits only reviewed development routes through direct Cloudflare edge metadata', async () => {
   const f = await databaseFixture(), env = environment(f.db)
   const allowed = await worker.fetch(request('/api/v1/auth/prelogin', { edge: true, ip: '192.0.2.9' }), env)
@@ -92,4 +105,55 @@ it('keeps password disabled when configuration is absent or invalid', async () =
     AUTH_OPAQUE_TICKET_KEY: btoa(String.fromCharCode(...new Uint8Array(32).fill(7))).replaceAll('=', '') }
   expect(await (await worker.fetch(req(), { ...configured, AUTH_OPAQUE_TICKET_KEY: 'invalid' })).json()).not.toHaveProperty('passwordEnabled')
   expect((await worker.fetch(request('/api/v1/auth/password/login/start', { edge: true, ip: '192.0.2.9', method: 'POST' }), base)).status).toBe(404)
+})
+
+it('limits Square configuration failures to Square and composes a registered sandbox start',async()=>{
+  const f=await databaseFixture(), base=environment(f.db);f.ctx.clock.now=Date.now
+  const owner=await issueSession(f.ctx,{accountId:'a',method:'password'},'desktop')
+  const common={edge:true,ip:'192.0.2.9',authorization:`Bearer ${owner.token}`}
+  const path='/api/v1/native/organizations/org-a/giving/connections/square'
+  expect((await worker.fetch(request(path+'/status',common),base)).status).toBe(404)
+  const broken={...base,GIVING_SQUARE_ENABLED:'true'}
+  expect((await worker.fetch(request(path+'/status',common),broken)).status).toBe(503)
+  expect((await worker.fetch(request('/api/v1/auth/prelogin',{edge:true,ip:'192.0.2.9'}),broken)).status).toBe(200)
+  const key=btoa(String.fromCharCode(...new Uint8Array(32).fill(7))).replaceAll('=','').replaceAll('+','-').replaceAll('/','_')
+  const configured={...base,GIVING_SQUARE_ENABLED:'true',GIVING_SQUARE_CLIENT_ID:'sandbox-fixture',GIVING_SQUARE_CLIENT_SECRET:'secret',GIVING_SQUARE_KEY_VERSION:'v1',GIVING_SQUARE_VAULT_KEY:key}
+  expect(await (await worker.fetch(request(path+'/status',common),configured)).json()).toEqual({authorization:'not_authorized'})
+  const started=await worker.fetch(request(path+'/start',{...common,method:'POST',body:{}}),configured)
+  expect(started.status).toBe(200)
+  const authorization=new URL((await started.json() as {url:string}).url)
+  expect(authorization.origin).toBe('https://connect.squareupsandbox.com')
+  expect(authorization.searchParams.get('redirect_uri')).toBe(origin+'/api/v1/giving/connections/square/callback')
+})
+
+it('keeps Stripe unavailable until trusted test configuration is complete',async()=>{
+  const f=await databaseFixture(),base=environment(f.db);f.ctx.clock.now=Date.now
+  const owner=await issueSession(f.ctx,{accountId:'a',method:'password'},'desktop'),common={edge:true,ip:'192.0.2.9',authorization:`Bearer ${owner.token}`}
+  const path='/api/v1/native/organizations/org-a/giving/connections/stripe'
+  expect((await worker.fetch(request(path+'/status',common),base)).status).toBe(404)
+  const broken={...base,GIVING_STRIPE_ENABLED:'true'}
+  expect((await worker.fetch(request(path+'/status',common),broken)).status).toBe(503)
+  expect((await worker.fetch(request('/api/v1/auth/prelogin',{edge:true,ip:'192.0.2.9'}),broken)).status).toBe(200)
+  const key=btoa(String.fromCharCode(...new Uint8Array(32).fill(8))).replaceAll('=','').replaceAll('+','-').replaceAll('/','_')
+  const configured={...base,GIVING_STRIPE_ENABLED:'true',GIVING_STRIPE_CLIENT_ID:'ca_fixture',GIVING_STRIPE_DEVELOPER_KEY:'rk_test_fixture',GIVING_STRIPE_INSTALL_LINK:'https://marketplace.stripe.com/oauth/v2/authorize?client_id=ca_fixture',GIVING_STRIPE_VAULT_KEY:key,GIVING_STRIPE_KEY_VERSION:'v1'}
+  expect(await (await worker.fetch(request(path+'/status',common),configured)).json()).toEqual({authorization:'not_authorized'})
+  const started=await worker.fetch(request(path+'/start',{...common,method:'POST',body:{}}),configured)
+  expect(started.status).toBe(200)
+  expect(new URL((await started.json() as {url:string}).url).origin).toBe('https://marketplace.stripe.com')
+})
+
+it('keeps JustGiving unavailable until trusted staging configuration is complete',async()=>{
+  const f=await databaseFixture(),base=environment(f.db);f.ctx.clock.now=Date.now
+  const owner=await issueSession(f.ctx,{accountId:'a',method:'password'},'desktop'),common={edge:true,ip:'192.0.2.9',authorization:`Bearer ${owner.token}`}
+  const path='/api/v1/native/organizations/org-a/giving/connections/justgiving'
+  expect((await worker.fetch(request(path+'/status',common),base)).status).toBe(404)
+  const broken={...base,GIVING_JUSTGIVING_ENABLED:'true'}
+  expect((await worker.fetch(request(path+'/status',common),broken)).status).toBe(503)
+  expect((await worker.fetch(request('/api/v1/auth/prelogin',{edge:true,ip:'192.0.2.9'}),broken)).status).toBe(200)
+  const key=btoa(String.fromCharCode(...new Uint8Array(32).fill(9))).replaceAll('=','').replaceAll('+','-').replaceAll('/','_')
+  const configured={...base,GIVING_JUSTGIVING_ENABLED:'true',GIVING_JUSTGIVING_CLIENT_ID:'fixture-app',GIVING_JUSTGIVING_CLIENT_SECRET:'secret',GIVING_JUSTGIVING_SUBSCRIPTION_KEY:'subscription',GIVING_JUSTGIVING_VAULT_KEY:key,GIVING_JUSTGIVING_KEY_VERSION:'v1'}
+  expect(await (await worker.fetch(request(path+'/status',common),configured)).json()).toEqual({authorization:'not_authorized'})
+  const started=await worker.fetch(request(path+'/start',{...common,method:'POST',body:{}}),configured)
+  expect(started.status).toBe(200)
+  expect(new URL((await started.json() as {url:string}).url).origin).toBe('https://app.blackbaud.com')
 })

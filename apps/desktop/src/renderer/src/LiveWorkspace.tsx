@@ -1,4 +1,5 @@
 import type { DemoWorkspace } from "../../contracts/workflow";
+import { WorkspaceConnections } from './WorkspaceConnections';
 import { WorkspaceGiving } from "./WorkspaceGiving";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, DateTimePicker, EmptyState, Field, LaunchView, LoadingBoundary, RecordRow, Select, workspaceIcons, glassVariables, useOvelleSettings } from "@ovelle/ui";
@@ -847,13 +848,8 @@ export default function LiveWorkspace({ demo, demoToggle }: {
             {screen === "today" && <WorkspaceToday data={todayWork} scoped={scoped} event={onboardingEvent}
               navigate={navigate} openShift={openShift} createShift={() => openConstructor()} scheduleEvent={() => openConstructor(true)}
               locationName={locationLabel} banner={todayBanner} context={programAndLocation} scopeSetup={scopeSetup} />}
-            {screen === "giving" && (demo
-              ? <WorkspaceGiving giving={demo.scope.giving} onOpenOrganization={() => navigate("administration")} />
-              : <section className="workspace-panel workspace-giving-unavailable">
-              <WorkspaceRecordIcon icon={workspaceIcons.giving} />
-              <h2>Giving isn’t set up in this workspace.</h2>
-              <Button onClick={() => navigate("administration")}>Open organization</Button>
-            </section>)}
+            {screen === "external-connections" && org && <WorkspaceConnections key={org} organizationId={org} request={workflowRequest!} demoMode={demoMode} />}
+            {screen === "giving" && org && <WorkspaceGiving key={org} organizationId={org} request={workflowRequest!} demoStripeGiftIds={demo?.scope.stripeTestGiftIds} onOpenOrganization={() => navigate("administration")} />}
             {screen === "administration" && (organization ? <>
               {adminLocationError && <p role="alert" className="live-error">{adminLocationError}</p>}
               <WorkspaceAdministration key={org} organization={organization} programs={programs} locations={adminLocations} programId={program}

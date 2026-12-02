@@ -38,7 +38,7 @@ const runtime = new Miniflare(convertV4MiniflareOptions({ compatibilityDate: '20
 try {
   const db = await runtime.getD1Database('DB')
   const migrations = await readD1Migrations('./migrations')
-  assert.deepEqual(migrations.slice(19).map(migration => migration.name), ['0020_password_credential_records.sql','0021_password_registration_transactions.sql','0022_password_login_transactions.sql','0023_password_signup_transactions.sql','0024_password_reset_transactions.sql'])
+  assert.deepEqual(migrations.slice(19, 24).map(migration => migration.name), ['0020_password_credential_records.sql','0021_password_registration_transactions.sql','0022_password_login_transactions.sql','0023_password_signup_transactions.sql','0024_password_reset_transactions.sql'])
   for (const migration of migrations.slice(0,19)) await db.batch(migration.queries.map(query => db.prepare(query)))
   const now = Date.now()
   await db.batch([
@@ -48,7 +48,7 @@ try {
   ])
   const snapshots = async () => Promise.all(['accounts','organizations','organization_memberships','programs'].map(async table => (await db.prepare(`SELECT * FROM ${table} ORDER BY id`).all()).results))
   const before = await snapshots()
-  for (const migration of migrations.slice(19)) await db.batch(migration.queries.map(query => db.prepare(query)))
+  for (const migration of migrations.slice(19, 24)) await db.batch(migration.queries.map(query => db.prepare(query)))
   assert.deepEqual(await snapshots(), before, 'Existing synthetic identity data must survive the password migration set')
   assert.equal((await db.prepare('PRAGMA foreign_key_check').all()).results.length,0)
   const jar = new Map()

@@ -24,6 +24,24 @@ function backend() { return createStage0Backend(backendEnv(), { db: f.db, email,
 const req = (path: string, method = 'GET', headers: Record<string, string> = {}, body?: unknown) => new Request(origin + path, {
   method, headers: { ...headers, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
 })
+
+it('exposes Square authorization only with trusted environment-matched configuration', async () => {
+  const start='/api/v1/native/organizations/org-a/giving/connections/square/start'
+  const owner=await issueSession(f.ctx,{accountId:'a',method:'password'},'desktop')
+  const bearer={Authorization:`Bearer ${owner.token}`}
+  expect((await backend().fetch(req(start,'POST',bearer,{}),ip)).status).toBe(404)
+  const square={provider:{environment:'sandbox' as const,clientId:'sandbox-fixture',clientSecret:'secret',redirectUri:`${origin}/api/v1/giving/connections/square/callback`},keyVersion:'v1',keyMaterial:new Uint8Array(32).fill(4)}
+  const app=createStage0Backend(backendEnv(),{db:f.db,email,clock:f.ctx.clock,ids:f.ctx.ids,square})
+  square.provider.clientId='sandbox-mutated'
+  square.keyMaterial.fill(9)
+  const response=await app.fetch(req(start,'POST',bearer,{}),ip)
+  expect(response.status).toBe(200)
+  const authorization=new URL((await response.json() as {url:string}).url)
+  expect(authorization.origin).toBe('https://connect.squareupsandbox.com')
+  expect(authorization.searchParams.get('client_id')).toBe('sandbox-fixture')
+  expect(()=>createStage0Backend(backendEnv(),{db:f.db,email,square:{...square,provider:{...square.provider,environment:'production'}}})).toThrow('configuration')
+  expect(()=>createStage0Backend(backendEnv(),{db:f.db,email,square:{...square,keyMaterial:new Uint8Array(32).fill(29)}})).toThrow('configuration')
+})
 const browserPaths = [
   '/api/v1/auth/prelogin', '/api/v1/auth/enrollment', '/api/v1/auth/enrollment/contact', '/api/v1/auth/enrollment/confirm',
   '/api/v1/auth/oidc/google/start', '/api/v1/auth/oidc/google/link', '/api/v1/auth/oidc/google/recovery', '/api/v1/auth/oidc/google/callback',

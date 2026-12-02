@@ -1,3 +1,4 @@
+import { createGivingRecord, endGivingSchedule, listGivingRecords } from '../giving/records'
 import { getVolunteer, updateVolunteer, updateOccurrence } from '../volunteer/record-edits'
 import type {CommandContext,Principal,RequestContext} from '../contracts'
 import {Stage0Error} from '../errors'
@@ -23,7 +24,7 @@ import {recordClarification,getHoursHistory} from '../volunteer/clarifications'
 import {getOrganization,getProgram,getLocation,listPrograms,listLocations} from './organizations'
 import {getOrganizationPolicies,listAccessAudit,listAccessibleOrganizations,type PageInput} from './reads'
 
-type Route = {kind:'event-drafts';organizationId:string} | {kind:'create'} | {kind:'directory'} | {kind:'organization';organizationId:string}
+type Route = {kind:'giving';organizationId:string} | {kind:'giving-end';organizationId:string;recordId:string} | {kind:'event-drafts';organizationId:string} | {kind:'create'} | {kind:'directory'} | {kind:'organization';organizationId:string}
  | {kind:'person-create';organizationId:string}
  | {kind:'person-record';organizationId:string;personId:string}
  | {kind:'person-search';organizationId:string}
@@ -59,6 +60,10 @@ type Route = {kind:'event-drafts';organizationId:string} | {kind:'create'} | {ki
  | {kind:'programs'|'locations';organizationId:string;resourceId?:string}
 function route(path:string):Route|null{
  if(path==='/api/v1/organizations')return {kind:'create'}
+ const giving=/^\/api\/v1\/organizations\/([^/]+)\/giving$/.exec(path)
+ if(giving)return {kind:'giving',organizationId:segment(giving[1])}
+ const givingEnd=/^\/api\/v1\/organizations\/([^/]+)\/giving\/([^/]+)\/end$/.exec(path)
+ if(givingEnd)return {kind:'giving-end',organizationId:segment(givingEnd[1]),recordId:segment(givingEnd[2])}
  const eventDrafts=/^\/api\/v1\/organizations\/([^/]+)\/event-drafts$/.exec(path)
  if(eventDrafts)return {kind:'event-drafts',organizationId:segment(eventDrafts[1])}
  if(path==='/api/v1/me/organizations')return {kind:'directory'}
@@ -147,12 +152,21 @@ export async function handleOrganizationRequest(ctx:RequestContext,request:Reque
  try{
   const url=new URL(request.url),matched=route(url.pathname)
   if(!matched)return authResponse(ctx,{error:'not_found'},404)
-  const methods=matched.kind==='schedule'||matched.kind==='readiness'||matched.kind==='person-create'||matched.kind==='criterion-evidence'||matched.kind==='waitlist'?['GET','POST']:matched.kind==='create'||(matched.kind==='person-search'||matched.kind==='assignment'||matched.kind==='walk-in'||matched.kind==='assignment-cancel'||matched.kind==='checkin'||matched.kind==='checkout'||matched.kind==='presence'||matched.kind==='hours-review'||matched.kind==='hours-clarification'||matched.kind==='hours-submit'||matched.kind==='correction-request'||matched.kind==='correction-resolve'||matched.kind==='readiness-decision'||matched.kind==='criterion-create'||matched.kind==='role-create'||matched.kind==='publish'||matched.kind==='waitlist-offer'||matched.kind==='waitlist-leave'||matched.kind==='offer-action')?['POST']:(matched.kind==='organization'||matched.kind==='person-record'||matched.kind==='occurrence')?['GET','PATCH']:
+  const methods=matched.kind==='giving'||matched.kind==='schedule'||matched.kind==='readiness'||matched.kind==='person-create'||matched.kind==='criterion-evidence'||matched.kind==='waitlist'?['GET','POST']:matched.kind==='create'||(matched.kind==='giving-end'||matched.kind==='person-search'||matched.kind==='assignment'||matched.kind==='walk-in'||matched.kind==='assignment-cancel'||matched.kind==='checkin'||matched.kind==='checkout'||matched.kind==='presence'||matched.kind==='hours-review'||matched.kind==='hours-clarification'||matched.kind==='hours-submit'||matched.kind==='correction-request'||matched.kind==='correction-resolve'||matched.kind==='readiness-decision'||matched.kind==='criterion-create'||matched.kind==='role-create'||matched.kind==='publish'||matched.kind==='waitlist-offer'||matched.kind==='waitlist-leave'||matched.kind==='offer-action')?['POST']:(matched.kind==='organization'||matched.kind==='person-record'||matched.kind==='occurrence')?['GET','PATCH']:
    matched.kind==='programs'||matched.kind==='locations'?matched.resourceId?['GET','PATCH']:['GET','POST']:['GET']
   if(!methods.includes(request.method))return authResponse(ctx,{error:'method_not_allowed'},405,{Allow:methods.join(', ')})
   const read=request.method==='GET'
   const selectors=query(url,!read?[]:matched.kind==='criterion-evidence'?['programId','locationId','occurrenceId','roleId','personId']:matched.kind==='service-history'?['programId','locationId','personId','cursor']:matched.kind==='hours-history'||matched.kind==='roster'||matched.kind==='waitlist'||matched.kind==='corrections'||matched.kind==='hours-queue'||matched.kind==='readiness'||matched.kind==='person-create'?['programId','locationId','cursor']:matched.kind==='occurrence'||matched.kind==='event-drafts'||matched.kind==='person-record'?['programId','locationId']:matched.kind==='schedule'?['programId','locationId','from','until','cursor']:matched.kind==='directory'||matched.kind==='audit'?['limit','cursor']:matched.kind==='programs'?['locationId']:matched.kind==='locations'?['programId']:[])
   const principal=await authenticateRequest(ctx,request,transport)
+  if(matched.kind==='giving-end'){
+   exactObject(await boundedJsonBody(request,2048),[],true)
+   return authResponse(ctx,await endGivingSchedule({...ctx,principal,idempotencyKey:request.headers.get('Idempotency-Key')??''},matched.organizationId,matched.recordId))
+  }
+  if(matched.kind==='giving'){
+   if(read)return authResponse(ctx,await listGivingRecords(ctx,principal,matched.organizationId))
+   const parsed=exactObject(await boundedJsonBody(request,16_384),['supporter','fund','amountCents','date','status','intervalCount','intervalUnit'],true)
+   return authResponse(ctx,await createGivingRecord({...ctx,principal,idempotencyKey:request.headers.get('Idempotency-Key')??''},{...parsed,organizationId:matched.organizationId}),201)
+  }
   if(matched.kind==='event-drafts')return authResponse(ctx,await listOnboardingEvents(ctx,principal,matched.organizationId,selectors.programId,selectors.locationId))
   if(matched.kind==='hours-history')return authResponse(ctx,await getHoursHistory(ctx,principal,matched.organizationId,matched.submissionId,selectors))
   if(matched.kind==='hours-clarification'){
