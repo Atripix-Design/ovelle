@@ -25,8 +25,8 @@ export default function HoursSubmission({ request, scope, assignmentId, name, ch
     </>}>
       <div className="workspace-form">
         <div className="workspace-field-pair">
-          <DateTimePicker label="Hours start" value={start} disabled={busy || !!pending} onValueChange={setStart} />
-          <DateTimePicker label="Hours end" value={end} disabled={busy || !!pending} onValueChange={setEnd} />
+          <DateTimePicker hourCycle="h12" label="Hours start" value={start} disabled={busy || !!pending} onValueChange={setStart} />
+          <DateTimePicker hourCycle="h12" label="Hours end" value={end} disabled={busy || !!pending} onValueChange={setEnd} />
         </div>
         <Field label="Unpaid break minutes" type="number" min="0" step="1" value={breaks} disabled={busy || !!pending} onChange={e => setBreaks(e.target.value)} />
         {valid && <p><strong>Submitted total</strong> {formatHours((endAt - startAt) / 60000 - breakMinutes)}</p>}
