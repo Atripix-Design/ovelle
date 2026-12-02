@@ -111,6 +111,7 @@ jobs:
       - run: node --experimental-strip-types --test apps/desktop/src/main/development-update-gate.test.mjs
       - run: node --test scripts/dev-updater/*.test.mjs
       - run: npm run test:browser-tooling
+      - run: node --experimental-strip-types --test apps/desktop/src/main/demo-data.test.mjs
       - run: npm run test:guest-database
       - run: npm run test:guest-workflow
       - run: npm run check:download-email
