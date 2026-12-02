@@ -45,6 +45,13 @@ createRoot(document.getElementById('root')).render(<div className="workflow-app"
   const errors=[];page.on('pageerror',error=>errors.push(String(error)))
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/${relative(root,directory)}/index.html`)
   const row=name=>page.getByRole('listitem').filter({hasText:name}).getByRole('button',{name:'Review connection'})
+  await row('Square').click()
+  const outsideDialog=page.getByRole('dialog',{name:'Connect Square'})
+  await outsideDialog.getByText('Information requested').click()
+  assert.equal(await outsideDialog.isVisible(),true,'Clicks inside keep the drawer open')
+  await page.mouse.click(20, 400)
+  await outsideDialog.waitFor({state:'hidden'})
+  assert.equal(await row('Square').evaluate(element=>element===document.activeElement),true,'Outside dismissal restores focus')
   for (const [name, key, operation] of [['Square','square','squareStart'],['Stripe','stripe','stripeStart'],['JustGiving','justGiving','justGivingStart']]) {
     await page.evaluate(key=>{window.fixtureStatuses[key]='not_authorized'},key)
     await row(name).click()
