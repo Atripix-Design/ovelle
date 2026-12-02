@@ -883,8 +883,8 @@ export default function LiveWorkspace({ demo, demoToggle }: {
             {screen === "today" && <WorkspaceToday data={todayWork} scoped={scoped} event={onboardingEvent}
               navigate={navigate} openShift={openShift} createShift={() => openConstructor()} scheduleEvent={() => openConstructor(true)}
               locationName={locationLabel} banner={todayBanner} context={programAndLocation} scopeSetup={scopeSetup} />}
-            {screen === "external-connections" && org && <WorkspaceConnections key={org} organizationId={org} request={workflowRequest!} />}
-            {screen === "giving" && org && <WorkspaceGiving key={org} organizationId={org} request={workflowRequest!} onOpenOrganization={() => navigate("administration")} />}
+            {screen === "external-connections" && org && <WorkspaceConnections key={org} organizationId={org} request={workflowRequest!} demoMode={demoMode} />}
+            {screen === "giving" && org && <WorkspaceGiving key={org} organizationId={org} request={workflowRequest!} demoStripeGiftIds={demo?.scope.stripeTestGiftIds} onOpenOrganization={() => navigate("administration")} />}
             {screen === "administration" && (organization ? <>
               {adminLocationError && <p role="alert" className="live-error">{adminLocationError}</p>}
               <WorkspaceAdministration key={org} organization={organization} programs={programs} locations={adminLocations} programId={program}

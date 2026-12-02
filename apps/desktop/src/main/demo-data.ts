@@ -109,13 +109,15 @@ export async function seedDemoWorkspace(request: Request, details: Record<string
     }
   }
   const isoDate = (offset: number) => new Date(now + offset * day).toISOString().slice(0, 10)
+  const stripeTestGiftIds: string[] = []
   for (const [supporter, fund, amountCents, offset, status] of [
     ['Avery Morgan', 'Community Pantry', 7500, -1, 'received'],
     ['Riverbend Book Club', 'Neighborhood Delivery', 15000, -2, 'pledged'],
     ['Jordan Park', 'Community Pantry', 5000, -3, 'received'],
     ['Anonymous', 'Neighborhood Delivery', 10000, -5, 'received'],
   ] as const) {
-    await write('createGiving', { organizationId: scope.organizationId, supporter, fund, amountCents, date:isoDate(offset), status, intervalCount:null, intervalUnit:null })
+    const gift = await write<{id:string}>('createGiving', { organizationId: scope.organizationId, supporter, fund, amountCents, date:isoDate(offset), status, intervalCount:null, intervalUnit:null })
+    if (supporter === 'Avery Morgan' || supporter === 'Jordan Park') stripeTestGiftIds.push(gift.id)
   }
-  return scope
+  return {...scope, stripeTestGiftIds}
 }

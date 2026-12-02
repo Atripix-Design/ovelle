@@ -8,7 +8,8 @@ async function seedAt(t, date) {
   const assignments = new Map()
   let volunteerCount = 0
   let id = 0
-  await seedDemoWorkspace(async input => {
+  const demoGifts = []
+  const scope = await seedDemoWorkspace(async input => {
     if (input.operation === 'createOrganization') return { id: 'org', initialScope: { programId: 'program', locationId: 'location' } }
     if (input.operation === 'eventDrafts') return { events: [{ id: 'event', title: 'Community Pantry Distribution' }] }
     if (input.operation === 'createVolunteer') volunteerCount++
@@ -17,8 +18,12 @@ async function seedAt(t, date) {
       occurrences.push({ ...input, occurrenceId })
     }
     if (input.operation === 'assign') assignments.set(input.occurrenceId, (assignments.get(input.occurrenceId) ?? 0) + 1)
-    return { id: String(++id) }
+    const result = { id: String(++id) }
+    if (input.operation === 'createGiving') demoGifts.push({ ...input, id: result.id })
+    return result
   }, {})
+  assert.deepEqual(scope.stripeTestGiftIds, demoGifts.filter(gift => ['Avery Morgan', 'Jordan Park'].includes(gift.supporter)).map(gift => gift.id))
+  assert.ok(scope.stripeTestGiftIds.length === 2 && demoGifts.filter(gift => scope.stripeTestGiftIds.includes(gift.id)).every(gift => gift.status === 'received'))
   assert.equal(volunteerCount, 73)
   assert.ok(occurrences.every(item => assignments.get(item.occurrenceId) > 0), 'Every event has assigned volunteers')
   return occurrences

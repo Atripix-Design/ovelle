@@ -36,7 +36,7 @@ const request=async input=>{
   if(input.operation==='squareRevoke')return {outcome:'revoked'}
   throw new Error('Unexpected fixture request')
 }
-createRoot(document.getElementById('root')).render(<div className="workflow-app" data-workspace><WorkspaceConnections organizationId="org-a" request={request}/></div>)
+createRoot(document.getElementById('root')).render(<div className="workflow-app" data-workspace><WorkspaceConnections organizationId="org-a" request={request} demoMode={location.search.includes('demo=1')}/></div>)
 `)
   server=await createServer({root,plugins:[react()],server:{host:'127.0.0.1',port:0,strictPort:false},logLevel:'error'})
   await server.listen()
@@ -52,7 +52,7 @@ createRoot(document.getElementById('root')).render(<div className="workflow-app"
   await page.mouse.click(20, 400)
   await outsideDialog.waitFor({state:'hidden'})
   assert.equal(await row('Square').evaluate(element=>element===document.activeElement),true,'Outside dismissal restores focus')
-  for (const [name, key, operation] of [['Square','square','squareStart'],['Stripe','stripe','stripeStart'],['JustGiving','justGiving','justGivingStart']]) {
+  for (const [name, key, operation] of [['Square','square','squareStart'],['Stripe','stripe','stripeStart']]) {
     await page.evaluate(key=>{window.fixtureStatuses[key]='not_authorized'},key)
     await row(name).click()
     const connection=page.getByRole('dialog',{name:`Connect ${name}`})
@@ -65,17 +65,8 @@ createRoot(document.getElementById('root')).render(<div className="workflow-app"
   }
   await page.evaluate(()=>{window.fixtureStatuses={square:'authorized',stripe:'authorization_saved',justGiving:'authorization_saved'}})
   await page.reload()
-  await row('JustGiving').click()
-  let dialog=page.getByRole('dialog',{name:'Connect JustGiving'})
-  await dialog.getByRole('button',{name:'Review donations'}).click()
-  await dialog.getByText('Donation · DON-1').waitFor()
-  assert.match(await dialog.innerText(),/Duplicate reference needs review/)
-  assert.match(await dialog.innerText(),/not imported or included in totals/)
-  await dialog.getByRole('button',{name:'Remove access'}).click()
-  await dialog.getByText(/First disconnect the app in Blackbaud Marketplace/).waitFor()
-  await dialog.getByRole('button',{name:'Confirm removal'}).click()
-  assert.ok((await page.evaluate(()=>window.fixtureCalls)).some(call=>call.operation==='justGivingRetire' && call.confirmedRemovedInBlackbaud && call.authorizationId==='a'.repeat(64)))
-  await dialog.getByRole('button',{name:'Close'}).click()
+  assert.equal(await page.getByText('JustGiving').count(),0)
+  let dialog
   await row('Stripe').click();dialog=page.getByRole('dialog',{name:'Connect Stripe'})
   await dialog.getByRole('button',{name:'Review recent payments'}).click()
   await dialog.getByRole('button',{name:'Match donation'}).click()
@@ -86,12 +77,6 @@ createRoot(document.getElementById('root')).render(<div className="workflow-app"
   await page.evaluate(()=>{window.fixtureStatuses.stripe='attention_required'})
   await dialog.getByRole('button',{name:'Refresh status'}).click()
   await dialog.getByText(/Uninstall the app in Stripe, then remove access here/).waitFor()
-  assert.equal(await dialog.getByRole('button',{name:'Remove access'}).isEnabled(),true)
-  await dialog.getByRole('button',{name:'Close'}).click()
-  await row('JustGiving').click();dialog=page.getByRole('dialog',{name:'Connect JustGiving'})
-  await page.evaluate(()=>{window.fixtureStatuses.justGiving='attention_required'})
-  await dialog.getByRole('button',{name:'Refresh status'}).click()
-  await dialog.getByText(/Remove the app in Blackbaud, then remove access here/).waitFor()
   assert.equal(await dialog.getByRole('button',{name:'Remove access'}).isEnabled(),true)
   await dialog.getByRole('button',{name:'Close'}).click()
   await page.setViewportSize({width:360,height:640})
@@ -106,6 +91,11 @@ createRoot(document.getElementById('root')).render(<div className="workflow-app"
   await dialog.getByRole('button',{name:'Confirm match'}).click()
   assert.ok((await page.evaluate(()=>window.fixtureCalls)).some(call=>call.operation==='squareLink' && call.paymentId==='payment' && call.recordId==='gift'))
   assert.deepEqual(errors,[])
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/${relative(root,directory)}/index.html?demo=1`)
+  await page.getByText('Square (test authenticated)').waitFor()
+  assert.equal((await page.evaluate(()=>window.fixtureCalls)).some(call=>call.operation==='squareStatus'),false)
+  await row('Square').click()
+  await page.getByText('This is a demo connection. No Square account is connected.').waitFor()
   console.log('Giving connection fixture passed: report review, recovery, Stripe and Square matching, and compact layout.')
 } finally {
   await browser?.close()

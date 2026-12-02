@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button, DatePicker, Field, LoadingBoundary, RecordDialog, RecordRow, Select } from '@ovelle/ui'
 import { useWorkspaceCommand, WorkspaceCommandError } from './useWorkspaceCommand'
 import { nextGivingDate } from './givingSchedule'
+import stripe from './assets/giving/stripe.svg'
 
 export type GivingRecord = {
   id: string; supporter: string; fund: string; amountCents: number; date: string
@@ -80,7 +81,7 @@ function GivingDialog({ organizationId, request, onClose, onSaved }: { organizat
   </RecordDialog>
 }
 
-export function WorkspaceGiving({ organizationId, request, onOpenOrganization }: { organizationId:string; request:Request; onOpenOrganization:()=>void }) {
+export function WorkspaceGiving({ organizationId, request, onOpenOrganization, demoStripeGiftIds=[] }: { organizationId:string; request:Request; onOpenOrganization:()=>void; demoStripeGiftIds?:string[] }) {
   const [data,setData] = useState<{records:GivingRecord[];truncated:boolean}|null>(null)
   const [loading,setLoading] = useState(true), [error,setError] = useState(''), [revision,setRevision] = useState(0)
   const [dialog,setDialog] = useState(false)
@@ -110,7 +111,7 @@ export function WorkspaceGiving({ organizationId, request, onOpenOrganization }:
           <div className="workspace-panel-head"><div><h2>Donations</h2><p>Manually recorded gifts, pledges, and scheduled commitments</p></div>
             <div className="live-actions" role="group" aria-label="Filter donations">{([['all','All'],['received','Received'],['pledged','Pledged'],['scheduled','Scheduled']] as const).map(([value,label])=><Button key={value} size="compact" variant={filter===value?'secondary':'quiet'} aria-pressed={filter===value} onClick={()=>setFilter(value)}>{label}</Button>)}</div>
           </div>
-          {visible.length ? <ul className="workspace-record-list" aria-label="Donations">{visible.map(item=><li key={item.id}><RecordRow title={item.supporter} subtitle={`${item.fund} · ${item.status === 'scheduled' ? scheduleDetails(item) : displayDate(item.date)}${item.squareCheckedThrough ? ` · Square match checked ${displayDate(item.squareCheckedThrough.slice(0,10))}` : ''}${item.stripeCheckedThrough ? ` · Stripe match checked ${dateFormat.format(new Date(item.stripeCheckedThrough*1000))}` : ''}`} details={money.format(item.amountCents/100)} actions={<div className="giving-record-actions"><span className="workspace-state" data-state={item.status === 'received'?'approved':'pending'}>{item.scheduleEndedAt!=null?'ended':item.status}</span>{item.status==='scheduled' && item.scheduleEndedAt==null && <Button size="compact" variant="quiet" aria-haspopup="dialog" onClick={()=>setEnding(item)}>End schedule</Button>}</div>} /></li>)}</ul> : <p className="workspace-section-empty">{records.length ? 'No donations match this filter.' : 'No donations recorded yet.'}</p>}
+          {visible.length ? <ul className="workspace-record-list" aria-label="Donations">{visible.map(item=><li key={item.id}><RecordRow title={item.supporter} leading={item.stripeCheckedThrough || demoStripeGiftIds.includes(item.id) ? <span className="giving-provider-image"><img src={stripe} alt={demoStripeGiftIds.includes(item.id) ? 'Stripe test donation' : 'Matched Stripe payment'} /></span> : undefined} subtitle={`${item.fund} · ${item.status === 'scheduled' ? scheduleDetails(item) : displayDate(item.date)}${demoStripeGiftIds.includes(item.id) ? ' · Stripe test data' : ''}${item.squareCheckedThrough ? ` · Square match checked ${displayDate(item.squareCheckedThrough.slice(0,10))}` : ''}${item.stripeCheckedThrough ? ` · Stripe match checked ${dateFormat.format(new Date(item.stripeCheckedThrough*1000))}` : ''}`} details={money.format(item.amountCents/100)} actions={<div className="giving-record-actions"><span className="workspace-state" data-state={item.status === 'received'?'approved':'pending'}>{item.scheduleEndedAt!=null?'ended':item.status}</span>{item.status==='scheduled' && item.scheduleEndedAt==null && <Button size="compact" variant="quiet" aria-haspopup="dialog" onClick={()=>setEnding(item)}>End schedule</Button>}</div>} /></li>)}</ul> : <p className="workspace-section-empty">{records.length ? 'No donations match this filter.' : 'No donations recorded yet.'}</p>}
         </section>
         <section className="workspace-panel"><div className="workspace-panel-head"><div><h2>Funds</h2><p>Totals by designation</p></div><Button size="compact" variant="quiet" onClick={onOpenOrganization}>Open organization</Button></div>
           {funds.length ? <ul className="workspace-record-list" aria-label="Funds">{funds.map(fund=>{const items=records.filter(item=>item.fund===fund);return <li key={fund}><RecordRow title={fund} details={`${total(items,'received')} received · ${total(items,'pledged')} pledged`} /></li>})}</ul> : <p className="workspace-section-empty">Funds appear when you add a donation.</p>}

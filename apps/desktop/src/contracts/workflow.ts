@@ -21,6 +21,7 @@ export type DemoWorkspace = {
   organizationId: string
   programId: string
   locationId: string
+  stripeTestGiftIds: string[]
 }
 
 export type AccountProfile = { displayName: string; email: string }
