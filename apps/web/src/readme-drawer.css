@@ -1,0 +1,25 @@
+.readme-entry { display:flex; align-items:center; justify-content:space-between; gap:28px; margin:20px auto 64px; padding:30px 32px; max-width:1100px; border:1px solid var(--ov-border-default); border-radius:22px; background:var(--ov-surface-default); }
+.readme-entry h2 { margin:4px 0 7px; color:var(--ov-text-primary); font:600 24px/1.25 Inter,sans-serif; letter-spacing:-.5px; }
+.readme-entry p { margin:0; color:var(--ov-text-secondary); font:400 15px/1.5 Inter,sans-serif; }
+.readme-entry .readme-entry-eyebrow { color:var(--ov-text-brand); font-size:12px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
+.readme-entry > .ov-button { flex:none; }
+.readme-source { display:flex; align-items:center; justify-content:space-between; gap:12px; color:var(--ov-text-secondary); font:600 12px/1.4 Inter,sans-serif; }
+.readme-source a, .readme-markdown a { color:var(--ov-text-brand); text-decoration-thickness:1px; text-underline-offset:3px; }
+.readme-markdown { color:var(--ov-text-primary); font:400 15px/1.65 Inter,sans-serif; overflow-wrap:anywhere; }
+.readme-markdown h1 { font:700 34px/1.15 Inter,sans-serif; letter-spacing:-1px; margin:32px 0 16px; }
+.readme-markdown h2 { font:650 23px/1.3 Inter,sans-serif; letter-spacing:-.4px; margin:36px 0 14px; padding-top:14px; border-top:1px solid var(--ov-border-default); }
+.readme-markdown h3 { font:650 18px/1.35 Inter,sans-serif; margin:26px 0 12px; }
+.readme-markdown strong { font-weight:700; }
+.readme-markdown p, .readme-markdown ul, .readme-markdown ol { margin:12px 0; }
+.readme-markdown blockquote { margin:20px 0; padding:4px 18px; border-left:3px solid var(--ov-text-brand); background:var(--ov-surface-subtle); }
+.readme-markdown pre { overflow:auto; padding:18px; border-radius:12px; background:var(--ov-surface-subtle); font-size:13px; line-height:1.55; }
+.readme-markdown code { font-size:.9em; }
+.readme-markdown table { display:block; max-width:100%; overflow-x:auto; border-collapse:collapse; font-size:14px; }
+.readme-markdown th, .readme-markdown td { padding:12px; border:1px solid var(--ov-border-default); vertical-align:top; text-align:left; }
+.readme-markdown th { color:var(--ov-text-brand); background:var(--ov-surface-subtle); }
+.readme-markdown img, .readme-markdown video { display:block; max-width:100%; height:auto; border-radius:12px; }
+.readme-markdown video { width:100%; background:#0b1926; }
+.readme-error { padding:28px 0; color:var(--ov-text-primary); }
+@media (max-width:600px) { .readme-entry { align-items:flex-start; flex-direction:column; padding:24px 20px; margin:24px auto 40px; } .readme-entry h2 { font-size:21px; } .readme-markdown h1 { font-size:28px; } }
+.readme-entry > .ov-button { width:auto; min-width:240px; }
+.readme-error .ov-button[data-size="compact"] { width:110px; min-width:110px; }

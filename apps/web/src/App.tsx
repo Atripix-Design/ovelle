@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import Home from "../../shared/Home"
+import { ReadmeDrawer } from './ReadmeDrawer'
 import ComponentPreview from "../../shared/ComponentPreview"
 import DesktopApprovalPage from "./DesktopApprovalPage"
 import AccountSignInPage from "./AccountSignInPage"
@@ -46,5 +47,5 @@ export default function App() {
   if (pathname === "/account/sign-in") return <AccountSignInPage/>;
   if (pathname === "/desktop/authorize") return <DesktopApprovalPage/>;
   if (pathname === "/components") return <ComponentPreview/>;
-  return <Home additionalFooterLinks={policyLinks} initialSection={downloadEntry || (pathname === '/' && hash === '#download') ? 'download' : undefined}/>;
+  return <Home downloadExtra={<ReadmeDrawer/>} additionalFooterLinks={policyLinks} initialSection={downloadEntry || (pathname === '/' && hash === '#download') ? 'download' : undefined}/>;
 }

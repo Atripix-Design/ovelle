@@ -4,6 +4,26 @@
   "package": "@ovelle/ui",
   "components": [
     {
+      "name": "Ovelle / Drawer variants",
+      "export": "Drawer",
+      "source": "src/drawer.tsx",
+      "type": "VARIANT_CONTAINER",
+      "containerId": "b40f6f55-10e6-80d5-8009-0816ab279449",
+      "page": { "name": "03 Download", "id": "2afdd151-2efd-80d3-8008-f3bd24d05187" },
+      "propertyMapping": {
+        "Width": "Wide and narrow examples document responsive panel geometry; the runtime responds continuously to viewport width.",
+        "Theme": "Light and dark examples show token colors. The runtime supports solid and glass materials, continuous glassFrost and independent reduceTransparency over the real backdrop.",
+        "State": "The open state is shown; the closed state is not visible. Content, loading, errors and video are caller-owned slots. Runtime handles Escape and focus restoration without motion."
+      },
+      "linkedComponents": { "Button": "a970804a-921a-5bf8-89d8-655da2c806e8" },
+      "variants": [
+        { "properties": { "Width": "Wide", "Theme": "Light" }, "componentId": "b40f6f55-10e6-80d5-8009-081630889258", "mainInstanceId": "b40f6f55-10e6-80d5-8009-08162f2cbebc" },
+        { "properties": { "Width": "Wide", "Theme": "Dark" }, "componentId": "b40f6f55-10e6-80d5-8009-0816aaa25d3a", "mainInstanceId": "b40f6f55-10e6-80d5-8009-0816aaa3295e" },
+        { "properties": { "Width": "Narrow", "Theme": "Light" }, "componentId": "b40f6f55-10e6-80d5-8009-0816aabc2c26", "mainInstanceId": "b40f6f55-10e6-80d5-8009-0816aabc2c27" },
+        { "properties": { "Width": "Narrow", "Theme": "Dark" }, "componentId": "b40f6f55-10e6-80d5-8009-0816aae8872b", "mainInstanceId": "b40f6f55-10e6-80d5-8009-0816aae8872c" }
+      ]
+    },
+    {
       "name": "Ovelle / Date and time picker",
       "export": "DateTimePicker",
       "source": "src/date-time-picker.tsx",
