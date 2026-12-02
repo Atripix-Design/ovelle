@@ -1,8 +1,19 @@
 import { expect, it } from 'vitest'
-import { stripeExchangeCode, stripeRefreshToken, stripeListPage, type StripeConfig } from '../../../src/cloudflare/stage0/giving/stripe'
+import { stripeAuthorizationUrl, stripeExchangeCode, stripeRefreshToken, stripeListPage, type StripeConfig } from '../../../src/cloudflare/stage0/giving/stripe'
 
 const config:StripeConfig={clientId:'ca_fixture',developerKey:'rk_test_fixture',redirectUri:'https://dev.ovelle.org/api/v1/giving/connections/stripe/callback',livemode:false}
 const response={access_token:'access',refresh_token:'refresh-next',stripe_user_id:'acct_fixture',scope:'stripe_apps',token_type:'bearer',livemode:false}
+
+it('accepts the Stripe sandbox test link while enforcing its callback and state',()=>{
+  const link=`https://marketplace.stripe.com/oauth/v2/chnlink_fixture123/authorize?client_id=ca_fixture&redirect_uri=${encodeURIComponent(config.redirectUri)}`
+  const url=new URL(stripeAuthorizationUrl(config,link,'A'.repeat(43)))
+  expect(url.pathname).toBe('/oauth/v2/chnlink_fixture123/authorize')
+  expect(url.searchParams.get('redirect_uri')).toBe(config.redirectUri)
+  expect(url.searchParams.get('state')).toBe('A'.repeat(43))
+  for(const bad of [link.replace('dev.ovelle.org','evil.example'),`${link}&state=forged`,`${link}&redirect_uri=${encodeURIComponent(config.redirectUri)}`,link.replace('marketplace.stripe.com','evil.example'),link.replace('chnlink_fixture123','chnlink_fixture%2Fbad')])
+    expect(()=>stripeAuthorizationUrl(config,bad,'A'.repeat(43))).toThrow()
+  expect(()=>stripeAuthorizationUrl({...config,livemode:true,developerKey:'sk_live_fixture',redirectUri:'https://ovelle.org/api/v1/giving/connections/stripe/callback'},link,'A'.repeat(43))).toThrow()
+})
 
 it('exchanges and rotates Stripe App tokens only on the fixed endpoint',async()=>{
   let endpoint='',init:RequestInit|undefined
