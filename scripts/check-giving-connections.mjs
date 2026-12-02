@@ -20,10 +20,11 @@ import '/apps/desktop/src/renderer/src/workspace.css'
 import { WorkspaceConnections } from '/apps/desktop/src/renderer/src/WorkspaceConnections.tsx'
 const id='a'.repeat(64)
 window.fixtureCalls=[]
-window.fixtureStatuses={stripe:'authorization_saved',justGiving:'authorization_saved'}
+window.fixtureStatuses={square:'authorized',stripe:'authorization_saved',justGiving:'authorization_saved'}
 const request=async input=>{
   window.fixtureCalls.push(input)
-  if(input.operation==='squareStatus')return {authorization:'authorized',authorizationId:id}
+  if(input.operation==='squareStatus')return {authorization:window.fixtureStatuses.square,authorizationId:id}
+  if(['squareStart','stripeStart','justGivingStart'].includes(input.operation))return {opened:true}
   if(input.operation==='stripeStatus')return {authorization:window.fixtureStatuses.stripe,authorizationId:id}
   if(input.operation==='justGivingStatus')return {authorization:window.fixtureStatuses.justGiving,authorizationId:id}
   if(input.operation==='giving')return {records:[{id:'gift',supporter:'Example donor',fund:'Pantry',amountCents:800,date:'2026-11-01',status:'received',intervalCount:null,intervalUnit:null}],truncated:false}
@@ -44,6 +45,19 @@ createRoot(document.getElementById('root')).render(<div className="workflow-app"
   const errors=[];page.on('pageerror',error=>errors.push(String(error)))
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/${relative(root,directory)}/index.html`)
   const row=name=>page.getByRole('listitem').filter({hasText:name}).getByRole('button',{name:'Review connection'})
+  for (const [name, key, operation] of [['Square','square','squareStart'],['Stripe','stripe','stripeStart'],['JustGiving','justGiving','justGivingStart']]) {
+    await page.evaluate(key=>{window.fixtureStatuses[key]='not_authorized'},key)
+    await row(name).click()
+    const connection=page.getByRole('dialog',{name:`Connect ${name}`})
+    await connection.getByRole('button',{name:'Refresh status'}).click()
+    if (process.env.GIVING_CAPTURE && name==='Square') await page.screenshot({path:process.env.GIVING_CAPTURE})
+    await connection.getByRole('button',{name:'Connect',exact:true}).click()
+    await connection.getByText(/opened in your browser/).waitFor()
+    assert.ok((await page.evaluate(()=>window.fixtureCalls)).some(call=>call.operation===operation))
+    await connection.getByRole('button',{name:'Close'}).click()
+  }
+  await page.evaluate(()=>{window.fixtureStatuses={square:'authorized',stripe:'authorization_saved',justGiving:'authorization_saved'}})
+  await page.reload()
   await row('JustGiving').click()
   let dialog=page.getByRole('dialog',{name:'Connect JustGiving'})
   await dialog.getByRole('button',{name:'Review donations'}).click()

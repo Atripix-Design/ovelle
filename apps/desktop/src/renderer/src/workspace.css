@@ -483,3 +483,12 @@
 .readiness-fields { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: start; gap: 16px; max-width: 780px; }
 .readiness-fields .ov-field-group { width: 100%; }
 @media (max-width: 660px) { .readiness-fields { grid-template-columns: 1fr; } }
+.giving-connection { gap: 20px; }
+.giving-connection > div, .giving-connection-access { min-width: 0; }
+.giving-connection h3 { font-size: 1rem; line-height: 1.4; margin-bottom: 4px; }
+.giving-connection p { line-height: 1.5; }
+.giving-connection-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.giving-connection-actions .live-actions { margin: 0; }
+.giving-connection-access { display: grid; gap: 6px; padding-top: 20px; border-top: 1px solid var(--ov-border-default); }
+.giving-connection-access h3 { margin: 0; }
+.giving-connection-access p:last-child { color: var(--ov-text-secondary); }
