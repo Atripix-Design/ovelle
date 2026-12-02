@@ -32,7 +32,7 @@ try {
           case 'publishOccurrence': window.fixtureDraft.status = 'published'; return { id: 'draft', status: 'published' }
           case 'roster': { const checkedIn = window.fixtureCalls.some(call => call.operation === 'checkIn'); return { volunteers: [{ assignmentId: 'a', name: 'Avery', role: 'Volunteer', readiness: checkedIn ? 'blocked' : 'ready', presence: window.fixtureCalls.some(call => call.operation === 'checkOut') ? 'departed' : checkedIn ? 'on_site' : 'expected' }], nextCursor: null } }
           case 'volunteers': return { volunteers: [{ id: 'person', displayName: 'Avery' }, ...(window.fixtureCalls.some(call => call.operation === 'createVolunteer') ? [{ id: 'new-person', displayName: 'Jordan' }] : [])], truncated: false }
-          case 'searchVolunteers': return { volunteers: [], truncated: false }
+          case 'searchVolunteers': return { volunteers: input.search.toLowerCase() === 'avery' ? [{ id: 'person', displayName: 'Avery' }] : [], truncated: false, nextCursor: null }
           case 'createVolunteer': return { id: 'new-person' }
           case 'openReadiness': return { status: 'pending' }
           case 'assign': return { id: 'assignment' }
@@ -83,7 +83,10 @@ try {
   assert.equal((await page.evaluate(() => window.fixtureCalls)).filter(call => call.operation === 'publishOccurrence').length, 0)
   await page.getByRole('button', { name: 'Confirm publication' }).click()
   await page.waitForFunction(() => window.fixtureCalls.some(call => call.operation === 'publishOccurrence'))
-  await openPage('Volunteers')
+  await openPage('Schedule')
+  await page.getByRole('button', { name: 'Agenda', exact: true }).click()
+  await page.getByRole('button', { name: 'Shift', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Edit shift' }).getByRole('button', { name: 'Roster', exact: true }).click()
   await page.getByRole('button', { name: 'Readiness', exact: true }).click()
   await page.getByRole('button', { name: /Avery.*Shift/ }).click()
   await checkWidths()
@@ -133,8 +136,18 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Schedule' }).isDisabled(), true)
   const submitted = (await page.evaluate(() => window.fixtureCalls)).find(call => call.operation === 'submitHours')
   assert.equal(submitted.breakMinutes, 15); assert.equal(submitted.endAt - submitted.startAt, 120 * 60000)
-  await openPage('Volunteers')
+  await openPage('Schedule')
+  await page.getByRole('button', { name: 'Agenda', exact: true }).click()
+  await page.getByRole('button', { name: 'Shift', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Edit shift' }).getByRole('button', { name: 'Roster', exact: true }).click()
   await page.getByRole('button', { name: 'Readiness', exact: true }).click()
+  await page.getByRole('button', { name: 'Add volunteer', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Volunteer', exact: true }).fill('A')
+  await page.getByText('Type at least 2 characters').waitFor()
+  assert.equal((await page.evaluate(() => window.fixtureCalls)).some(call => call.operation === 'searchVolunteers' && call.search === 'A'), false)
+  await page.getByRole('combobox', { name: 'Volunteer', exact: true }).fill('Avery')
+  await page.getByRole('option', { name: 'Avery', exact: true }).waitFor()
+  await page.getByRole('combobox', { name: 'Volunteer', exact: true }).press('Escape')
   await page.getByRole('button', { name: 'New volunteer', exact: true }).click()
   await page.getByLabel('Volunteer name').fill('Jordan')
   await page.getByRole('button', { name: 'Search existing volunteers' }).click()
@@ -142,10 +155,14 @@ try {
   await page.getByRole('button', { name: 'Review new volunteer' }).click()
   assert.equal((await page.evaluate(() => window.fixtureCalls)).filter(call => call.operation === 'createVolunteer').length, 0)
   await page.getByRole('button', { name: 'Confirm new volunteer' }).click()
-  await page.getByRole('option', { name: 'Jordan' }).waitFor({ state: 'attached' })
-  await page.getByRole('combobox', { name: /^Volunteer/ }).selectOption('person')
-  await page.getByLabel('Review role').selectOption('role')
-  await page.getByRole('button', { name: 'Open review' }).click()
+  const volunteerSearch = page.getByRole('combobox', { name: 'Volunteer', exact: true })
+  await volunteerSearch.fill('Avery')
+  await page.getByRole('option', { name: 'Avery', exact: true }).waitFor()
+  await volunteerSearch.press('ArrowDown')
+  await volunteerSearch.press('Enter')
+  await page.getByRole('combobox', { name: 'Role', exact: true }).click()
+  await page.getByRole('option', { name: 'Packer', exact: true }).click()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await page.waitForFunction(() => window.fixtureCalls.some(call => call.operation === 'openReadiness'))
   await openPage('Schedule')
   await page.getByRole('button', { name: 'Coverage' }).click()

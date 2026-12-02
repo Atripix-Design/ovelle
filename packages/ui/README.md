@@ -278,3 +278,7 @@ The schedule instance and its editable Penpot states are documented in [Schedule
 Use `DateTimePicker` for a local date and time without browser picker chrome. It composes the Ovelle `DatePicker` and a styled `Field` for exact 24-hour time. Pass the local draft as `value` with `onValueChange`. Each half can be incomplete while editing. The caller validates and converts the draft before persisting it. Use `readOnly`, `disabled`, `invalid` and `describedBy` for locked and validation states, and the shared material props for frost and transparency. Opening the calendar keeps it inside its parent, and Escape closes the calendar first. In a keyboard session, the calendar supports arrows, Home, End, and Page Up or Down.
 
 [Editable Penpot states](https://design.penpot.app/?screen=viewer&file-id=51f2d744-23b9-8138-8008-f3bdd65662b2&page-id=b0bba1e7-a2a7-80b2-8009-06e68ad9e209&section=interactions&frame-id=b84657c8-151b-8084-8009-07fad84596e4) use the public Date and time picker asset and linked Date Picker and Field states. The app renders a tighter calendar below the date and time row and retains the parent dialog's scroll bounds.
+
+### Autocomplete
+
+`Autocomplete` combines the shared search field and suggestion menu. Supply `value`, `onChange`, `options` (`{ value, label }`), and `onSelect`; the caller owns filtering and async requests. It supports keyboard navigation, loading and empty states, disabled state, material settings, and wrapper/menu class overrides.

@@ -195,6 +195,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
   const [locationPending, setLocationPending] = useState(false);
   const locationInFlight = useRef(false);
   const locationCommand = useRef<{ organizationId: string; name: string; key: string } | null>(null);
+  const [addingToRoster, setAddingToRoster] = useState(false);
   const [hoursPerson, setHoursPerson] = useState<RosterPerson | null>(null);
   const [offerEntry, setOfferEntry] = useState<WaitlistEntry | null>(null);
   const [offerDeadline, setOfferDeadline] = useState("");
@@ -920,7 +921,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                   )}
                   {screen === "readiness" && (
                     <>
-                      {shift && !readinessFilter.personId ? <ReadinessIntake key={`${org}:${program}:${location}:${shift}`} request={workflowRequest!} scope={{organizationId: org, programId: program, locationId: location}} occurrenceId={shift} onOpened={() => setRevision(v => v + 1)} onBusyChange={setMutating} /> : !readinessFilter.personId && <p>Select an occurrence from Schedule to start a new review.</p>}
+                      {shift && !readinessFilter.personId ? <><div className="live-actions"><Button variant={addingToRoster ? "secondary" : "primary"} disabled={busy} aria-expanded={addingToRoster} aria-controls="volunteer-assignment-setup" onClick={() => setAddingToRoster(value => !value)}>{addingToRoster ? "Done adding" : "Add volunteer"}</Button></div>{addingToRoster && <div id="volunteer-assignment-setup"><ReadinessIntake key={`${org}:${program}:${location}:${shift}`} request={workflowRequest!} scope={{organizationId: org, programId: program, locationId: location}} occurrenceId={shift} onOpened={() => setRevision(v => v + 1)} onBusyChange={setMutating} /></div>}</> : !readinessFilter.personId && <p>Select an occurrence from Schedule to start a new review.</p>}
                       {readinessFilter.personId && <Button size="compact" variant="quiet" onClick={() => navigate("person")}>Back to volunteer</Button>}
                       {visibleCases.length === 0 ? (
                         <EmptyState material="solid" align="start" title="No readiness cases" />

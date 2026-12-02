@@ -1,48 +1,85 @@
-import { useEffect, useState } from 'react'
-import { Button } from '@ovelle/ui'
+import { useEffect, useRef, useState } from 'react'
+import { Autocomplete, Button, Select } from '@ovelle/ui'
 import VolunteerSetup from './VolunteerSetup'
+import { useWorkspaceCommand, WorkspaceCommandError } from './useWorkspaceCommand'
 
 type Scope = { organizationId: string; programId: string; locationId: string }
-type Props = { request: (input: unknown) => Promise<unknown>; scope: Scope; occurrenceId: string; onOpened: () => void; onBusyChange: (busy: boolean) => void }
+type Props = { request: (input: unknown) => Promise<unknown>; scope: Scope; occurrenceId: string; onOpened: (personId: string, roleId: string) => void; onBusyChange: (busy: boolean) => void }
 type Option = { id: string; name: string }
+type VolunteerPage = { volunteers: { id: string; displayName: string }[]; nextCursor: string | null; truncated: boolean }
 
-/** Opening a case does not assign a person or assert their eligibility. */
+/** Preparing an assignment opens a case; the server still verifies eligibility and capacity. */
 export default function ReadinessIntake({ request, scope, occurrenceId, onOpened, onBusyChange }: Props) {
   const [roles, setRoles] = useState<Option[]>([]), [people, setPeople] = useState<Option[]>([])
-  const [role, setRole] = useState(''), [person, setPerson] = useState('')
-  const [peopleVersion, setPeopleVersion] = useState(0)
+  const [role, setRole] = useState(''), [person, setPerson] = useState(''), [search, setSearch] = useState('')
+  const [cursor, setCursor] = useState<string | null>(null), [searchTerm, setSearchTerm] = useState('')
   const [addingVolunteer, setAddingVolunteer] = useState(false)
-  const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState(''), [partial, setPartial] = useState(false)
+  const [loading, setLoading] = useState(true), [error, setError] = useState(''), [partialRoles, setPartialRoles] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [searching, setSearching] = useState(false)
+  const searchVersion = useRef(0)
+  const { busy, error: commandError, retry, send } = useWorkspaceCommand(request)
+  useEffect(() => { onBusyChange(busy || Boolean(retry)) }, [busy, retry, onBusyChange])
   useEffect(() => {
     let active = true
-    setLoading(true); setError(''); setRoles([]); setPeople([]); setRole(''); setPerson(''); setPartial(false)
-    Promise.all([
-      request({ operation: 'occurrence', ...scope, occurrenceId }) as Promise<{ roles: Option[]; truncated: boolean }>,
-      request({ operation: 'volunteers', ...scope }) as Promise<{ volunteers: { id: string; displayName: string }[]; truncated: boolean }>,
-    ]).then(([occurrence, volunteers]) => {
+    setLoading(true); setError(''); setRoles([]); setPeople([]); setRole(''); setPerson(''); setCursor(null)
+    ;(request({ operation: 'occurrence', ...scope, occurrenceId }) as Promise<{ roles: Option[]; truncated: boolean }>).then(occurrence => {
       if (!active) return
-      setRoles(occurrence.roles); setPeople(volunteers.volunteers.map(item => ({ id: item.id, name: item.displayName })))
-      setPartial(occurrence.truncated || volunteers.truncated)
-    }).catch(() => { if (active) setError('Could not load available roles or volunteers for this scope.') })
+      setRoles(occurrence.roles); setPartialRoles(occurrence.truncated)
+    }).catch(() => { if (active) setError('Could not load roles or volunteers for this shift.') })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [request, scope.organizationId, scope.programId, scope.locationId, occurrenceId, peopleVersion])
-  const open = async () => {
-    setBusy(true); onBusyChange(true); setError('')
-    try { await request({ operation: 'openReadiness', ...scope, occurrenceId, roleId: role, personId: person, idempotencyKey: crypto.randomUUID() }); onOpened() }
-    catch { setError('Could not open the case. Check access and retry; opening an existing case is safe.') }
-    finally { setBusy(false); onBusyChange(false) }
+  }, [request, scope.organizationId, scope.programId, scope.locationId, occurrenceId])
+  useEffect(() => {
+    if (person) return
+    let active = true
+    const version = ++searchVersion.current
+    const term = search.trim()
+    setError(''); setPeople([]); setCursor(null)
+    if (term.length === 1) { setSearching(false); return () => { active = false; if (searchVersion.current === version) searchVersion.current++ } }
+    setSearching(true)
+    const timer = window.setTimeout(() => {
+      const query = term ? { operation: 'searchVolunteers', ...scope, search: term } : { operation: 'volunteers', ...scope }
+      void (request(query) as Promise<VolunteerPage>).then(result => {
+        if (!active) return
+        setPeople(result.volunteers.map(item => ({ id: item.id, name: item.displayName })))
+        setCursor(result.nextCursor); setSearchTerm(term)
+      }).catch(() => { if (active) setError('Could not find volunteers. Try again.') })
+        .finally(() => { if (active) setSearching(false) })
+    }, 200)
+    return () => { active = false; if (searchVersion.current === version) searchVersion.current++; window.clearTimeout(timer) }
+  }, [request, scope.organizationId, scope.programId, scope.locationId, search, person])
+  const loadMore = async () => {
+    if (!cursor) return
+    const version = searchVersion.current
+    setSearching(true); setError('')
+    try {
+      const result = await request(searchTerm ? { operation: 'searchVolunteers', ...scope, search: searchTerm, cursor } : { operation: 'volunteers', ...scope, cursor }) as VolunteerPage
+      if (version !== searchVersion.current) return
+      setPeople(previous => [...previous, ...result.volunteers.map(item => ({ id: item.id, name: item.displayName }))]); setCursor(result.nextCursor)
+    } catch { if (version === searchVersion.current) setError('Could not load more volunteers. Try again.') }
+    finally { if (version === searchVersion.current) setSearching(false) }
   }
-  return <div className="workflow-card">
-    <h3>Start a readiness review</h3>
-    <p>Choose an existing volunteer and role for the occurrence selected in Schedule. Opening a review does not assign the volunteer.</p>
-    {partial && <p>Only the first page of roles or volunteers is shown.</p>}
-    <label>Volunteer <select value={person} disabled={loading || busy} onChange={e => setPerson(e.target.value)}><option value="">Choose volunteer</option>{people.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-    <label>Review role <select value={role} disabled={loading || busy} onChange={e => setRole(e.target.value)}><option value="">Choose role</option>{roles.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-    <Button disabled={loading || busy || !person || !role} onClick={() => void open()}>Open review</Button>
-    <Button variant="secondary" disabled={busy} onClick={() => setAddingVolunteer(true)}>New volunteer</Button>
+  const open = () => {
+    void send({ operation: 'openReadiness', ...scope, occurrenceId, roleId: role, personId: person }, () => {
+      setNotice('Review the volunteer’s requirements below to complete the assignment.')
+      onOpened(person, role)
+    })
+  }
+  return <div className="workflow-card workspace-form">
+    <h3>Add a volunteer</h3>
+    <p>Choose a volunteer and role, then review their requirements before assigning them.</p>
+    <div className="readiness-fields">
+      <Autocomplete label="Volunteer" value={search} placeholder="Search by name" maxLength={100} emptyMessage={search.trim().length === 1 ? "Type at least 2 characters" : "No matches found"} options={people.map(item => ({ value: item.id, label: item.name }))} loading={searching} disabled={loading || busy || !!retry} onChange={value => { setSearch(value); setPerson(''); setNotice('') }} onSelect={option => { setSearch(option.label); setPerson(option.value); setSearching(false); setNotice('') }} />
+      <Select label="Role" value={role} disabled={loading || busy || !!retry} onValueChange={value => { setRole(value); setNotice('') }} options={[{ value: '', label: 'Choose role' }, ...roles.map(item => ({ value: item.id, label: item.name }))]} />
+    </div>
+    {cursor && !person && <Button variant="quiet" disabled={searching || busy} onClick={() => void loadMore()}>Load more volunteers</Button>}
+    {partialRoles && <p>Only some roles are available in this view.</p>}
+    <div className="live-actions"><Button disabled={loading || busy || !!retry || !person || !role} onClick={open}>Continue</Button>
+      <Button variant="secondary" disabled={busy || !!retry} onClick={() => setAddingVolunteer(true)}>New volunteer</Button></div>
     {addingVolunteer && <VolunteerSetup request={request} scope={scope} onClose={() => setAddingVolunteer(false)}
-      onSaved={() => { setAddingVolunteer(false); setPeopleVersion(v => v + 1) }} />}
-    {error && <p role="alert">{error}</p>}
+      onSaved={created => { setAddingVolunteer(false); setPeople(previous => [...previous.filter(item => item.id !== created.id), { id: created.id, name: created.displayName }]); setPerson(created.id); setSearch(created.displayName) }} />}
+    {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
+    <WorkspaceCommandError error={commandError} retry={retry} />
   </div>
 }
