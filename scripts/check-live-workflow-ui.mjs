@@ -42,7 +42,7 @@ try {
           case 'waitlist': { if (window.fixtureWaitlistDenied) throw Error('Not permitted'); const offered = window.fixtureCalls.some(call => call.operation === 'offerWaitlist'); return { entries: [{ id: 'w', name: 'Morgan', role: 'Volunteer', readiness: 'ready', state: offered ? 'offered' : 'waiting', offerId: offered ? 'offer' : null, offerExpiresAt: offered ? Date.now() + 86400000 : null }], nextCursor: null } }
           case 'offerWaitlist': return { id: 'offer' }
           case 'confirmOffer': return { id: 'assignment' }
-          case 'hours': if (window.fixtureCalls.some(call => call.operation === 'submitHours')) { window.hoursRefreshing = true; await new Promise(resolve => setTimeout(resolve, 300)); window.hoursRefreshing = false }; return { submissions: [{ id: 'h', name: 'Avery', title: 'Shift', state: 'pending', startAt: 0, endAt: 3600000, breakMinutes: 0, checkedInAt: 0, checkedOutAt: 3600000 }], nextCursor: null }
+          case 'hours': if (window.fixtureCalls.some(call => call.operation === 'submitHours')) { window.hoursRefreshing = true; await new Promise(resolve => setTimeout(resolve, 300)); window.hoursRefreshing = false }; return { submissions: [{ id: 'h', name: 'Avery', title: 'Shift', state: 'pending', startAt: 0, endAt: 3600000, breakMinutes: 0, checkedInAt: 0, checkedOutAt: 3600000 }, { id: 'h2', name: 'Blair', title: 'Packing', state: 'pending', startAt: 0, endAt: 7200000, breakMinutes: 0, checkedInAt: 0, checkedOutAt: 7200000 }], nextCursor: null }
           case 'hoursHistory': return { decisions: [], nextCursor: null }
           case 'reviewHours': return { id: 'd' }
           case 'readiness': return { cases: [{ occurrenceId: 's', roleId: 'role', personId: 'person', name: 'Avery', role: 'Volunteer', title: 'Shift', state: window.fixtureCalls.some(call => call.operation === 'decideReadiness') ? 'ready' : 'pending', latestDecisionId: null }], nextCursor: null }
@@ -213,6 +213,17 @@ try {
   await page.getByRole('button', { name: 'Confirm assignment' }).click()
   await page.waitForFunction(() => window.fixtureCalls.some(call => call.operation === 'assign'))
   await openPage('Service hours')
+  const blairRow = page.locator('.workspace-hours .workspace-record-list li').filter({ hasText: 'Blair' })
+  const blairDetails = await blairRow.locator('.ov-record-details').boundingBox()
+  await page.mouse.click(blairDetails.x + blairDetails.width / 2, blairDetails.y + blairDetails.height / 2)
+  await page.getByRole('heading', { name: 'Blair' }).waitFor()
+  const averyRow = page.locator('.workspace-hours .workspace-record-list li').filter({ hasText: 'Avery' })
+  const averyLeading = await averyRow.locator('.ov-record-leading').boundingBox()
+  await page.mouse.click(averyLeading.x + averyLeading.width / 2, averyLeading.y + averyLeading.height / 2)
+  await page.getByRole('heading', { name: 'Avery' }).waitFor()
+  await page.getByRole('button', { name: 'Blair', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('heading', { name: 'Blair' }).waitFor()
   await page.getByRole('button', { name: 'Avery', exact: true }).click()
   await checkWidths()
   await page.getByRole('button', { name: 'Approve hours', exact: true }).click()
