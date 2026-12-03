@@ -11,6 +11,7 @@ const migrations = [
   '0034_volunteer_documents.sql',
   '0035_volunteer_group_signup.sql',
   '0036_volunteer_email_delivery.sql',
+  '0040_participation_assistant_turns.sql',
 ]
 const recruitmentTables = ['volunteer_recruitment_listings', 'volunteer_recruitment_applications']
 const noticeTable = 'volunteer_placement_notices'
@@ -23,6 +24,7 @@ const tables = [
   'volunteer_document_versions', 'volunteer_document_acknowledgements',
   'volunteer_group_signup_links', 'volunteer_group_signup_requests', 'volunteer_group_release_requests',
   'volunteer_email_preferences', 'volunteer_email_outbox',
+  'participation_assistant_turns',
 ]
 const triggers = [
   ...noticeTriggers, 'volunteer_shift_series_receipt_no_update', 'volunteer_shift_series_receipt_no_delete',
@@ -43,6 +45,7 @@ const documentRequirements = ['volunteer_document_versions_scope', 'document-con
 const required = [
   ...documentRequirements, ...migrations, ...tables, ...indexes, ...groupSignupIndexes, ...columns, ...triggers, ...views, ...emailIndexes, eventIndex,
   'application-primary-key', 'volunteer_recruitment_account', 'notice-primary-key',
+  'participation_assistant_turns_month', 'assistant-turn-primary-key',
 ]
 const quoted = names => names.map(name => `'${name}'`).join(',')
 
@@ -86,6 +89,15 @@ WHERE CASE
   WHEN required.value='document-review-primary-key' THEN
     EXISTS (SELECT 1 FROM pragma_table_info('volunteer_document_acknowledgements') WHERE name='version_id' AND pk=1)
     AND EXISTS (SELECT 1 FROM pragma_table_info('volunteer_document_acknowledgements') WHERE name='actor_account_id' AND pk=2)
+  WHEN required.value='participation_assistant_turns_month' THEN
+    EXISTS (SELECT 1 FROM pragma_index_list('participation_assistant_turns') WHERE name=required.value AND partial=0)
+    AND (SELECT group_concat(name,',') FROM (
+      SELECT name FROM pragma_index_info('participation_assistant_turns_month') ORDER BY seqno
+    )) = 'organization_id,month_utc'
+  WHEN required.value='assistant-turn-primary-key' THEN
+    (SELECT group_concat(name,',') FROM (
+      SELECT name FROM pragma_table_info('participation_assistant_turns') WHERE pk>0 ORDER BY pk
+    )) = 'organization_id,account_id,request_key'
   ELSE 0 END`
 
 export function assertVolunteerPortalSchema(result) {

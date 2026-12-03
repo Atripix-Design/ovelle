@@ -905,7 +905,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
             {scoped && screen === "person" && personId && <VolunteerProfile key={`${org}:${program}:${location}:${personId}`} personId={personId}
               request={workflowRequest!} scope={scope} onBack={() => navigate(personReturn)} onSaved={() => setRevision(value => value + 1)}
               onShift={openShiftById} onHours={id => navigate("recognition", id)} />}
-            {scoped && reportsScreen && <WorkspaceReports key={JSON.stringify([org, program, location])} scope={scope} request={workflowRequest!} />}
+            {scoped && reportsScreen && <WorkspaceReports key={JSON.stringify([org, program, location])} scope={scope} request={workflowRequest!} local={guest || demoMode} />}
             {scoped && importsScreen && <WorkspaceImports key={JSON.stringify([org, program, location])}
               scope={scope} locationName={locationLabel} request={workflowRequest!} onImported={() => setRevision(value => value + 1)} />}
             {scoped && hoursScreen && <WorkspaceHours records={hours} loading={loading} cursor={cursor} onMore={() => void loadMore()}

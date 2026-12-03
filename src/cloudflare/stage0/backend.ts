@@ -35,10 +35,12 @@ import { handleJustGivingRequest } from './giving/justgiving-routes'
 import { justGivingAuthorizationUrl } from './giving/justgiving'
 import type { JustGivingConnectionConfig } from './giving/justgiving-connection'
 
+import type { ParticipationAssistantProvider } from './volunteer/participation-assistant'
 import type { ReportExplanationProvider } from './volunteer/participation-explanation'
 
 export interface Stage0BackendResources {
   reportExplanation?: ReportExplanationProvider
+  participationAssistant?: ParticipationAssistantProvider
   volunteerEmailAvailable?: boolean
   donor?: DonorRuntime
   db: D1Database
@@ -96,7 +98,7 @@ function route(path: string, transport: Principal['transport']): Kind | null {
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-readiness(?:\/(?:decision|evidence))?$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-hours(?:\/[^/]+\/(?:review|history|clarification))?$/.test(path)) return 'organization'
   if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/volunteer-groups\/[^/]+(?:\/[^/]+\/(?:assign|admit|release|leader|signup-link|revoke-signup-link))?$/.test(path)) return 'organization'
-  if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-(?:service-history|participation-report(?:\/explain)?)$/.test(path)) return 'organization'
+  if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-(?:service-history|participation-report(?:\/(?:explain|assistant))?)$/.test(path)) return 'organization'
   if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/volunteer-documents\/[^/]+(?:\/[^/]+(?:\/acknowledge)?)?$/.test(path)) return 'organization'
   if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/volunteer-series(?:\/[^/]+\/reschedule)?$/.test(path)) return 'organization'
   if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/volunteer-imports\/(?:preview|commit)$/.test(path)) return 'organization'
@@ -227,7 +229,7 @@ export function createStage0Backend(bindings: Record<string, unknown>, resources
         case 'session': response = await handleSessionRequest(ctx, request, transport); break
         case 'volunteer-portal': response = await handleVolunteerPortal(ctx, request, transport, resources.volunteerEmailAvailable); break
         case 'donor': response = await handleDonorRequest(ctx, request, resources.donor); break
-        case 'organization': response = await handleOrganizationRequest(ctx, request, transport, resources.reportExplanation); break
+        case 'organization': response = await handleOrganizationRequest(ctx, request, transport, resources.reportExplanation, resources.participationAssistant); break
         case 'invitation': response = await handleStaffInvitationRequest(ctx, request, transport, admission); break
         case 'staff': response = await handleStaffAccessRequest(ctx, request, transport); break
         case 'square':
