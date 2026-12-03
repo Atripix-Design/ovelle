@@ -59,6 +59,17 @@ async function request<Result>(path: string, csrf?: string, data?: object): Prom
 }
 
 export function placements() { return request<{ placements: Placement[] }>('/placements') }
+export type ShiftUpdate = {
+  placementId: string
+  sequence: number
+  kind: 'confirmed' | 'changed' | 'canceled'
+  title: string
+  occurredAt: number
+}
+export function shiftUpdates() { return request<{ updates: ShiftUpdate[] }>('/updates') }
+export function placementCalendarHref(id: string) {
+  return `/api/v1/volunteer/placements/${encodeURIComponent(id)}/calendar`
+}
 export function previewInvitation(csrf: string, token: string) {
   return request<Invitation>('/invitation/preview', csrf, { token })
 }

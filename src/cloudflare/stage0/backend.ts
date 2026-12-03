@@ -64,6 +64,7 @@ function route(path: string, transport: Principal['transport']): Kind | null {
   if ((transport === 'browser' && path === '/api/v1/giving/connections/justgiving/callback') || /^\/api\/v1\/organizations\/[^/]+\/giving\/connections\/justgiving\/(status|preview|start|retire)$/.test(path)) return 'justgiving'
   if (transport === 'browser') {
     if (/^\/api\/v1\/volunteer\/(?:invitation\/(?:preview|accept)|placements(?:\/[^/]+\/hours)?|opportunities(?:\/[^/]+\/apply)?|applications)$/.test(path)) return 'volunteer-portal'
+    if (/^\/api\/v1\/volunteer\/(?:updates|placements\/[^/]+\/calendar)$/.test(path)) return 'volunteer-portal'
     if (/^\/api\/v1\/auth\/oidc\/(google|microsoft)\/(start|link|recovery|callback)$/.test(path)
       || /^\/api\/v1\/auth\/(prelogin|enrollment(?:\/(contact|confirm))?)$/.test(path)) return 'oidc'
     if (/^\/api\/v1\/auth\/saml\/(start|link|callback|enrollment(?:\/(contact|confirm))?)$/.test(path)) return 'saml'

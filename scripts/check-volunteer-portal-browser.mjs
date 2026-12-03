@@ -70,6 +70,17 @@ try {
   await button.focus()
   await page.keyboard.press('Enter')
   await page.getByText('Shift confirmed.', { exact: true }).waitFor()
+  const updates = page.getByRole('region', { name: 'Shift updates' })
+  await updates.getByText('Shift confirmed', { exact: true }).waitFor()
+  const calendarDownload = page.waitForEvent('download')
+  await page.getByRole('link', { name: 'Download calendar event' }).click()
+  const calendarFile = await calendarDownload
+  assert.equal(calendarFile.suggestedFilename(), 'ovelle-shift.ics')
+  const stream = await calendarFile.createReadStream()
+  let calendar = ''
+  for await (const chunk of stream) calendar += chunk.toString()
+  assert.match(calendar, /BEGIN:VCALENDAR\r\n/)
+  assert.match(calendar, /STATUS:CONFIRMED\r\nSUMMARY:Food sorting\r\n/)
   assert.equal(new URL(page.url()).hash, '')
   const assignment = await execute("SELECT id FROM volunteer_assignments WHERE organization_id='food-bank'").first('id')
   assert.equal((await controlRequest('advance', {})).status, 204)

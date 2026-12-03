@@ -1,0 +1,55 @@
+import { liveSessionCondition } from '../auth/sessions'
+import type { CommandContext } from '../contracts'
+import { Stage0Error } from '../errors'
+
+export type PlacementNotice = {
+  sequence: number
+  kind: 'confirmed' | 'changed' | 'canceled'
+  title: string
+  location: string
+  startsAt: number
+  endsAt: number
+  occurredAt: number
+}
+
+const ownedNotices = `FROM volunteer_placement_notices n
+  JOIN volunteer_portal_invitations i ON i.organization_id=n.organization_id AND i.assignment_id=n.assignment_id`
+const noticeFields = `n.sequence,n.kind,n.title,n.location,
+  n.starts_at AS startsAt,n.ends_at AS endsAt,n.occurred_at AS occurredAt`
+
+export async function listPlacementNotices(ctx: CommandContext) {
+  const session = liveSessionCondition(ctx.principal, ctx.clock.now())
+  const { results } = await ctx.db.prepare(`SELECT i.id AS placementId,n.sequence,n.kind,n.title,n.occurred_at AS occurredAt
+    ${ownedNotices}
+    WHERE i.account_id=? AND (${session.sql})
+    ORDER BY n.occurred_at DESC,n.sequence DESC,i.id LIMIT 30`)
+    .bind(ctx.principal.accountId, ...session.values)
+    .all<Pick<PlacementNotice, 'sequence' | 'kind' | 'title' | 'occurredAt'> & { placementId: string }>()
+  return results
+}
+
+export async function latestPlacementNotice(ctx: CommandContext, placementId: string) {
+  const session = liveSessionCondition(ctx.principal, ctx.clock.now())
+  const notice = await ctx.db.prepare(`SELECT ${noticeFields} ${ownedNotices}
+    WHERE i.id=? AND i.account_id=? AND (${session.sql}) ORDER BY n.sequence DESC LIMIT 1`)
+    .bind(placementId, ctx.principal.accountId, ...session.values).first<PlacementNotice>()
+  if (!notice) throw new Stage0Error('not_found')
+  return notice
+}
+
+/** Use after the guarded shift update, in the same transaction. Replays and
+ * edits that leave calendar fields unchanged never create another revision. */
+export function recordPlacementChanges(ctx: CommandContext, organizationId: string, occurrenceId: string, now: number) {
+  return ctx.db.prepare(`INSERT INTO volunteer_placement_notices
+    SELECT n.organization_id,n.assignment_id,n.sequence+1,'changed',
+      o.title,l.name,o.starts_at,o.ends_at,?
+    FROM volunteer_assignments a
+    JOIN volunteer_occurrences o ON o.organization_id=a.organization_id AND o.id=a.occurrence_id
+    JOIN locations l ON l.organization_id=o.organization_id AND l.id=o.location_id
+    JOIN volunteer_placement_notices n ON n.organization_id=a.organization_id AND n.assignment_id=a.id
+      AND n.sequence=(SELECT max(last.sequence) FROM volunteer_placement_notices last
+        WHERE last.organization_id=a.organization_id AND last.assignment_id=a.id)
+    WHERE a.organization_id=? AND a.occurrence_id=? AND a.status='confirmed'
+      AND (n.title<>o.title OR n.location<>l.name OR n.starts_at<>o.starts_at OR n.ends_at<>o.ends_at)`)
+    .bind(now, organizationId, occurrenceId)
+}

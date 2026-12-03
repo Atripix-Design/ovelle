@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button, DateTimePicker, Field, LoadingBoundary } from '@ovelle/ui'
 import {
-  acceptInvitation, formatVolunteerTime, placements, previewInvitation, submitVolunteerHours,
+  acceptInvitation, formatVolunteerTime, placementCalendarHref, placements, previewInvitation, shiftUpdates, submitVolunteerHours,
   takeVolunteerInvite, volunteerSession, VolunteerRequestError,
-  type Invitation, type Placement,
+  type Invitation, type Placement, type ShiftUpdate,
 } from './volunteer-portal-client'
 import './desktop-approval.css'
 
@@ -76,11 +76,14 @@ const status = {
   approved: 'Hours approved',
   rejected: 'Hours declined',
 } as const
+const updateLabel = { confirmed: 'Shift confirmed', changed: 'Shift updated', canceled: 'Shift canceled' } as const
+const updateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 export default function VolunteerPortalPage() {
   const [csrf, setCsrf] = useState<string|null|undefined>()
   const [invitation, setInvitation] = useState<Invitation|null>(null)
   const [rows, setRows] = useState<Placement[]|null>(null)
+  const [updates, setUpdates] = useState<ShiftUpdate[]|null>([])
   const [loading, setLoading] = useState(true)
   const [joining, setJoining] = useState(false)
   const [error, setError] = useState('')
@@ -91,18 +94,21 @@ export default function VolunteerPortalPage() {
     const sequence = ++refreshSequence.current
     try {
       const csrf = await volunteerSession()
-      const placementsResult = csrf ? await placements() : null
+      const [placementsResult, updatesResult] = csrf
+        ? await Promise.all([placements(), shiftUpdates().catch(() => null)])
+        : [null, { updates: [] }]
       let preview: Invitation|null = null, warning = ''
       if (csrf && invitationToken && !skipInvitation) {
         try { preview = await previewInvitation(csrf, invitationToken) }
         catch { warning = 'This invitation is unavailable. Check that you signed in with the invited email or ask the coordinator for a new link.' }
       }
       if (sequence !== refreshSequence.current) return
-      setCsrf(csrf); setRows(placementsResult?.placements ?? null); setInvitation(preview); setLinkError(warning)
+      setCsrf(csrf); setRows(placementsResult?.placements ?? null); setUpdates(updatesResult?.updates ?? null)
+      setInvitation(preview); setLinkError(warning)
     } catch {
       if (sequence !== refreshSequence.current) return
       // An account change can occur in another tab while shifts are refreshing.
-      setCsrf(undefined); setRows(null); setInvitation(null); setLinkError('')
+      setCsrf(undefined); setRows(null); setUpdates([]); setInvitation(null); setLinkError('')
       setError('Your shifts could not load. Check your connection and try again.')
     } finally {
       if (sequence === refreshSequence.current) setLoading(false)
@@ -149,9 +155,22 @@ export default function VolunteerPortalPage() {
           <ShiftDetails shift={invitation}/>
           <Button disabled={joining} onClick={() => void join()}>{joining ? 'Confirming…' : 'Confirm shift'}</Button>
         </section>}
+        {csrf && updates === null && <p role="status">Shift updates could not load. Refresh your shifts to try again.</p>}
+        {csrf && updates && updates.length > 0 && <section aria-labelledby="shift-updates" className="desktop-approval-account">
+          <h2 id="shift-updates">Shift updates</h2>
+          <ul>
+            {updates.map(update => <li key={`${update.placementId}:${update.sequence}`}>
+              <strong>{updateLabel[update.kind]}</strong>{' · '}{update.title}{' · '}
+              <time dateTime={new Date(update.occurredAt).toISOString()}>{updateTime.format(update.occurredAt)}</time>
+            </li>)}
+          </ul>
+        </section>}
         {rows?.length === 0 && <p>You have no confirmed shifts. Open a private signup link from your coordinator to get started.</p>}
         {(rows ?? [sampleLayout]).map(row => <section key={row.id} aria-label={row.title} className="desktop-approval-account">
           <ShiftDetails shift={row}/>
+          <p><a href={placementCalendarHref(row.id)} download="ovelle-shift.ics">
+            {row.assignmentStatus === 'canceled' ? 'Download calendar cancellation' : 'Download calendar event'}
+          </a></p>
           {row.assignmentStatus === 'canceled' ? <p>Canceled</p> : row.hoursState ? <p>{status[row.hoursState]}{row.approvedMinutes === null ? '' : ` · ${row.approvedMinutes} minutes`}</p>
             : row.checkedInAt !== null && row.checkedOutAt !== null && csrf
               ? <VolunteerHoursForm csrf={csrf} placement={row} onSubmitted={() => void check()}/>

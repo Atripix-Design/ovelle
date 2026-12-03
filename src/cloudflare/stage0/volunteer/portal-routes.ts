@@ -5,6 +5,8 @@ import { exactObject } from '../domain/input'
 import { boundedJsonBody } from '../http/body'
 import { segment } from '../http/input'
 import { authResponse } from '../http/response'
+import { exportPlacementCalendar } from './placement-calendar'
+import { listPlacementNotices } from './placement-notices'
 import { acceptPortalInvite, createPortalInvite, listPortalPlacements, previewPortalInvite, submitPortalHours } from './portal'
 
 export async function handleVolunteerPortal(ctx: RequestContext, request: Request, transport: Principal['transport']) {
@@ -14,11 +16,13 @@ export async function handleVolunteerPortal(ctx: RequestContext, request: Reques
   const opportunity = /^\/api\/v1\/volunteer\/opportunities\/([^/]+)\/apply$/.exec(path)
   const opportunities = path === '/api/v1/volunteer/opportunities'
   const applications = path === '/api/v1/volunteer/applications'
+  const updates = path === '/api/v1/volunteer/updates'
+  const calendar = /^\/api\/v1\/volunteer\/placements\/([^/]+)\/calendar$/.exec(path)
   const hours = /^\/api\/v1\/volunteer\/placements\/([^/]+)\/hours$/.exec(path)
   const invite = /^\/api\/v1\/volunteer\/invitation\/(preview|accept)$/.exec(path)
   const list = path === '/api/v1/volunteer/placements'
-  if (transport === 'desktop' ? !native && !recruitment : !list && !hours && !invite && !opportunities && !opportunity && !applications) return authResponse(ctx, { error: 'not_found' }, 404)
-  const method = list || opportunities || applications ? 'GET' : 'POST'
+  if (transport === 'desktop' ? !native && !recruitment : !list && !hours && !invite && !opportunities && !opportunity && !applications && !updates && !calendar) return authResponse(ctx, { error: 'not_found' }, 404)
+  const method = list || opportunities || applications || updates || calendar ? 'GET' : 'POST'
   if (request.method !== method) return authResponse(ctx, { error: 'method_not_allowed' }, 405, { Allow: method })
   if (opportunities) return authResponse(ctx, { opportunities: await listPublicOpportunities(ctx) })
   const principal = await authenticateRequest(ctx, request, transport)
@@ -26,6 +30,13 @@ export async function handleVolunteerPortal(ctx: RequestContext, request: Reques
   const command = { ...ctx, principal, idempotencyKey: request.headers.get('Idempotency-Key') ?? '' }
   if (list) return authResponse(ctx, { placements: await listPortalPlacements(command) })
   if (applications) return authResponse(ctx, { applications: await getOwnApplications(command) })
+  if (updates) return authResponse(ctx, { updates: await listPlacementNotices(command) })
+  if (calendar) return new Response(await exportPlacementCalendar(command, segment(calendar[1])), {
+    headers: {
+      'Content-Type': 'text/calendar; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="ovelle-shift.ics"',
+    },
+  })
   const body = await boundedJsonBody(request, 4096)
   if (opportunity) {
     exactObject(body, [], true)
