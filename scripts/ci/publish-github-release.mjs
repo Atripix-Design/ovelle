@@ -31,6 +31,19 @@ const expected = await Promise.all(['mac-arm64.dmg', 'mac-x64.dmg', 'win-x64.exe
   for await (const chunk of createReadStream(path)) hash.update(chunk)
   return { name, path, digest: `sha256:${hash.digest('hex')}`, size: statSync(path).size }
 }))
+const signedReceipt = process.env.OVELLE_MAC_SIGNED_RECEIPT
+if (signedReceipt) {
+  if (!production) throw new Error('Mac distribution signing is for production releases')
+  const { sha: signedSource, artifacts } = JSON.parse(readFileSync(signedReceipt, 'utf8'))
+  const macPackages = expected.filter(file => file.name.endsWith('.dmg'))
+  if (signedSource !== sha || !Array.isArray(artifacts) || artifacts.length !== macPackages.length ||
+      !macPackages.every(file => artifacts.some(item => item?.name === file.name && item?.digest === file.digest))) {
+    throw new Error('Signed Mac artifacts do not match the signing receipt for this release')
+  }
+}
+const macDistribution = signedReceipt
+  ? 'macOS packages are Developer ID signed DMG disk images with stapled Apple notarization tickets.'
+  : 'macOS packages are DMG disk images containing unsigned applications.'
 const releases = `repos/${repository}/releases`
 // Look up drafts too, so an interrupted upload can be resumed without
 // publishing partial assets or overwriting an already published release.
@@ -52,7 +65,7 @@ if (!tagRef) gh('api', '--method', 'POST', `${refs}/refs`, '-f', `ref=refs/tags/
 if (!release) {
   release = JSON.parse(gh('api', '--method', 'POST', releases, '-f', `tag_name=${tag}`,
     '-f', `name=Ovelle ${version} ${production ? '' : 'Preview ' }(${sha.slice(0, 7)})`,
-    '-f', `body=Desktop packages built from ${branch} at ${sha}. macOS packages are DMG disk images containing unsigned applications.`,
+    '-f', `body=Desktop packages built from ${branch} at ${sha}. ${macDistribution}`,
     '-F', 'draft=true', '-F', `prerelease=${!production}`))
 }
 if (release.prerelease !== !production) throw new Error('Desktop release has the wrong publication channel')
