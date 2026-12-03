@@ -234,6 +234,10 @@ test('deployment mail bindings isolate account and download senders by environme
   assert.equal(config.env.production.vars.AUTH_ORIGIN, 'https://ovelle.org')
   assert.equal(config.env.production.vars.AUTH_RP_ID, 'ovelle.org')
   assert.equal(config.env.production.vars.AUTH_PASSWORD_ENABLED, 'true')
+  assert.equal(config.env.development.vars.VOLUNTEER_EMAIL_ENABLED, 'true')
+  assert.deepEqual(config.env.development.triggers.crons, ['*/5 * * * *'])
+  assert.equal(config.env.production.vars.VOLUNTEER_EMAIL_ENABLED, undefined)
+  assert.equal(config.env.production.triggers, undefined)
   const bindings = config.env.development.send_email
   assert.deepEqual(bindings.find(binding => binding.name === 'AUTH_EMAIL'), {
     name: 'AUTH_EMAIL', allowed_sender_addresses: ['accounts@dev.mail.ovelle.org'],

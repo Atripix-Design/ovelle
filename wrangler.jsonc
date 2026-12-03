@@ -15,8 +15,10 @@
           "custom_domain": true
         }
       ],
+      "triggers": { "crons": ["*/5 * * * *"] },
       "vars": {
         "APP_ENV": "development",
+        "VOLUNTEER_EMAIL_ENABLED": "true",
         "DOWNLOAD_EMAIL_FROM": "downloads@dev.mail.ovelle.org",
         "R2_BUCKET_NAME": "ovelle-storage-development"
       },
