@@ -272,7 +272,7 @@ try {
   const accountButton = page.getByRole('button', { name: 'Account menu', exact: true })
   const actions = page.getByRole('group', { name: 'Account actions' })
   const signOut = actions.getByRole('button', { name: 'Sign Out', exact: true })
-  const demoLauncher = page.getByRole('button', { name: 'FBLA Demo', exact: true })
+  const demoLauncher = page.getByRole('button', { name: 'Sample workspace', exact: true })
   await accountButton.waitFor({ timeout: 15000 })
   assert.equal(await page.locator('.workflow-topbar').getByRole('button', { name: 'Account menu' }).count(), 0)
   assert.equal(await page.getByRole('button', { name: 'Preview onboarding' }).count(), 0)

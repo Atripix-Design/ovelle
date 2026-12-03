@@ -299,7 +299,7 @@ export default function OrganizationSetup(props: Props) {
   const submit = <Button type="submit" data-setup-forward disabled={(step === 1 && (bannerLoading || !!bannerError)) || !!pending.current?.guest}
     className="organization-setup__next" surfaceClassName="organization-setup__next-surface" material="solid"
     state={busy || (reviewing && connecting) ? 'loading' : 'default'}
-    loadingLabel={busy ? props.mode === 'demo' ? 'Preparing the demo…' : 'Creating organization…' : access.kind === 'checking' ? 'Checking your workspace…' : 'Waiting for account sign-in…'}>
+    loadingLabel={busy ? props.mode === 'demo' ? 'Preparing the sample workspace…' : 'Creating organization…' : access.kind === 'checking' ? 'Checking your workspace…' : 'Waiting for account sign-in…'}>
     {failed ? 'Retry setup' : ['Continue', 'Review details', reviewLabel][step]}
     {(!reviewing || opensBrowser || props.mode !== 'setup') && <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none">
       <path d={reviewing ? 'M4 16 16 4M5 4h11v11' : 'M4.25 10h10.5m-4.7-4.55L14.75 10l-4.7 4.55'} stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
@@ -328,7 +328,7 @@ export default function OrganizationSetup(props: Props) {
                 <svg viewBox="0 0 52 40" aria-hidden="true"><rect x="1" y="1" width="50" height="38" rx="3"/><path d="M1 11h50"/><g fill="currentColor"><circle cx="7" cy="6" r="1"/><circle cx="13" cy="6" r="1"/><circle cx="19" cy="6" r="1"/></g></svg>
                 <p>{props.mode === 'preview' ? 'Preview only. No organization will be created or changed.'
                   : approved ? 'Your account is verified. Create your workspace when you’re ready.'
-                  : props.mode === 'demo' ? 'Use the demo username to open a sample workspace.'
+                  : props.mode === 'demo' ? 'Use the sample username to open the sample workspace.'
                   : opensBrowser ? <>Sign in or create your account in the Ovelle Account window.<br/>Your setup stays here.</>
                   : 'Your setup stays in this window.'}</p>
               </div>
@@ -409,7 +409,7 @@ export default function OrganizationSetup(props: Props) {
               {submit}
             </div>
           </div>}
-          <span className="ov-sr-only" role="status">{busy ? props.mode === 'demo' ? 'Preparing the demo…' : 'Creating organization…' : ''}</span>
+          <span className="ov-sr-only" role="status">{busy ? props.mode === 'demo' ? 'Preparing the sample workspace…' : 'Creating organization…' : ''}</span>
           {step === 2 && props.mode === 'setup' && props.guestAvailable && access.kind !== 'ready' && <p className="organization-setup__note">Continuing as a guest opens the existing guest workspace on this device. The details entered here will not be saved.</p>}
         </form>
       </div>

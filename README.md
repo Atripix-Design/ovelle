@@ -7,11 +7,11 @@ Ovelle is being built to help nonprofit teams organize volunteers and the work t
 
 > **Project status:** Ovelle is under active development. The website and desktop foundation are implemented, and a development-only backend exposes selected account and volunteer workflow routes. Planned features and locally tested security services should not be assumed to be available end to end in production. See the development workflow surface and backend status for evidence and limitations.
 
-## Demonstration
+## Walkthrough
 
-This walkthrough shows the FBLA demo setup, a volunteer record, a draft service shift, and the review and approval of submitted service hours. It uses fictional data in an isolated offline workspace. It does not demonstrate a volunteer-facing recruitment flow or live cloud services.
+This walkthrough shows the sample workspace setup, a volunteer record, a draft service shift, and the review and approval of submitted service hours. It uses fictional data in an isolated offline workspace. It does not show a volunteer-facing recruitment flow or live cloud services.
 
-https://github.com/user-attachments/assets/bf04afb6-e4ea-4a14-b7a3-1e1682d12828
+https://github.com/user-attachments/assets/084694bb-5ced-4bd9-ba7b-44d93e2df2c9
 
 ## Technology stack
 

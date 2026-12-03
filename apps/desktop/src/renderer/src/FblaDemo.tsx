@@ -54,8 +54,8 @@ export function DemoAuth() {
     setBusy(true)
     try {
       if (await window.ovelleDemoAuth?.authorize(username.trim())) return
-      setError('Enter the FBLA demo username to continue.')
-    } catch { setError('The demo sign-in could not be completed.') }
+      setError('Enter the sample workspace username to continue.')
+    } catch { setError('The sample workspace sign-in could not be completed.') }
     setBusy(false)
   }
   return <main className="fbla-auth" ref={root}
@@ -69,13 +69,13 @@ export function DemoAuth() {
     }}>
     <header className="workflow-brand">ovelle</header>
     <section className="fbla-auth__card" aria-labelledby="fbla-auth-title">
-      <h1 id="fbla-auth-title">Sign in to the FBLA demo</h1>
+      <h1 id="fbla-auth-title">Sign in to the sample workspace</h1>
       <p>Explore Ovelle with sample volunteers, shifts, and service hours.</p>
       <form onSubmit={event => { event.preventDefault(); void signIn() }}>
-        <Field id="demo-username" label="Demo username" value={username} onChange={event => setUsername(event.target.value)}
+        <Field id="demo-username" label="Sample username" value={username} onChange={event => setUsername(event.target.value)}
           hint={`Use ${demoUsername} for this sample workspace.`} error={error} autoComplete="off" spellCheck={false} disabled={busy} required />
-        <Button type="submit" state={busy ? 'loading' : 'default'} loadingLabel="Preparing the demo…" disabled={!username.trim()}>
-          Open demo workspace
+        <Button type="submit" state={busy ? 'loading' : 'default'} loadingLabel="Preparing the sample workspace…" disabled={!username.trim()}>
+          Open sample workspace
         </Button>
         <Button type="button" variant="quiet" onClick={() => void window.ovelleDemoAuth?.cancel()}>Cancel</Button>
       </form>
@@ -138,9 +138,9 @@ export function FblaDemo() {
       if (started !== generation.current) return
       if (result) setScope(result)
       else if (shouldPlay) exit()
-      else setError('Demo sign-in was cancelled. Create the demo account to try again.')
+      else setError('Sample workspace sign-in was cancelled. Try again.')
     } catch {
-      if (started === generation.current) setError('The FBLA demo could not be opened. Try again.')
+      if (started === generation.current) setError('The sample workspace could not be opened. Try again.')
     } finally {
       busy.current = false
       if (started === generation.current) setWorking(false)
@@ -149,7 +149,7 @@ export function FblaDemo() {
   if (!canStart) return <LiveWorkspace />
   const demoToggle = <Button ref={toggle} className="desktop-corner-dock__button" variant="secondary" material="liquid-glass"
     onClick={active ? exit : start}>
-    {active ? 'Exit FBLA Demo' : 'FBLA Demo'}
+    {active ? 'Exit sample workspace' : 'Sample workspace'}
   </Button>
   return <>
     <div hidden={active} inert={active}><LiveWorkspace demoToggle={active ? undefined : demoToggle} /></div>
