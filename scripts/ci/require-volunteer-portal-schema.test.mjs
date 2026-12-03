@@ -25,7 +25,7 @@ test('hosted delivery checks volunteer workflow migrations and schema protection
     assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
     db.exec("INSERT INTO d1_migrations(name) VALUES ('0030_volunteer_placement_notices.sql')")
     const recordMigration = db.prepare('INSERT INTO d1_migrations(name) VALUES (?)')
-    for (const name of ['0031_volunteer_shift_series.sql', '0032_volunteer_group_bookings.sql', '0033_volunteer_import_batches.sql', '0035_volunteer_group_signup.sql']) {
+    for (const name of ['0031_volunteer_shift_series.sql', '0032_volunteer_group_bookings.sql', '0033_volunteer_import_batches.sql', '0035_volunteer_group_signup.sql', '0036_volunteer_email_delivery.sql']) {
       assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
       migrate(name)
       assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
@@ -53,6 +53,16 @@ test('hosted delivery checks volunteer workflow migrations and schema protection
     db.exec('DROP TRIGGER volunteer_document_acknowledgement_no_delete')
     assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
     db.exec(documentReviewGuard)
+    db.exec(`DROP INDEX volunteer_email_outbox_event;
+      CREATE INDEX volunteer_email_outbox_event ON volunteer_email_outbox(organization_id,assignment_id,kind,event_key)`)
+    assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
+    db.exec(`DROP INDEX volunteer_email_outbox_event;
+      CREATE UNIQUE INDEX volunteer_email_outbox_event ON volunteer_email_outbox(organization_id,assignment_id,kind,event_key)`)
+    assert.doesNotThrow(() => assertVolunteerPortalSchema(result()))
+    const queueReview = db.prepare("SELECT sql FROM sqlite_master WHERE name='volunteer_email_queue_review'").get().sql
+    db.exec('DROP TRIGGER volunteer_email_queue_review')
+    assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
+    db.exec(queueReview)
     assert.doesNotThrow(() => assertVolunteerPortalSchema(result()))
     db.exec('DROP TRIGGER volunteer_placement_canceled')
     assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)

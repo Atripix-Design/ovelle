@@ -10,6 +10,7 @@ const migrations = [
   '0031_volunteer_shift_series.sql', '0032_volunteer_group_bookings.sql', '0033_volunteer_import_batches.sql',
   '0034_volunteer_documents.sql',
   '0035_volunteer_group_signup.sql',
+  '0036_volunteer_email_delivery.sql',
 ]
 const recruitmentTables = ['volunteer_recruitment_listings', 'volunteer_recruitment_applications']
 const noticeTable = 'volunteer_placement_notices'
@@ -21,6 +22,7 @@ const tables = [
   'volunteer_import_batches',
   'volunteer_document_versions', 'volunteer_document_acknowledgements',
   'volunteer_group_signup_links', 'volunteer_group_signup_requests', 'volunteer_group_release_requests',
+  'volunteer_email_preferences', 'volunteer_email_outbox',
 ]
 const triggers = [
   ...noticeTriggers, 'volunteer_shift_series_receipt_no_update', 'volunteer_shift_series_receipt_no_delete',
@@ -29,13 +31,19 @@ const triggers = [
   'volunteer_group_restore_canceled_place', 'volunteer_import_batch_no_update', 'volunteer_import_batch_no_delete',
   'volunteer_document_version_no_update', 'volunteer_document_version_no_delete',
   'volunteer_document_acknowledgement_no_update', 'volunteer_document_acknowledgement_no_delete',
+  'volunteer_email_queue_placement', 'volunteer_email_queue_review',
 ]
 const groupSignupIndexes = ['volunteer_group_signup_booking', 'volunteer_group_signup_pending']
-const groupHoldView = 'volunteer_group_holds'
+const views = ['volunteer_group_holds', 'volunteer_email_recipients']
 const indexes = ['volunteer_portal_assignment', 'volunteer_portal_one_pending', 'volunteer_portal_account', 'volunteer_portal_account_placement']
+const emailIndexes = ['volunteer_email_outbox_ready', 'volunteer_email_outbox_stale', 'volunteer_email_outbox_recipient']
+const eventIndex = 'volunteer_email_outbox_event'
 const columns = ['token_digest', 'contact_proof', 'issuer_membership_id', 'issuer_membership_version', 'account_id', 'assignment_id']
 const documentRequirements = ['volunteer_document_versions_scope', 'document-content', 'document-review-primary-key']
-const required = [...documentRequirements, ...migrations, ...tables, ...indexes, ...groupSignupIndexes, ...columns, ...triggers, groupHoldView, 'application-primary-key', 'volunteer_recruitment_account', 'notice-primary-key']
+const required = [
+  ...documentRequirements, ...migrations, ...tables, ...indexes, ...groupSignupIndexes, ...columns, ...triggers, ...views, ...emailIndexes, eventIndex,
+  'application-primary-key', 'volunteer_recruitment_account', 'notice-primary-key',
+]
 const quoted = names => names.map(name => `'${name}'`).join(',')
 
 // Check the intended schema and its placement protections without altering data.
@@ -47,8 +55,14 @@ WHERE CASE
     (SELECT 1 FROM sqlite_master WHERE type='table' AND name=required.value)
   WHEN required.value IN (${quoted(triggers)}) THEN EXISTS
     (SELECT 1 FROM sqlite_master WHERE type='trigger' AND name=required.value)
-  WHEN required.value='${groupHoldView}' THEN EXISTS
+  WHEN required.value IN (${quoted(views)}) THEN EXISTS
     (SELECT 1 FROM sqlite_master WHERE type='view' AND name=required.value)
+  WHEN required.value IN (${quoted(emailIndexes)}) THEN EXISTS
+    (SELECT 1 FROM pragma_index_list('volunteer_email_outbox') WHERE name=required.value)
+  WHEN required.value='${eventIndex}' THEN
+    EXISTS (SELECT 1 FROM pragma_index_list('volunteer_email_outbox') WHERE name='${eventIndex}' AND "unique"=1 AND partial=0)
+    AND (SELECT group_concat(name,',') FROM (SELECT name FROM pragma_index_info('${eventIndex}') ORDER BY seqno))
+      ='organization_id,assignment_id,kind,event_key'
   WHEN required.value IN (${quoted(indexes)}) THEN EXISTS
     (SELECT 1 FROM pragma_index_list('${table}') WHERE name=required.value AND partial=1
       AND "unique"=(required.value <> 'volunteer_portal_account'))
