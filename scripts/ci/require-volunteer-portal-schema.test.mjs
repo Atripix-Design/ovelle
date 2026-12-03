@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { assertVolunteerPortalSchema, query } from './require-volunteer-portal-schema.mjs'
 
-test('hosted delivery checks invite, recruitment and notice migrations and placement constraints', () => {
+test('hosted delivery checks volunteer workflow migrations and schema protections', () => {
   const db = new DatabaseSync(':memory:')
   try {
     const migrationDir = new URL('../../migrations/', import.meta.url)
@@ -31,6 +31,10 @@ test('hosted delivery checks invite, recruitment and notice migrations and place
       assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
       recordMigration.run(name)
     }
+    assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
+    migrate('0034_volunteer_documents.sql')
+    assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
+    recordMigration.run('0034_volunteer_documents.sql')
     assert.doesNotThrow(() => assertVolunteerPortalSchema(result()))
     db.exec(`DROP INDEX volunteer_portal_account_placement;
       CREATE INDEX volunteer_portal_account_placement ON volunteer_portal_invitations(organization_id, occurrence_id, account_id)
@@ -39,6 +43,11 @@ test('hosted delivery checks invite, recruitment and notice migrations and place
     db.exec(`DROP INDEX volunteer_portal_account_placement;
       CREATE UNIQUE INDEX volunteer_portal_account_placement ON volunteer_portal_invitations(organization_id, occurrence_id, account_id)
         WHERE assignment_id IS NOT NULL`)
+    assert.doesNotThrow(() => assertVolunteerPortalSchema(result()))
+    const documentReviewGuard = db.prepare("SELECT sql FROM sqlite_master WHERE name='volunteer_document_acknowledgement_no_delete'").get().sql
+    db.exec('DROP TRIGGER volunteer_document_acknowledgement_no_delete')
+    assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
+    db.exec(documentReviewGuard)
     assert.doesNotThrow(() => assertVolunteerPortalSchema(result()))
     db.exec('DROP TRIGGER volunteer_placement_canceled')
     assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)

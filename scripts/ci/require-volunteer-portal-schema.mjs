@@ -8,6 +8,7 @@ const table = 'volunteer_portal_invitations'
 const migrations = [
   '0028_volunteer_portal.sql', '0029_volunteer_recruitment.sql', '0030_volunteer_placement_notices.sql',
   '0031_volunteer_shift_series.sql', '0032_volunteer_group_bookings.sql', '0033_volunteer_import_batches.sql',
+  '0034_volunteer_documents.sql',
 ]
 const recruitmentTables = ['volunteer_recruitment_listings', 'volunteer_recruitment_applications']
 const noticeTable = 'volunteer_placement_notices'
@@ -17,17 +18,21 @@ const tables = [
   'volunteer_shift_series', 'volunteer_shift_series_members', 'volunteer_shift_series_receipts',
   'volunteer_group_bookings', 'volunteer_group_assignments', 'volunteer_group_booking_events',
   'volunteer_import_batches',
+  'volunteer_document_versions', 'volunteer_document_acknowledgements',
 ]
 const triggers = [
   ...noticeTriggers, 'volunteer_shift_series_receipt_no_update', 'volunteer_shift_series_receipt_no_delete',
   'volunteer_group_booking_capacity', 'volunteer_group_hold_assignment', 'volunteer_group_hold_offer',
   'volunteer_group_hold_occurrence', 'volunteer_group_hold_role', 'volunteer_group_assignment_matches_booking',
   'volunteer_group_restore_canceled_place', 'volunteer_import_batch_no_update', 'volunteer_import_batch_no_delete',
+  'volunteer_document_version_no_update', 'volunteer_document_version_no_delete',
+  'volunteer_document_acknowledgement_no_update', 'volunteer_document_acknowledgement_no_delete',
 ]
 const groupHoldView = 'volunteer_group_holds'
 const indexes = ['volunteer_portal_assignment', 'volunteer_portal_one_pending', 'volunteer_portal_account', 'volunteer_portal_account_placement']
 const columns = ['token_digest', 'contact_proof', 'issuer_membership_id', 'issuer_membership_version', 'account_id', 'assignment_id']
-const required = [...migrations, ...tables, ...indexes, ...columns, ...triggers, groupHoldView, 'application-primary-key', 'volunteer_recruitment_account', 'notice-primary-key']
+const documentRequirements = ['volunteer_document_versions_scope', 'document-content', 'document-review-primary-key']
+const required = [...documentRequirements, ...migrations, ...tables, ...indexes, ...columns, ...triggers, groupHoldView, 'application-primary-key', 'volunteer_recruitment_account', 'notice-primary-key']
 const quoted = names => names.map(name => `'${name}'`).join(',')
 
 // Check the intended schema and its placement protections without altering data.
@@ -55,6 +60,13 @@ WHERE CASE
     EXISTS (SELECT 1 FROM pragma_table_info('${noticeTable}') WHERE name='organization_id' AND pk=1)
     AND EXISTS (SELECT 1 FROM pragma_table_info('${noticeTable}') WHERE name='assignment_id' AND pk=2)
     AND EXISTS (SELECT 1 FROM pragma_table_info('${noticeTable}') WHERE name='sequence' AND pk=3)
+  WHEN required.value='volunteer_document_versions_scope' THEN EXISTS
+    (SELECT 1 FROM pragma_index_list('volunteer_document_versions') WHERE name=required.value)
+  WHEN required.value='document-content' THEN EXISTS
+    (SELECT 1 FROM pragma_table_info('volunteer_document_versions') WHERE name='content' AND type='BLOB' AND "notnull"=1)
+  WHEN required.value='document-review-primary-key' THEN
+    EXISTS (SELECT 1 FROM pragma_table_info('volunteer_document_acknowledgements') WHERE name='version_id' AND pk=1)
+    AND EXISTS (SELECT 1 FROM pragma_table_info('volunteer_document_acknowledgements') WHERE name='actor_account_id' AND pk=2)
   ELSE 0 END`
 
 export function assertVolunteerPortalSchema(result) {
@@ -63,7 +75,7 @@ export function assertVolunteerPortalSchema(result) {
   }
   const present = new Set(result[0].results.map(row => row?.name))
   if (required.some(name => !present.has(name))) {
-    throw new Error('Target volunteer workflow schema is incomplete; apply the reviewed 0028 through 0033 migrations before hosted delivery')
+    throw new Error('Target volunteer workflow schema is incomplete; apply the reviewed 0028 through 0034 migrations before hosted delivery')
   }
 }
 
