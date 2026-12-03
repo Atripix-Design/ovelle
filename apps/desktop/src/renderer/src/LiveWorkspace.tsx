@@ -6,6 +6,7 @@ import { Button, EmptyState, Field, LaunchView, LoadingBoundary, RecordRow, Sele
 import ScheduleEditor from "./ScheduleEditor";
 import ReadinessEvidence from "./ReadinessEvidence";
 import ReadinessIntake from "./ReadinessIntake";
+import RecruitmentPanel from "./RecruitmentPanel";
 import ReadinessAssignment from "./ReadinessAssignment";
 import HoursSubmission from "./HoursSubmission";
 import OrganizationSetup from "./OrganizationSetup";
@@ -977,6 +978,8 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                     <div><span>Places held</span><strong>{selectedShift.held}</strong></div>
                     <p>Counts reflect the last loaded shift details.</p>
                   </section>}
+                  {screen === "roster" && shift && selectedShift && !guest && !demoMode &&
+                    <RecruitmentPanel key={shift} request={workflowRequest!} scope={scope} occurrenceId={shift}/>}
                   {screen === "roster" && shift && <div className="roster-heading"><div><h2>Volunteers</h2><p>Manage assignments and attendance for this shift.</p></div><Button variant={addingToRoster ? "secondary" : "primary"} disabled={busy} aria-expanded={addingToRoster} aria-controls="volunteer-assignment-setup" onClick={() => { selectedCaseIdentity.current = null; setSelectedCase(null); setAddingToRoster(value => !value); }}>{addingToRoster ? "Done adding" : "Add volunteer"}</Button></div>}
                   {screen === "roster" &&
                     (!shift ? (

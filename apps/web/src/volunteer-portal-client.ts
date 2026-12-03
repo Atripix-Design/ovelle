@@ -68,3 +68,13 @@ export function acceptInvitation(csrf: string, token: string) {
 export function submitVolunteerHours(csrf: string, id: string, hours: { startAt: number; endAt: number; breakMinutes: number }) {
   return request<{ submitted: true }>(`/placements/${encodeURIComponent(id)}/hours`, csrf, hours)
 }
+
+export type Opportunity = Omit<Shift, 'role'> & { id: string }
+export type Application = Pick<Shift, 'organizationName'|'title'> & { id: string; status: 'pending'|'confirmed'|'closed' }
+export function opportunities() { return request<{ opportunities: Opportunity[] }>('/opportunities') }
+export function applications() { return request<{ applications: Application[] }>('/applications') }
+export function applyToOpportunity(csrf: string, id: string) {
+  return request<{ applied: true }>(`/opportunities/${encodeURIComponent(id)}/apply`, csrf, {})
+}
+export const formatVolunteerTime = (value: number, timeZone: string) =>
+  new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(value)

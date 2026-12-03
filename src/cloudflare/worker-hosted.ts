@@ -16,7 +16,7 @@ function workflowPath(path: string): boolean {
   if (/^\/api\/v1\/auth\/saml\/(start|callback|enrollment(?:\/(contact|confirm))?)$/.test(path)) return true
   if (/^\/api\/v1\/auth\/passkeys\/(register|step-up)\/(start|finish)$/.test(path)) return true
   if (/^\/api\/v1\/auth\/password\/(login|signup|reset)\/(start|status|confirm|registration|proof|finish)$/.test(path)) return true
-  if (/^\/api\/v1\/(?:volunteer\/(?:invitation\/(?:preview|accept)|placements(?:\/[^/]+\/hours)?)|native\/organizations\/[^/]+\/volunteer-invitations)$/.test(path)) return true
+  if (/^\/api\/v1\/(?:volunteer\/(?:invitation\/(?:preview|accept)|placements(?:\/[^/]+\/hours)?|opportunities(?:\/[^/]+\/apply)?|applications)|native\/organizations\/[^/]+\/(?:volunteer-invitations|volunteer-recruitment\/[^/]+\/(?:overview|listing)))$/.test(path)) return true
   if (/^\/api\/v1\/invitations\/(preview|accept)$/.test(path)) return true
   if (/^\/api\/v1\/native\/organizations\/[^/]+\/(?:invitations(?:\/[^/]+(?:\/(?:resend|revoke))?)?|memberships(?:\/[^/]+(?:\/(?:grants|volunteer-grants|revoke))?)?)$/.test(path)) return true
   if (path === '/api/v1/giving/connections/square/callback' || /^\/api\/v1\/native\/organizations\/[^/]+\/giving\/connections\/square\/(status|preview|start|revoke|link|unlink)$/.test(path)) return true

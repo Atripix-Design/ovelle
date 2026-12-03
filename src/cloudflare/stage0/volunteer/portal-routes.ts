@@ -1,3 +1,4 @@
+import { applyForOpportunity, getOwnApplications, getRecruitmentReview, listPublicOpportunities, setRecruitmentListing } from './recruitment'
 import { authenticateRequest } from '../auth/http'
 import type { Principal, RequestContext } from '../contracts'
 import { exactObject } from '../domain/input'
@@ -9,17 +10,31 @@ import { acceptPortalInvite, createPortalInvite, listPortalPlacements, previewPo
 export async function handleVolunteerPortal(ctx: RequestContext, request: Request, transport: Principal['transport']) {
   const path = new URL(request.url).pathname
   const native = /^\/api\/v1\/organizations\/([^/]+)\/volunteer-invitations$/.exec(path)
+  const recruitment = /^\/api\/v1\/organizations\/([^/]+)\/volunteer-recruitment\/([^/]+)\/(overview|listing)$/.exec(path)
+  const opportunity = /^\/api\/v1\/volunteer\/opportunities\/([^/]+)\/apply$/.exec(path)
+  const opportunities = path === '/api/v1/volunteer/opportunities'
+  const applications = path === '/api/v1/volunteer/applications'
   const hours = /^\/api\/v1\/volunteer\/placements\/([^/]+)\/hours$/.exec(path)
   const invite = /^\/api\/v1\/volunteer\/invitation\/(preview|accept)$/.exec(path)
   const list = path === '/api/v1/volunteer/placements'
-  if (transport === 'desktop' ? !native : !list && !hours && !invite) return authResponse(ctx, { error: 'not_found' }, 404)
-  const method = list ? 'GET' : 'POST'
+  if (transport === 'desktop' ? !native && !recruitment : !list && !hours && !invite && !opportunities && !opportunity && !applications) return authResponse(ctx, { error: 'not_found' }, 404)
+  const method = list || opportunities || applications ? 'GET' : 'POST'
   if (request.method !== method) return authResponse(ctx, { error: 'method_not_allowed' }, 405, { Allow: method })
+  if (opportunities) return authResponse(ctx, { opportunities: await listPublicOpportunities(ctx) })
   const principal = await authenticateRequest(ctx, request, transport)
   if (transport === 'browser' && principal.assurance === 'enrollment') return authResponse(ctx, { error: 'forbidden' }, 403)
   const command = { ...ctx, principal, idempotencyKey: request.headers.get('Idempotency-Key') ?? '' }
   if (list) return authResponse(ctx, { placements: await listPortalPlacements(command) })
+  if (applications) return authResponse(ctx, { applications: await getOwnApplications(command) })
   const body = await boundedJsonBody(request, 4096)
+  if (opportunity) {
+    exactObject(body, [], true)
+    return authResponse(ctx, await applyForOpportunity(command, segment(opportunity[1])), 201)
+  }
+  if (recruitment) {
+    const action = recruitment[3] === 'overview' ? getRecruitmentReview : setRecruitmentListing
+    return authResponse(ctx, await action(command, segment(recruitment[1]), segment(recruitment[2]), body))
+  }
   if (native) return authResponse(ctx, await createPortalInvite(command, segment(native[1]), body), 201)
   if (hours) return authResponse(ctx, await submitPortalHours(command, segment(hours[1]), body), 201)
   const { token } = exactObject(body, ['token'], true)

@@ -70,6 +70,8 @@ const specs:Record<string,Spec>={
   openReadiness:{path:'/organizations/:organizationId/volunteer-readiness',method:'POST',body:identity},
   decideReadiness:{path:'/organizations/:organizationId/volunteer-readiness/decision',method:'POST',body:[...identity,'state','evidenceNote'],optionalBody:['expectedDecisionId']},
   recordEvidence:{path:'/organizations/:organizationId/volunteer-readiness/evidence',method:'POST',body:[...identity,'criterionId','state','validFrom','validUntil','note','expectedEvidenceId']},
+  recruitmentOverview:{path:'/organizations/:organizationId/volunteer-recruitment/:occurrenceId/overview',method:'POST',body:scoped},
+  setRecruitmentListing:{path:'/organizations/:organizationId/volunteer-recruitment/:occurrenceId/listing',method:'POST',body:[...scoped,'listed']},
   createVolunteerInvitation:{path:'/organizations/:organizationId/volunteer-invitations',method:'POST',body:[...identity,'email']},
   assign:{path:'/organizations/:organizationId/volunteer-assignments',method:'POST',body:identity},
   registerWalkIn:{path:'/organizations/:organizationId/volunteer-walk-ins',method:'POST',body:identity},

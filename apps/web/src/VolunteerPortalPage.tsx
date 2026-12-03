@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button, DateTimePicker, Field, LoadingBoundary } from '@ovelle/ui'
 import {
-  acceptInvitation, placements, previewInvitation, submitVolunteerHours,
+  acceptInvitation, formatVolunteerTime, placements, previewInvitation, submitVolunteerHours,
   takeVolunteerInvite, volunteerSession, VolunteerRequestError,
   type Invitation, type Placement,
 } from './volunteer-portal-client'
 import './desktop-approval.css'
 
 const invitationToken = takeVolunteerInvite(window.location, window.history)
-const officeTime = (value: number, timeZone: string) =>
-  new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(value)
 const minute = 60_000
 const sampleLayout: Placement = {
   id: 'loading', title: 'Community service shift', organizationName: 'Organization',
@@ -30,7 +28,7 @@ function ShiftDetails({ shift }: { shift: Invitation|Placement }) {
   return <>
     <h2>{shift.title}</h2>
     <p>{shift.organizationName} · {shift.role}</p>
-    <p>{officeTime(shift.startsAt, shift.timeZone)} – {officeTime(shift.endsAt, shift.timeZone)} ({shift.timeZone})</p>
+    <p>{formatVolunteerTime(shift.startsAt, shift.timeZone)} – {formatVolunteerTime(shift.endsAt, shift.timeZone)} ({shift.timeZone})</p>
   </>
 }
 
@@ -135,6 +133,7 @@ export default function VolunteerPortalPage() {
     <div className="desktop-approval-brand">ovelle</div>
     <section className="desktop-approval-card" aria-labelledby="volunteer-title">
       <h1 id="volunteer-title">My volunteer shifts</h1>
+      <p><a href="/volunteer/opportunities">Find a volunteer opportunity</a></p>
       {csrf === null && <>
         <p>Sign in with the email address your coordinator used. Then return here and check sign-in.</p>
         <p><a href="/account/sign-in" target="_blank" rel="noopener noreferrer">Sign in</a>{' or '}

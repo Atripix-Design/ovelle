@@ -8,6 +8,7 @@ import AccountLanding from "./AccountLanding"
 import AccountEnrollmentPage from "./AccountEnrollmentPage"
 import AccountVerifyContactPage from "./AccountVerifyContactPage"
 import AccountPasswordPage from "./AccountPasswordPage"
+import VolunteerOpportunitiesPage from './VolunteerOpportunitiesPage'
 import VolunteerPortalPage from './VolunteerPortalPage'
 import StaffInvitationPage from "./StaffInvitationPage"
 import { approvalWindowIntent } from '../../shared/desktop-approval'
@@ -40,6 +41,7 @@ export default function App() {
   if (pathname === "/account/enroll") return <AccountEnrollmentPage/>;
   if (pathname === "/account/verify-contact") return <AccountVerifyContactPage/>;
   if (pathname === "/account/password") return <AccountPasswordPage/>;
+  if (pathname === '/volunteer/opportunities') return <VolunteerOpportunitiesPage/>
   if (pathname === '/volunteer') return <VolunteerPortalPage/>
   if (pathname === "/account/staff-invitation") return <StaffInvitationPage/>;
   if (pathname === "/account") {
@@ -51,5 +53,5 @@ export default function App() {
   if (pathname === "/account/sign-in") return <AccountSignInPage/>;
   if (pathname === "/desktop/authorize") return <DesktopApprovalPage/>;
   if (pathname === "/components") return <ComponentPreview/>;
-  return <Home downloadExtra={<ReadmeDrawer/>} additionalFooterLinks={policyLinks} initialSection={downloadEntry || (pathname === '/' && hash === '#download') ? 'download' : undefined}/>;
+  return <Home downloadExtra={<ReadmeDrawer/>} additionalFooterLinks={[{ label: 'Volunteer opportunities', href: '/volunteer/opportunities' }, ...policyLinks]} initialSection={downloadEntry || (pathname === '/' && hash === '#download') ? 'download' : undefined}/>;
 }

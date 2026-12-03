@@ -13,39 +13,58 @@ try {
     execute("INSERT INTO organizations(id,name,owner_account_id,created_by_account_id,created_at) VALUES('food-bank','Community Food Bank','owner','owner',?)", now),
     execute("INSERT INTO programs(id,organization_id,name) VALUES('outreach','food-bank','Outreach')"),
     execute("INSERT INTO locations(id,organization_id,name) VALUES('pantry','food-bank','Pantry')"),
-    execute("INSERT INTO volunteer_people VALUES('person','food-bank','Volunteer',?)", now),
     execute("INSERT INTO volunteer_occurrences VALUES('shift','food-bank','outreach','pantry','Food sorting',?,?,1,'published')", now + 15 * 60_000, now + 3_600_000),
     execute("INSERT INTO volunteer_role_requirements VALUES('food-bank','shift','sorting','Sorter',1)"),
-    execute("INSERT INTO volunteer_readiness VALUES('food-bank','shift','sorting','person','ready','owner',?)", now),
   ])
   const { secret } = await (await controlRequest('staff')).json()
   const staff = async (route, data) => controlRequest('native', { route, secret, data })
-  const invitation = await staff('volunteer-invitations', {
-    ...scoped, occurrenceId: 'shift', personId: 'person', roleId: 'sorting', email: 'volunteer@example.test',
-  })
-  assert.equal(invitation.status, 201)
-  const { hash } = new URL((await invitation.json()).url)
+  assert.equal((await staff('volunteer-recruitment/shift/listing', { ...scoped, listed: true })).status, 200)
   const bootstrap = await controlRequest('volunteer')
   assert.equal(bootstrap.status, 204)
   const cookie = /^__Host-ovelle_session=([^;]+)/.exec(bootstrap.headers.get('Set-Cookie'))
   assert.ok(cookie)
   const app = new URL('../apps/web/dist/', import.meta.url)
-  async function pageAt(viewport) {
+  async function pageAt(viewport, authenticated = true) {
     const context = await newContext()
-    await context.addCookies([{
+    async function signIn() { await context.addCookies([{
       name: '__Host-ovelle_session', value: cookie[1], url: origin, httpOnly: true, secure: true, sameSite: 'Strict',
-    }])
-    await context.route(origin + '/volunteer', route => route.fulfill({ path: new URL('index.html', app).pathname }))
+    }]) }
+    if (authenticated) await signIn()
+    await context.route(url => url.origin === origin && ['/volunteer', '/volunteer/opportunities'].includes(url.pathname), route => route.fulfill({ path: new URL('index.html', app).pathname }))
     await context.route(origin + '/assets/*', route => route.fulfill({
       path: new URL(new URL(route.request().url()).pathname.slice(1), app).pathname,
     }))
     const page = await context.newPage()
     await page.setViewportSize(viewport)
-    return { context, page }
+    return { context, page, signIn }
   }
 
-  // Mobile opens the private invitation and submits to real isolated D1 routes.
-  const { context: mobile, page } = await pageAt({ width: 390, height: 844 })
+  // Mobile discovers an opted-in opportunity before it has a roster record.
+  const { context: mobile, page, signIn } = await pageAt({ width: 390, height: 844 }, false)
+  await page.goto(origin + '/volunteer/opportunities')
+  await page.getByRole('button', { name: 'Apply to volunteer' }).click()
+  await page.getByText('Your name and verified email', { exact: false }).waitFor()
+  await page.getByRole('link', { name: 'Sign in', exact: true }).waitFor()
+  await signIn()
+  await page.getByRole('button', { name: 'Check sign-in' }).click()
+  await page.getByRole('button', { name: 'Submit application' }).click()
+  await page.getByText('Awaiting coordinator review', { exact: false }).waitFor()
+  assert.equal(await execute("SELECT count(*) AS total FROM volunteer_people").first('total'), 0)
+  const review = await staff('volunteer-recruitment/shift/overview', scoped)
+  assert.equal(review.status, 200)
+  const { applicants } = await review.json()
+  assert.equal(applicants[0].email, 'volunteer@example.test')
+
+  // Staff uses the same normal workflow to create the person, review readiness and invite.
+  const person = await staff('volunteers', { ...scoped, displayName: applicants[0].name })
+  assert.equal(person.status, 201)
+  const { id: personId } = await person.json()
+  const slot = { ...scoped, occurrenceId: 'shift', personId, roleId: 'sorting' }
+  assert.equal((await staff('volunteer-readiness', slot)).status, 201)
+  assert.equal((await staff('volunteer-readiness/decision', { ...slot, state: 'ready', evidenceNote: 'Reviewed for this task' })).status, 200)
+  const invitation = await staff('volunteer-invitations', { ...slot, email: applicants[0].email })
+  assert.equal(invitation.status, 201)
+  const { hash } = new URL((await invitation.json()).url)
   await page.goto(origin + '/volunteer' + hash)
   const button = page.getByRole('button', { name: 'Confirm shift' })
   await button.focus()

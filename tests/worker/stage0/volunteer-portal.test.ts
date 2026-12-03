@@ -126,3 +126,51 @@ it('invalidates replaced invites and hides canceled and draft shifts', async () 
     ...scope, occurrenceId: 'shift', roleId: 'pack', personId: 'p1', email: 'b@example.test',
   })).status).toBe(409)
 })
+
+it('publishes recruitment independently, shows only public fields, and records a reviewed application without reserving capacity', async () => {
+  const publicPath = `${portal}/opportunities`
+  const publicList = () => backend.fetch(new Request(f.ctx.config.origin + publicPath), '192.0.2.1')
+  expect(await (await publicList()).json()).toEqual({ opportunities: [] })
+  const open = await call(`${org}/volunteer-recruitment/shift/listing`, coordinator, { ...scope, listed: true })
+  expect(open.status).toBe(200)
+  const listed = await (await publicList()).json() as { opportunities: { id: string }[] }
+  expect(listed.opportunities).toHaveLength(1)
+  const [listing] = listed.opportunities
+  expect(Object.keys(listing).sort()).toEqual(['endsAt', 'id', 'organizationName', 'startsAt', 'timeZone', 'title'])
+  const path = `${publicPath}/${listing.id}/apply`
+  expect((await call(path, volunteer, {}, false)).status).toBe(403)
+  expect((await call(path, volunteer, {})).status).toBe(201)
+  expect((await call(path, volunteer, {})).status).toBe(201)
+  expect(await f.execute('SELECT count(*) AS total FROM volunteer_recruitment_applications').first('total')).toBe(1)
+  expect(await f.execute('SELECT count(*) AS total FROM volunteer_assignments').first('total')).toBe(0)
+  expect(await (await call(`${portal}/applications`, other)).json()).toEqual({ applications: [] })
+  expect(await (await call(`${portal}/applications`, volunteer)).json()).toMatchObject({ applications: [{ id: listing.id, status: 'pending' }] })
+  const queuePath = `${org}/volunteer-recruitment/shift/overview`
+  expect((await call(queuePath, volunteer, scope)).status).toBe(404)
+  expect(await (await call(queuePath, coordinator, scope)).json()).toMatchObject({
+    listed: true, canManage: true, applicants: [{ email: 'b@example.test', status: 'pending' }],
+  })
+  expect((await call(`${org}/volunteer-recruitment/shift/listing`, coordinator, { ...scope, listed: false })).status).toBe(200)
+  expect(await (await publicList()).json()).toEqual({ opportunities: [] })
+  expect((await call(path, other, {})).status).toBe(409)
+  expect(await (await call(`${portal}/applications`, volunteer)).json()).toMatchObject({ applications: [{ status: 'closed' }] })
+})
+
+it('does not expose canceled listings or list shifts without room and derives confirmation from the assignment', async () => {
+  const open = `${org}/volunteer-recruitment/shift/listing`
+  const publicPath = `${portal}/opportunities`
+  const publicList = () => backend.fetch(new Request(f.ctx.config.origin + publicPath), '192.0.2.1')
+  expect((await call(open, coordinator, { ...scope, listed: true })).status).toBe(200)
+  const listed = await (await publicList()).json() as { opportunities: { id: string }[] }
+  expect((await call(`${publicPath}/${listed.opportunities[0].id}/apply`, volunteer, {})).status).toBe(201)
+  const token = await invite('p1', 'b@example.test')
+  expect((await call(`${portal}/invitation/accept`, volunteer, { token })).status).toBe(200)
+  expect(await (await publicList()).json()).toEqual({ opportunities: [] })
+  expect((await call(`${publicPath}/${listed.opportunities[0].id}/apply`, other, {})).status).toBe(409)
+  expect(await (await call(`${portal}/applications`, volunteer)).json()).toMatchObject({ applications: [{ status: 'confirmed' }] })
+  const assignmentId = await f.execute('SELECT id FROM volunteer_assignments').first<string>('id')
+  expect((await call(`${org}/volunteer-assignments/${assignmentId}/cancel`, coordinator, { ...scope, reason: 'Canceled by staff' })).status).toBe(200)
+  await f.execute("UPDATE volunteer_occurrences SET status='canceled' WHERE id='shift'").run()
+  expect(await (await publicList()).json()).toEqual({ opportunities: [] })
+  expect((await call(open, coordinator, { ...scope, listed: true })).status).toBe(409)
+})
