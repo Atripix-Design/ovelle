@@ -10,7 +10,8 @@ const liveUrl = liveHost ? `https://${liveHost}:18767/` : ''
 const downloadEnvironment = process.env.OVELLE_DOWNLOAD_ENV ?? 'development'
 if (downloadEnvironment !== 'development' && downloadEnvironment !== 'production') throw new Error('Invalid OVELLE_DOWNLOAD_ENV')
 const stage0Origin = process.env.OVELLE_STAGE0_ORIGIN ?? ''
-if (stage0Origin && stage0Origin !== 'https://dev.ovelle.org') throw new Error('OVELLE_STAGE0_ORIGIN must be the development origin')
+const accountOrigin = downloadEnvironment === 'production' ? 'https://ovelle.org' : 'https://dev.ovelle.org'
+if (stage0Origin && stage0Origin !== accountOrigin) throw new Error('OVELLE_STAGE0_ORIGIN must match the release environment')
 
 export default defineConfig({
   main: { plugins: [externalizeDepsPlugin()], define: { __OVELLE_LIVE_URL__: JSON.stringify(liveUrl), __OVELLE_DOWNLOAD_ENV__: JSON.stringify(downloadEnvironment), __OVELLE_STAGE0_ORIGIN__: JSON.stringify(stage0Origin), __OVELLE_RELEASE_SHA__: JSON.stringify(process.env.VITE_RELEASE_SHA ?? '') } },

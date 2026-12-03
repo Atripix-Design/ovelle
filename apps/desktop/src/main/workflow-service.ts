@@ -106,7 +106,7 @@ type SessionVault={load:()=>Promise<NativeSession|null>;save:(session:NativeSess
 /** The bearer stays in main and optional OS-protected storage. The renderer
  * cannot select an origin, path, credentials or headers. */
 export function createWorkflowService(options:{origin:string;openApproval:ApprovalOpener;openProvider?:(url:string)=>Promise<void>;fetcher?:typeof fetch;vault?:SessionVault;handoff:(options:{origin:string;openApproval:ApprovalOpener;fetcher?:typeof fetch})=>Promise<NativeSession>}) {
-  if(options.origin!=='https://dev.ovelle.org')throw unavailable()
+  if(options.origin!=='https://dev.ovelle.org' && options.origin!=='https://ovelle.org')throw unavailable()
   const fetcher:typeof fetch=(input,init)=>(options.fetcher ?? fetch)(input,init), handoff=options.handoff
   let session:NativeSession|null=null,candidate:NativeSession|null=null,generation=0,pending:Promise<void>|null=null,signingOut:Promise<{revoked:boolean;localCleared:boolean}>|null=null,persistent=false
   let vaultWork:Promise<unknown>=Promise.resolve()
@@ -230,6 +230,7 @@ export function createWorkflowService(options:{origin:string;openApproval:Approv
       return { displayName, email } satisfies AccountProfile
     }
     if (operation==='squareStart') {
+      if (options.origin!=='https://dev.ovelle.org') throw unavailable()
       const value=await readJson(response,8192)
       if (!value || typeof value!=='object' || Array.isArray(value) || Object.keys(value).join(',')!=='url' || typeof (value as {url?:unknown}).url!=='string' || !options.openProvider || active()!==current || signingOut) throw unavailable()
       let url:URL
@@ -240,6 +241,7 @@ export function createWorkflowService(options:{origin:string;openApproval:Approv
       return {opened:true}
     }
     if (operation==='stripeStart') {
+      if (options.origin!=='https://dev.ovelle.org') throw unavailable()
       const value=await readJson(response,8192)
       if (!value || typeof value!=='object' || Array.isArray(value) || Object.keys(value).join(',')!=='url' || typeof (value as {url?:unknown}).url!=='string' || !options.openProvider || active()!==current || signingOut) throw unavailable()
       let url:URL
@@ -249,6 +251,7 @@ export function createWorkflowService(options:{origin:string;openApproval:Approv
       return {opened:true}
     }
     if (operation==='justGivingStart') {
+      if (options.origin!=='https://dev.ovelle.org') throw unavailable()
       const value=await readJson(response,8192)
       if(!value || typeof value!=='object' || Array.isArray(value) || Object.keys(value).join(',')!=='url' || typeof (value as {url?:unknown}).url!=='string' || !options.openProvider || active()!==current || signingOut)throw unavailable()
       let url:URL

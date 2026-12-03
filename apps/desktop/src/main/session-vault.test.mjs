@@ -14,6 +14,18 @@ const storage={
 }
 const session={token:'T'.repeat(43),expiresAt:Date.now()+60_000}
 
+test('production and development retain separate encrypted sessions',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'ovelle-vault-environments-'))
+ try {
+  const dev=createSessionVault(dir,storage,'darwin','development'),prod=createSessionVault(dir,storage,'darwin','production')
+  const production={...session,token:'P'.repeat(43)}
+  assert.equal(await dev.save(session),true);assert.equal(await prod.load(),null)
+  assert.equal(await prod.save(production),true)
+  assert.deepEqual(await dev.load(),session);assert.deepEqual(await prod.load(),production)
+  assert.equal(await prod.clear(),true);assert.deepEqual(await dev.load(),session)
+ } finally {await rm(dir,{recursive:true,force:true})}
+})
+
 test('vault encrypts, restores and rejects tampered sessions',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'ovelle-vault-'))
  try {

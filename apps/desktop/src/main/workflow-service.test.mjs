@@ -5,6 +5,17 @@ const origin='https://dev.ovelle.org',token='T'.repeat(43)
 const auth=async()=>({token,expiresAt:Date.now()+60_000})
 const identity={account:{id:'account',email:'volunteer@example.test',displayName:'Volunteer',verifiedAt:1},session:{assurance:'authenticated',method:'oidc',authenticatedAt:1,passkeyVerifiedAt:null},csrfToken:null}
 
+test('uses the production account origin without opening development provider authorization',async()=>{
+ const calls=[],opened=[]
+ const service=createWorkflowService({origin:'https://ovelle.org',handoff:auth,openApproval:async()=>{},openProvider:async url=>opened.push(url),fetcher:async url=>{calls.push(String(url));return Response.json({url:'https://connect.squareupsandbox.com/oauth2/authorize'})}})
+ await service.signIn()
+ for(const operation of ['squareStart','stripeStart','justGivingStart']) {
+  await assert.rejects(service.request({operation,organizationId:'org-a',idempotencyKey:'connection-key-1234'}),/unavailable/)
+ }
+ assert.deepEqual(opened,[])
+ assert.equal(calls[0],'https://ovelle.org/api/v1/native/organizations/org-a/giving/connections/square/start')
+})
+
 test('opens only the fixed Square sandbox authorization URL outside the renderer',async()=>{
  const opened=[],url=new URL('https://connect.squareupsandbox.com/oauth2/authorize')
  for(const [key,value] of Object.entries({client_id:'sandbox-fixture',scope:'MERCHANT_PROFILE_READ PAYMENTS_READ',session:'false',state:'s'.repeat(43),redirect_uri:`${origin}/api/v1/giving/connections/square/callback`}))url.searchParams.set(key,value)

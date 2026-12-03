@@ -14,8 +14,9 @@ const valid=(value:unknown):value is Session=>{
 
 /** Atomic OS-encrypted storage. Unsupported or locked storage is memory-only;
  * no plaintext fallback is written. This does not authenticate a loaded token. */
-export function createSessionVault(directory:string,storage:SafeStorage,platform:NodeJS.Platform) {
- const path=join(directory,'ovelle-workflow-session.bin')
+export function createSessionVault(directory:string,storage:SafeStorage,platform:NodeJS.Platform,environment:'development'|'production'='development') {
+ // Retain existing development sessions while never sending one to production.
+ const path=join(directory,environment==='production'?'ovelle-production-workflow-session.bin':'ovelle-workflow-session.bin')
  const available=()=>{
   // Linux keyring discovery can block startup in headless environments.
   // Until that path can be made non-blocking, keep Linux sessions in memory.

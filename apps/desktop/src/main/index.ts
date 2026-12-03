@@ -16,7 +16,7 @@ declare const __OVELLE_DOWNLOAD_ENV__: DownloadEnvironment
 declare const __OVELLE_RELEASE_SHA__: string
 const liveURL = __OVELLE_LIVE_URL__
 const workflowEnabled=!liveURL && !process.env.ELECTRON_RENDERER_URL
-const developmentUpdatesEnabled = workflowEnabled && !!__OVELLE_STAGE0_ORIGIN__
+const developmentUpdatesEnabled = workflowEnabled && __OVELLE_DOWNLOAD_ENV__ === 'development' && __OVELLE_STAGE0_ORIGIN__ === 'https://dev.ovelle.org'
 const primaryInstance=!workflowEnabled || app.requestSingleInstanceLock()
 
 function createWindow(): void {
