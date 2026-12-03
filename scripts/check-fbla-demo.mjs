@@ -18,9 +18,11 @@ async function assertSampleCover(image) {
   assert.equal(digest(Buffer.from(source.split(',')[1], 'base64')), coverDigest)
 }
 const userData = await mkdtemp(join(tmpdir(), 'ovelle-fbla-e2e-'))
+// Use the same fixture and scratch profile for both source and packaged apps.
+const packagedBinary = process.env.OVELLE_PACKAGED_DESKTOP_BINARY
 const app = await _electron.launch({
-  executablePath: require('electron'),
-  args: [fileURLToPath(new URL('../apps/desktop/out/main/index.js', import.meta.url)),
+  executablePath: packagedBinary || require('electron'),
+  args: [...(packagedBinary ? [] : [fileURLToPath(new URL('../apps/desktop/out/main/index.js', import.meta.url))]),
     `--user-data-dir=${userData}`, '--disable-dev-shm-usage'],
 })
 try {
