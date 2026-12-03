@@ -69,6 +69,21 @@ export type ShiftUpdate = {
   occurredAt: number
 }
 export function shiftUpdates() { return request<{ updates: ShiftUpdate[] }>('/updates') }
+export type VolunteerEmailPreference = {
+  available: boolean
+  enabled: boolean
+  activity: {
+    id: number
+    kind: 'shift_confirmed' | 'shift_changed' | 'shift_canceled' | 'hours_approved' | 'hours_adjusted' | 'hours_clarification' | 'hours_declined'
+    title: string
+    state: 'queued' | 'sending' | 'retry' | 'accepted' | 'failed' | 'unknown' | 'skipped'
+    occurredAt: number
+  }[]
+}
+export function emailPreferences() { return request<VolunteerEmailPreference>('/email-preferences') }
+export function updateEmailPreference(csrf: string, enabled: boolean) {
+  return request<VolunteerEmailPreference>('/email-preferences', csrf, { enabled })
+}
 export type LedGroupBooking = {
   id: string
   name: string

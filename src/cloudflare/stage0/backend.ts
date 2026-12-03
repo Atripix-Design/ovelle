@@ -37,6 +37,7 @@ import type { ReportExplanationProvider } from './volunteer/participation-explan
 
 export interface Stage0BackendResources {
   reportExplanation?: ReportExplanationProvider
+  volunteerEmailAvailable?: boolean
   db: D1Database
   email: Pick<SendEmail, 'send'>
   clock?: Clock
@@ -69,6 +70,7 @@ function route(path: string, transport: Principal['transport']): Kind | null {
     if (/^\/api\/v1\/volunteer\/(?:invitation\/(?:preview|accept)|placements(?:\/[^/]+\/hours)?|opportunities(?:\/[^/]+\/apply)?|applications)$/.test(path)) return 'volunteer-portal'
     if (/^\/api\/v1\/volunteer\/(?:group-bookings(?:\/[^/]+\/release-request)?|group-signup\/(?:preview|request))$/.test(path)) return 'volunteer-portal'
     if (/^\/api\/v1\/volunteer\/(?:updates|placements\/[^/]+\/calendar)$/.test(path)) return 'volunteer-portal'
+    if (path === '/api/v1/volunteer/email-preferences') return 'volunteer-portal'
     if (/^\/api\/v1\/auth\/oidc\/(google|microsoft)\/(start|link|recovery|callback)$/.test(path)
       || /^\/api\/v1\/auth\/(prelogin|enrollment(?:\/(contact|confirm))?)$/.test(path)) return 'oidc'
     if (/^\/api\/v1\/auth\/saml\/(start|link|callback|enrollment(?:\/(contact|confirm))?)$/.test(path)) return 'saml'
@@ -219,7 +221,7 @@ export function createStage0Backend(bindings: Record<string, unknown>, resources
         case 'recovery': response = await handleRecoveryRequest(ctx, request, admission); break
         case 'handoff': response = await handleDesktopAuthRequest(ctx, request, trustedIp, budgetKey); break
         case 'session': response = await handleSessionRequest(ctx, request, transport); break
-        case 'volunteer-portal': response = await handleVolunteerPortal(ctx, request, transport); break
+        case 'volunteer-portal': response = await handleVolunteerPortal(ctx, request, transport, resources.volunteerEmailAvailable); break
         case 'organization': response = await handleOrganizationRequest(ctx, request, transport, resources.reportExplanation); break
         case 'invitation': response = await handleStaffInvitationRequest(ctx, request, transport, admission); break
         case 'staff': response = await handleStaffAccessRequest(ctx, request, transport); break

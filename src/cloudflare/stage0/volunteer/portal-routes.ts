@@ -9,9 +9,10 @@ import { segment } from '../http/input'
 import { authResponse } from '../http/response'
 import { exportPlacementCalendar } from './placement-calendar'
 import { listPlacementNotices } from './placement-notices'
+import { setVolunteerEmailPreference, volunteerEmailPreferences } from './placement-email-preferences'
 import { acceptPortalInvite, createPortalInvite, listPortalPlacements, previewPortalInvite, submitPortalHours } from './portal'
 
-export async function handleVolunteerPortal(ctx: RequestContext, request: Request, transport: Principal['transport']) {
+export async function handleVolunteerPortal(ctx: RequestContext, request: Request, transport: Principal['transport'], emailAvailable = false) {
   const path = new URL(request.url).pathname
   const native = /^\/api\/v1\/organizations\/([^/]+)\/volunteer-invitations$/.exec(path)
   const recruitment = /^\/api\/v1\/organizations\/([^/]+)\/volunteer-recruitment\/([^/]+)\/(overview|listing)$/.exec(path)
@@ -19,6 +20,7 @@ export async function handleVolunteerPortal(ctx: RequestContext, request: Reques
   const opportunities = path === '/api/v1/volunteer/opportunities'
   const applications = path === '/api/v1/volunteer/applications'
   const updates = path === '/api/v1/volunteer/updates'
+  const preferences = path === '/api/v1/volunteer/email-preferences'
   const calendar = /^\/api\/v1\/volunteer\/placements\/([^/]+)\/calendar$/.exec(path)
   const hours = /^\/api\/v1\/volunteer\/placements\/([^/]+)\/hours$/.exec(path)
   const invite = /^\/api\/v1\/volunteer\/invitation\/(preview|accept)$/.exec(path)
@@ -26,9 +28,10 @@ export async function handleVolunteerPortal(ctx: RequestContext, request: Reques
   const release = /^\/api\/v1\/volunteer\/group-bookings\/([^/]+)\/release-request$/.exec(path)
   const groups = path === '/api/v1/volunteer/group-bookings'
   const list = path === '/api/v1/volunteer/placements'
-  if (transport === 'desktop' ? !native && !recruitment : !list && !hours && !invite && !opportunities && !opportunity && !applications && !updates && !calendar && !groups && !groupSignup && !release) return authResponse(ctx, { error: 'not_found' }, 404)
+  if (transport === 'desktop' ? !native && !recruitment : !list && !hours && !invite && !opportunities && !opportunity && !applications && !updates && !calendar && !groups && !groupSignup && !release && !preferences) return authResponse(ctx, { error: 'not_found' }, 404)
   const method = list || opportunities || applications || updates || calendar || groups ? 'GET' : 'POST'
-  if (request.method !== method) return authResponse(ctx, { error: 'method_not_allowed' }, 405, { Allow: method })
+  const supported = preferences ? ['GET', 'POST'] : [method]
+  if (!supported.includes(request.method)) return authResponse(ctx, { error: 'method_not_allowed' }, 405, { Allow: supported.join(', ') })
   if (opportunities) return authResponse(ctx, { opportunities: await listPublicOpportunities(ctx) })
   const principal = await authenticateRequest(ctx, request, transport)
   if (transport === 'browser' && principal.assurance === 'enrollment') return authResponse(ctx, { error: 'forbidden' }, 403)
@@ -37,6 +40,7 @@ export async function handleVolunteerPortal(ctx: RequestContext, request: Reques
   if (applications) return authResponse(ctx, { applications: await getOwnApplications(command) })
   if (groups) return authResponse(ctx, await listLedGroupBookings(command))
   if (updates) return authResponse(ctx, { updates: await listPlacementNotices(command) })
+  if (preferences && request.method === 'GET') return authResponse(ctx, await volunteerEmailPreferences(command, emailAvailable))
   if (calendar) return new Response(await exportPlacementCalendar(command, segment(calendar[1])), {
     headers: {
       'Content-Type': 'text/calendar; charset=utf-8',
@@ -44,6 +48,10 @@ export async function handleVolunteerPortal(ctx: RequestContext, request: Reques
     },
   })
   const body = await boundedJsonBody(request, 4096)
+  if (preferences) {
+    const { enabled } = exactObject(body, ['enabled'], true)
+    return authResponse(ctx, await setVolunteerEmailPreference(command, enabled, emailAvailable))
+  }
   if (opportunity) {
     exactObject(body, [], true)
     return authResponse(ctx, await applyForOpportunity(command, segment(opportunity[1])), 201)

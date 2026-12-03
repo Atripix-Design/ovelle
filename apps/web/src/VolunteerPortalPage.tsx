@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button, DateTimePicker, Field, LoadingBoundary } from '@ovelle/ui'
 import {
-  acceptInvitation, formatVolunteerTime, ledGroupBookings, placementCalendarHref, placements, previewInvitation, shiftUpdates, submitVolunteerHours,
-  previewGroupSignup, requestGroupRelease, requestGroupSignup, takeVolunteerInvite, volunteerSession, VolunteerRequestError,
-  type GroupSignup, type Invitation, type Placement, type ShiftUpdate,
+  acceptInvitation, emailPreferences, formatVolunteerTime, ledGroupBookings, placementCalendarHref, placements, previewInvitation, shiftUpdates, submitVolunteerHours,
+  previewGroupSignup, requestGroupRelease, requestGroupSignup, takeVolunteerInvite, updateEmailPreference, volunteerSession, VolunteerRequestError,
+  type GroupSignup, type Invitation, type Placement, type ShiftUpdate, type VolunteerEmailPreference,
 } from './volunteer-portal-client'
 import './desktop-approval.css'
 
@@ -80,6 +80,14 @@ const status = {
 } as const
 const updateLabel = { confirmed: 'Shift confirmed', changed: 'Shift updated', canceled: 'Shift canceled' } as const
 const updateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+const emailKind = {
+  shift_confirmed: 'Shift confirmed', shift_changed: 'Shift updated', shift_canceled: 'Shift canceled',
+  hours_approved: 'Hours approved', hours_adjusted: 'Hours adjusted', hours_clarification: 'Hours need clarification', hours_declined: 'Hours declined',
+} as const
+const emailState = {
+  queued: 'Queued', sending: 'Sending', retry: 'Waiting to retry', accepted: 'Accepted by email service',
+  failed: 'Email failed', unknown: 'Delivery could not be confirmed', skipped: 'Email skipped',
+} as const
 
 export default function VolunteerPortalPage() {
   const [csrf, setCsrf] = useState<string|null|undefined>()
@@ -90,6 +98,9 @@ export default function VolunteerPortalPage() {
   const [rows, setRows] = useState<Placement[]|null>(null)
   const [updates, setUpdates] = useState<ShiftUpdate[]|null>([])
   const [groups, setGroups] = useState<Awaited<ReturnType<typeof ledGroupBookings>>|null>({ bookings: [], truncated: false })
+  const [email, setEmail] = useState<VolunteerEmailPreference|null>(null)
+  const [emailPending, setEmailPending] = useState(false)
+  const [emailError, setEmailError] = useState('')
   const [loading, setLoading] = useState(true)
   const [joining, setJoining] = useState(false)
   const [error, setError] = useState('')
@@ -100,9 +111,9 @@ export default function VolunteerPortalPage() {
     const sequence = ++refreshSequence.current
     try {
       const csrf = await volunteerSession()
-      const [placementsResult, updatesResult, groupResult] = csrf
-        ? await Promise.all([placements(), shiftUpdates().catch(() => null), ledGroupBookings().catch(() => null)])
-        : [null, { updates: [] }, { bookings: [], truncated: false }]
+      const [placementsResult, updatesResult, groupResult, emailResult] = csrf
+        ? await Promise.all([placements(), shiftUpdates().catch(() => null), ledGroupBookings().catch(() => null), emailPreferences().catch(() => null)])
+        : [null, { updates: [] }, { bookings: [], truncated: false }, null]
       let preview: Invitation|null = null, warning = ''
       if (csrf && invitationToken && !skipInvitation) {
         try { preview = await previewInvitation(csrf, invitationToken) }
@@ -117,12 +128,14 @@ export default function VolunteerPortalPage() {
       setGroupSignup(signup)
       setCsrf(csrf); setRows(placementsResult?.placements ?? null); setUpdates(updatesResult?.updates ?? null)
       setGroups(groupResult)
+      setEmail(emailResult)
       setInvitation(preview); setLinkError(warning)
     } catch {
       if (sequence !== refreshSequence.current) return
       // An account change can occur in another tab while shifts are refreshing.
       setCsrf(undefined); setRows(null); setUpdates([]); setInvitation(null); setLinkError('')
       setGroups(null); setGroupSignup(null)
+      setEmail(null)
       setError('Your shifts could not load. Check your connection and try again.')
     } finally {
       if (sequence === refreshSequence.current) setLoading(false)
@@ -170,6 +183,14 @@ export default function VolunteerPortalPage() {
       setReleaseError('Your release request could not be saved. Refresh shifts and try again.')
     } finally { setReleasePending(null) }
   }
+  async function toggleEmail() {
+    if (!csrf || !email || emailPending) return
+    setEmailPending(true)
+    setEmailError('')
+    try { setEmail(await updateEmailPreference(csrf, !email.enabled)) }
+    catch { setEmailError('Your email preference could not be saved. Refresh your shifts and try again.') }
+    finally { setEmailPending(false) }
+  }
   return <main className="desktop-approval signin-page">
     <div className="desktop-approval-brand">ovelle</div>
     <section className="desktop-approval-card" aria-labelledby="volunteer-title">
@@ -186,11 +207,11 @@ export default function VolunteerPortalPage() {
       {error && <p role="alert">{error}</p>}
       {linkError && <p role="alert">{linkError}</p>}
       {joined && <p role="status">Shift confirmed.</p>}
-      {(csrf || error) && <Button variant="secondary" disabled={loading || joining} onClick={() => void check()}>Refresh shifts</Button>}
+      {(csrf || error) && <Button variant="secondary" disabled={loading || joining || emailPending} onClick={() => void check()}>Refresh shifts</Button>}
       {(csrf || csrf === undefined && loading) && <LoadingBoundary loading={loading} label="Loading your shifts">
         {invitation && !invitation.accepted && <section aria-label="Shift invitation">
           <ShiftDetails shift={invitation}/>
-          <Button disabled={joining} onClick={() => void join()}>{joining ? 'Confirming…' : 'Confirm shift'}</Button>
+          <Button disabled={joining || emailPending} onClick={() => void join()}>{joining ? 'Confirming…' : 'Confirm shift'}</Button>
         </section>}
         {groupSignup && <section aria-label="Group signup">
           <h2>{groupSignup.title}</h2>
@@ -241,6 +262,19 @@ export default function VolunteerPortalPage() {
               ? <VolunteerHoursForm csrf={csrf} placement={row} onSubmitted={() => void check()}/>
               : <p>Confirmed. Submit hours after your coordinator records check-out.</p>}
         </section>)}
+        {csrf && <section aria-labelledby="volunteer-email" className="desktop-approval-account">
+          <h2 id="volunteer-email">Email updates</h2>
+          {!email || !email.available ? <p>Email updates are unavailable.</p>
+            : <p>Receive shift changes and hours decisions at your verified account email.</p>}
+          {email && (email.available || email.enabled) && <Button variant="secondary" disabled={joining || emailPending}
+            onClick={() => void toggleEmail()}>{email.enabled ? 'Turn off email updates' : 'Enable email updates'}</Button>}
+          {emailError && <p role="alert">{emailError}</p>}
+          {!!email?.activity.length && <ul>
+            {email.activity.map(item => <li key={item.id}>
+              <strong>{emailState[item.state]}</strong>{' · '}{emailKind[item.kind]}{' · '}{item.title}
+            </li>)}
+          </ul>}
+        </section>}
       </LoadingBoundary>}
     </section>
   </main>

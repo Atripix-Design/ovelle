@@ -3,6 +3,7 @@ import { browserSessionCookie } from '../../../src/cloudflare/stage0/auth/http'
 import { issueSession } from '../../../src/cloudflare/stage0/auth/sessions'
 import { loadStage0Config } from '../../../src/cloudflare/stage0/config'
 import type { RequestContext } from '../../../src/cloudflare/stage0/contracts'
+import { runScheduledVolunteerEmail } from '../../../src/cloudflare/stage0/volunteer/placement-email-delivery'
 import { browserTransport } from './browser-transport'
 
 type Env = { DB: D1Database; ORIGIN: string; CONTROL: string }
@@ -19,7 +20,7 @@ const email = { async send() { return { messageId: 'fixture' } } }
 /** The authenticated fixtures run only in the isolated TLS browser harness. */
 export default { async fetch(input: Request, env: Env) {
   const received = new URL(input.url)
-  const backend = createStage0Backend(bindings, { db: env.DB, clock, ids, email })
+  const backend = createStage0Backend(bindings, { db: env.DB, clock, ids, email, volunteerEmailAvailable: true })
   if (received.pathname === '/__fixture/staff' || received.pathname === '/__fixture/volunteer') {
     if (input.headers.get('X-Fixture-Control') !== env.CONTROL) return new Response(null, { status: 403 })
     const staff = received.pathname.endsWith('/staff')
@@ -33,6 +34,11 @@ export default { async fetch(input: Request, env: Env) {
   if (received.pathname === '/__fixture/advance' && input.method === 'POST') {
     if (input.headers.get('X-Fixture-Control') !== env.CONTROL) return new Response(null, { status: 403 })
     elapsed += 3_600_000
+    return new Response(null, { status: 204 })
+  }
+  if (received.pathname === '/__fixture/dispatch-email' && input.method === 'POST') {
+    if (input.headers.get('X-Fixture-Control') !== env.CONTROL) return new Response(null, { status: 403 })
+    await runScheduledVolunteerEmail({ ...bindings, DB: env.DB, AUTH_EMAIL: email, VOLUNTEER_EMAIL_ENABLED: 'true' }, 'development')
     return new Response(null, { status: 204 })
   }
   if (received.pathname === '/__fixture/native' && input.method === 'POST') {
