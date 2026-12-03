@@ -67,10 +67,20 @@ it.each(['source logout','source security','target revoked','target version','ta
  await expect(acceptOwnershipTransfer(cmd(target),{organizationId:'org-a',transferId:transfer.id,expectedVersion:1})).rejects.toThrow()
  expect(await f.execute("SELECT owner_account_id FROM organizations WHERE id='org-a'").first('owner_account_id')).toBe('a')
 })
-it('permits one ownership transition among competing requests and preserves owner constraints',async()=>{
+it('admits one pending handoff from competing requests and preserves owner constraints',async()=>{
  await f.execute("UPDATE organization_memberships SET preset='admin',version=version+1 WHERE id='md-a'").run()
- const first=await request(),second=await requestOwnershipTransfer(cmd(owner,'ownership-command-0002'),{...input(),targetMembershipId:'md-a',expectedTargetVersion:2})
- const results=await Promise.allSettled([acceptOwnershipTransfer(cmd(target),{organizationId:'org-a',transferId:first.id,expectedVersion:1}),acceptOwnershipTransfer(cmd(other),{organizationId:'org-a',transferId:second.id,expectedVersion:1})])
+ const requests=await Promise.allSettled([
+  request(),
+  requestOwnershipTransfer(cmd(owner,'ownership-command-0002'),{...input(),targetMembershipId:'md-a',expectedTargetVersion:2}),
+ ])
+ const active=requests.find(result=>result.status==='fulfilled')
+ const rejected=requests.find(result=>result.status==='rejected')
+ expect(rejected?.reason).toMatchObject({code:'conflict'})
+ if(!active)throw new Error('Expected one pending handoff')
+ expect(await f.execute("SELECT count(*) AS n FROM ownership_transfer_requests WHERE state='pending'").first('n')).toBe(1)
+ expect(await f.execute("SELECT count(*) AS n FROM audit_events WHERE action='ownership.request'").first('n')).toBe(1)
+ const body={organizationId:'org-a',transferId:active.value.id,expectedVersion:1}
+ const results=await Promise.allSettled([acceptOwnershipTransfer(cmd(target),body),acceptOwnershipTransfer(cmd(other),body)])
  expect(results.filter(result=>result.status==='fulfilled')).toHaveLength(1)
  expect(await f.execute("SELECT count(*) AS n FROM audit_events WHERE action='ownership.accept'").first('n')).toBe(1)
  const winning=await f.execute("SELECT owner_account_id FROM organizations WHERE id='org-a'").first<string>('owner_account_id')
