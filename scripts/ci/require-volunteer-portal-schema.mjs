@@ -9,6 +9,7 @@ const migrations = [
   '0028_volunteer_portal.sql', '0029_volunteer_recruitment.sql', '0030_volunteer_placement_notices.sql',
   '0031_volunteer_shift_series.sql', '0032_volunteer_group_bookings.sql', '0033_volunteer_import_batches.sql',
   '0034_volunteer_documents.sql',
+  '0035_volunteer_group_signup.sql',
 ]
 const recruitmentTables = ['volunteer_recruitment_listings', 'volunteer_recruitment_applications']
 const noticeTable = 'volunteer_placement_notices'
@@ -19,6 +20,7 @@ const tables = [
   'volunteer_group_bookings', 'volunteer_group_assignments', 'volunteer_group_booking_events',
   'volunteer_import_batches',
   'volunteer_document_versions', 'volunteer_document_acknowledgements',
+  'volunteer_group_signup_links', 'volunteer_group_signup_requests', 'volunteer_group_release_requests',
 ]
 const triggers = [
   ...noticeTriggers, 'volunteer_shift_series_receipt_no_update', 'volunteer_shift_series_receipt_no_delete',
@@ -28,11 +30,12 @@ const triggers = [
   'volunteer_document_version_no_update', 'volunteer_document_version_no_delete',
   'volunteer_document_acknowledgement_no_update', 'volunteer_document_acknowledgement_no_delete',
 ]
+const groupSignupIndexes = ['volunteer_group_signup_booking', 'volunteer_group_signup_pending']
 const groupHoldView = 'volunteer_group_holds'
 const indexes = ['volunteer_portal_assignment', 'volunteer_portal_one_pending', 'volunteer_portal_account', 'volunteer_portal_account_placement']
 const columns = ['token_digest', 'contact_proof', 'issuer_membership_id', 'issuer_membership_version', 'account_id', 'assignment_id']
 const documentRequirements = ['volunteer_document_versions_scope', 'document-content', 'document-review-primary-key']
-const required = [...documentRequirements, ...migrations, ...tables, ...indexes, ...columns, ...triggers, groupHoldView, 'application-primary-key', 'volunteer_recruitment_account', 'notice-primary-key']
+const required = [...documentRequirements, ...migrations, ...tables, ...indexes, ...groupSignupIndexes, ...columns, ...triggers, groupHoldView, 'application-primary-key', 'volunteer_recruitment_account', 'notice-primary-key']
 const quoted = names => names.map(name => `'${name}'`).join(',')
 
 // Check the intended schema and its placement protections without altering data.
@@ -49,6 +52,8 @@ WHERE CASE
   WHEN required.value IN (${quoted(indexes)}) THEN EXISTS
     (SELECT 1 FROM pragma_index_list('${table}') WHERE name=required.value AND partial=1
       AND "unique"=(required.value <> 'volunteer_portal_account'))
+  WHEN required.value IN (${quoted(groupSignupIndexes)}) THEN EXISTS
+    (SELECT 1 FROM sqlite_master WHERE type='index' AND name=required.value)
   WHEN required.value IN (${quoted(columns)}) THEN EXISTS
     (SELECT 1 FROM pragma_table_info('${table}') WHERE name=required.value)
   WHEN required.value='volunteer_recruitment_account' THEN EXISTS
@@ -75,7 +80,7 @@ export function assertVolunteerPortalSchema(result) {
   }
   const present = new Set(result[0].results.map(row => row?.name))
   if (required.some(name => !present.has(name))) {
-    throw new Error('Target volunteer workflow schema is incomplete; apply the reviewed 0028 through 0034 migrations before hosted delivery')
+    throw new Error('Target volunteer workflow schema is incomplete; apply the reviewed volunteer workflow migrations before hosted delivery')
   }
 }
 

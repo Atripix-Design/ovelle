@@ -104,8 +104,8 @@ try {
 
   // A booking leader can view their assigned participants without staff access.
   await db.batch([
-    execute("INSERT INTO volunteer_occurrences VALUES('group-shift','food-bank','outreach','pantry','Group food sorting',?,?,2,'published')", now + 4 * 3_600_000, now + 5 * 3_600_000),
-    execute("INSERT INTO volunteer_role_requirements VALUES('food-bank','group-shift','sorting','Sorter',2)"),
+    execute("INSERT INTO volunteer_occurrences VALUES('group-shift','food-bank','outreach','pantry','Group food sorting',?,?,3,'published')", now + 4 * 3_600_000, now + 5 * 3_600_000),
+    execute("INSERT INTO volunteer_role_requirements VALUES('food-bank','group-shift','sorting','Sorter',3)"),
   ])
   const groupMember = await staff('volunteers', { ...scoped, displayName: 'Group participant' })
   assert.equal(groupMember.status, 201)
@@ -113,11 +113,41 @@ try {
   const groupSlot = { ...scoped, occurrenceId: 'group-shift', personId: groupPerson, roleId: 'sorting' }
   assert.equal((await staff('volunteer-readiness', groupSlot)).status, 201)
   assert.equal((await staff('volunteer-readiness/decision', { ...groupSlot, state: 'ready', evidenceNote: 'Private intake review' })).status, 200)
-  const reserve = await staff('volunteer-groups/group-shift', { ...scoped, roleId: 'sorting', name: 'Neighborhood crew', places: 1 })
+  const reserve = await staff('volunteer-groups/group-shift', { ...scoped, roleId: 'sorting', name: 'Neighborhood crew', places: 3 })
   assert.equal(reserve.status, 201)
   const { id: bookingId } = await reserve.json()
   const groupPath = `volunteer-groups/group-shift/${bookingId}`
   assert.equal((await staff(groupPath + '/assign', { ...scoped, personId: groupPerson })).status, 201)
+  const token = 'G'.repeat(43)
+  const signupLink = await staff(groupPath + '/signup-link', { ...scoped, token })
+  assert.equal(signupLink.status, 201)
+  const groupHash = new URL((await signupLink.json()).url).hash
+  const { context: applicantContext, page: prospect, signIn: signInProspect } = await pageAt({ width: 390, height: 844 }, false)
+  await prospect.goto(origin + '/volunteer' + groupHash)
+  assert.equal(new URL(prospect.url()).hash, '')
+  await prospect.getByRole('link', { name: 'Sign in', exact: true }).waitFor()
+  assert.equal(await prospect.getByText('Group food sorting', { exact: true }).count(), 0)
+  await signInProspect()
+  await prospect.getByRole('button', { name: 'Check sign-in' }).click()
+  const signup = prospect.getByRole('region', { name: 'Group signup' })
+  await signup.getByText('Group food sorting', { exact: true }).waitFor()
+  assert.equal(await prospect.getByText(/Neighborhood crew|Group participant|Private intake review/).count(), 0)
+  await signup.getByRole('button', { name: 'Request a place' }).click()
+  await signup.getByText('Request sent.', { exact: false }).waitFor()
+  assert.equal(await execute("SELECT held_places FROM volunteer_group_bookings WHERE id=?", bookingId).first('held_places'), 2)
+  const applicant = await staff('volunteers', { ...scoped, displayName: 'Group applicant' })
+  assert.equal(applicant.status, 201)
+  const { id: applicantPerson } = await applicant.json()
+  const applicantSlot = { ...groupSlot, personId: applicantPerson }
+  assert.equal((await staff('volunteer-readiness', applicantSlot)).status, 201)
+  assert.equal((await staff('volunteer-readiness/decision', { ...applicantSlot, state: 'ready', evidenceNote: 'Reviewed eligibility' })).status, 200)
+  const applicantId = await execute("SELECT id FROM volunteer_group_signup_requests WHERE booking_id=?", bookingId).first('id')
+  assert.equal((await staff(groupPath + '/admit', { ...scoped, personId: applicantPerson, applicantId })).status, 201)
+  await prospect.getByRole('button', { name: 'Refresh shifts' }).click()
+  await signup.getByText('The coordinator confirmed your group place.').waitFor()
+  await prospect.getByRole('region', { name: 'Group food sorting' }).getByRole('link', { name: 'Download calendar event' }).waitFor()
+  assert.ok(await prospect.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await applicantContext.close()
   assert.equal((await staff(groupPath + '/leader', { ...scoped, email: 'volunteer@example.test' })).status, 200)
 
   // A separate desktop context shows the same decision without the invite secret.
@@ -127,12 +157,16 @@ try {
   const group = wide.getByRole('region', { name: 'Neighborhood crew', exact: true })
   await group.getByText('Group participant · Ready', { exact: true }).waitFor()
   assert.equal(await group.getByText('Private intake review').count(), 0)
+  await group.getByRole('button', { name: 'Ask to release unused places' }).click()
+  await group.getByText('Release requested.', { exact: false }).waitFor()
+  assert.equal(await execute("SELECT held_places FROM volunteer_group_bookings WHERE id=?", bookingId).first('held_places'), 1)
   assert.equal((await staff(groupPath + '/leader', { ...scoped, email: null })).status, 200)
   await wide.getByRole('button', { name: 'Refresh shifts' }).click()
   await group.waitFor({ state: 'hidden' })
   assert.ok(await wide.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   await desktop.close()
   assert.equal(harness.urlContains(hash.slice(1)), false, 'Invitation secret never enters the request URL')
+  assert.equal(harness.urlContains(token), false, 'Group signup secret never enters the request URL')
   assert.equal(harness.workerNetwork(), 0)
   assert.deepEqual(harness.failures, [])
   console.log('Volunteer portal browser acceptance passed at 390 px and 1280 px.')

@@ -4,7 +4,8 @@ import { useWorkspaceCommand, WorkspaceCommandError } from './useWorkspaceComman
 
 type Booking = {
   id: string; name: string; role: string; reservedPlaces: number; heldPlaces: number; confirmedPlaces: number
-  releasedAt: number | null; hasLeader: boolean
+  releasedAt: number | null; hasLeader: boolean; releaseRequested: boolean; signupLinkId: string | null
+  applicants: { id: string }[]
   members: { name: string; readiness: 'ready'|'pending'|'blocked' }[]
 }
 type GroupView = { bookings: Booking[]; truncated: boolean }
@@ -29,6 +30,7 @@ export default function GroupBookingsPanel({ request, scope, occurrenceId, leade
   const [email, setEmail] = useState('')
   const [leaderFor, setLeaderFor] = useState<string|null>(null)
   const [releaseFor, setReleaseFor] = useState<string|null>(null)
+  const [signupLink, setSignupLink] = useState<{ bookingId: string; id: string; url: string } | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [loading, setLoading] = useState(false)
@@ -63,6 +65,16 @@ export default function GroupBookingsPanel({ request, scope, occurrenceId, leade
   function save(operation: string, fields: Record<string, unknown>, done: () => void) {
     void send({ operation, ...input, ...fields }, () => {
       done()
+      onChanged()
+    })
+  }
+
+  function createSignupLink(bookingId: string) {
+    const bytes = crypto.getRandomValues(new Uint8Array(32))
+    const token = btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
+    void send<{ id: string; url: string }>({ operation: 'createGroupSignupLink', ...input, bookingId, token }, result => {
+      setSignupLink({ ...result, bookingId })
+      setNotice('Group signup link created.')
       onChanged()
     })
   }
@@ -108,6 +120,23 @@ export default function GroupBookingsPanel({ request, scope, occurrenceId, leade
                 <Button variant="quiet" disabled={disabled} onClick={() => setReleaseFor(null)}>Keep reservation</Button>
               </div> : <Button variant="secondary" disabled={disabled} onClick={() => setReleaseFor(booking.id)}>Release unused places</Button>
             )}
+            {booking.releaseRequested && <p role="status">The group leader asked to release unused places.</p>}
+            {leaderEnabled && booking.releasedAt === null && <>
+              {booking.signupLinkId ? <>
+                {signupLink?.bookingId === booking.id && signupLink.id === booking.signupLinkId && <>
+                  <Field label="Group signup link" value={signupLink.url} readOnly onFocus={event => event.target.select()}/>
+                  <p>Share this link privately. It expires within seven days or when the shift starts.</p>
+                </>}
+                <Button variant="secondary" disabled={disabled} onClick={() => save('revokeGroupSignupLink', {
+                  bookingId: booking.id, linkId: booking.signupLinkId,
+                }, () => {
+                  if (signupLink?.bookingId === booking.id) setSignupLink(null)
+                  setNotice('Group signup link revoked.')
+                })}>Revoke signup link</Button>
+              </> : booking.heldPlaces > 0 && <Button variant="secondary" disabled={disabled}
+                onClick={() => createSignupLink(booking.id)}>Create group signup link</Button>}
+              {booking.applicants.length > 0 && <p>{booking.applicants.length} pending group {booking.applicants.length === 1 ? 'request' : 'requests'}. In Add volunteer, select the matching roster profile and review the group request before confirming.</p>}
+            </>}
             {leaderEnabled && (leaderFor === booking.id ? <form onSubmit={event => {
               event.preventDefault()
               if (!email.trim()) return

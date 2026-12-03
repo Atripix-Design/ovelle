@@ -143,3 +143,105 @@ it('prevents a waitlist offer or walk-in from spending an unclaimed group reserv
   expect((await call(`${api}/volunteer-walk-ins`, owner, { ...scope, occurrenceId: 'shift', roleId: 'pack', personId: 'p2' })).status).toBe(409)
   expect((await confirmed('p3')).status).toBe(409)
 })
+
+const signup = '/api/v1/volunteer/group-signup'
+async function openSignup(id: string, token: string) {
+  const response = await call(`${groups}/${id}/signup-link`, owner, { ...scope, token })
+  expect(response.status).toBe(201)
+  const link = await response.json() as { id: string; url: string }
+  expect(link.url).toBe(`${f.ctx.config.origin}/volunteer#group=${token}`)
+  return link
+}
+async function applicants(bookingId: string) {
+  const response = await call(groups + query, owner)
+  expect(response.status).toBe(200)
+  const { bookings } = await response.json() as { bookings: { id: string; applicants: { id: string; email: string }[] }[] }
+  return bookings.find(booking => booking.id === bookingId)!.applicants
+}
+
+it('accepts a verified opt-in without exposing a roster or consuming a hold, then admits one ready person through the portal', async () => {
+  const id = await reserve(2)
+  expect((await call(`${groups}/${id}/assign`, owner, { ...scope, personId: 'p1' })).status).toBe(201)
+  const token = 'G'.repeat(43)
+  const link = await openSignup(id, token)
+  expect(await openSignup(id, token)).toEqual(link)
+  const preview = await call(`${signup}/preview`, other, { token })
+  expect(preview.status).toBe(200)
+  expect(preview.headers.get('Cache-Control')).toContain('no-store')
+  expect(await preview.json()).toEqual({ title: 'Food sorting', startsAt: f.ctx.clock.now() + hour, timeZone: 'UTC', status: 'open' })
+  expect(await groupList(other)).toEqual([])
+  const request = () => call(`${signup}/request`, other, { token })
+  const concurrent = await Promise.all([request(), request()])
+  for (const response of concurrent) expect(await response.json()).toEqual({ status: 'requested' })
+  expect(await groupList()).toMatchObject([{ heldPlaces: 1, confirmedPlaces: 1 }])
+  const pending = await applicants(id)
+  expect(pending).toEqual([{ id: expect.any(String), name: expect.any(String), email: 'c@example.test' }])
+  const placements = '/api/v1/volunteer/placements'
+  expect(await (await call(placements, other)).json()).toEqual({ placements: [] })
+  const admit = (personId: string, key?: string) => call(`${groups}/${id}/admit`, owner, { ...scope, personId, applicantId: pending[0].id }, key)
+  expect((await admit('p13')).status).toBe(409)
+  const first = await admit('p2', 'admit-group-person-two')
+  expect(first.status).toBe(201)
+  expect(await (await admit('p2', 'admit-group-person-two')).json()).toEqual(await first.json())
+  expect(await groupList()).toMatchObject([{ heldPlaces: 0, confirmedPlaces: 2 }])
+  expect(await applicants(id)).toEqual([])
+  expect(await (await call(placements, other)).json()).toMatchObject({ placements: [{ title: 'Food sorting', assignmentStatus: 'confirmed' }] })
+  expect(await (await call('/api/v1/volunteer/updates', other)).json()).toMatchObject({ updates: [{ kind: 'confirmed', title: 'Food sorting' }] })
+  expect(await (await call(placements, leader)).json()).toEqual({ placements: [] })
+})
+
+it('denies wrong-scope admission and revoked signup credentials while preserving holds', async () => {
+  const id = await reserve(2)
+  const otherGroup = await reserve(1, 'Library volunteers')
+  const token = 'H'.repeat(43)
+  const link = await openSignup(id, token)
+  expect((await call(`${signup}/request`, other, { token })).status).toBe(200)
+  const [applicant] = await applicants(id)
+  expect((await call(`${groups}/${otherGroup}/admit`, owner, { ...scope, personId: 'p1', applicantId: applicant.id })).status).toBe(409)
+  expect((await call(`${groups}/${id}/admit`, owner, { ...scope, locationId: 'other', personId: 'p1', applicantId: applicant.id })).status).toBe(404)
+  const revoke = () => call(`${groups}/${id}/revoke-signup-link`, owner, { ...scope, linkId: link.id })
+  expect((await revoke()).status).toBe(200)
+  expect((await revoke()).status).toBe(200)
+  expect((await call(`${signup}/preview`, other, { token })).status).toBe(404)
+  expect((await call(`${signup}/request`, other, { token })).status).toBe(404)
+  expect((await call(`${groups}/${id}/admit`, owner, { ...scope, personId: 'p1', applicantId: applicant.id })).status).toBe(409)
+  expect(await applicants(id)).toEqual([])
+  const replacement = 'I'.repeat(43)
+  await openSignup(id, replacement)
+  expect((await revoke()).status).toBe(200)
+  expect((await call(`${signup}/request`, other, { token: replacement })).status).toBe(200)
+  expect(await applicants(id)).toMatchObject([{ id: expect.not.stringContaining(applicant.id) }])
+  expect(await groupList()).toMatchObject([{ heldPlaces: 2, confirmedPlaces: 0 }, { heldPlaces: 1, confirmedPlaces: 0 }])
+})
+
+it('admits exactly one of two eligible applicants to the final held place', async () => {
+  const id = await reserve(1)
+  const token = 'J'.repeat(43)
+  await openSignup(id, token)
+  expect((await call(`${signup}/request`, leader, { token })).status).toBe(200)
+  expect((await call(`${signup}/request`, other, { token })).status).toBe(200)
+  const pending = await applicants(id)
+  const results = await Promise.all(pending.map((applicant, index) => call(`${groups}/${id}/admit`, owner,
+    { ...scope, personId: `p${index + 1}`, applicantId: applicant.id })))
+  expect(results.map(response => response.status).sort()).toEqual([201, 409])
+  expect(await groupList()).toMatchObject([{ heldPlaces: 0, confirmedPlaces: 1 }])
+  expect(await f.execute("SELECT count(*) AS n FROM volunteer_portal_invitations WHERE assignment_id IS NOT NULL").first('n')).toBe(1)
+  expect(await f.execute("SELECT count(*) AS n FROM volunteer_group_signup_requests WHERE placement_id IS NOT NULL").first('n')).toBe(1)
+})
+
+it('records only a scoped leader release request and leaves the release to staff', async () => {
+  const id = await reserve(2)
+  expect((await call(`${groups}/${id}/leader`, owner, { ...scope, email: 'b@example.test' })).status).toBe(200)
+  const request = (actor: IssuedSession) => call(`${leaderPage}/${id}/release-request`, actor, {})
+  expect((await request(other)).status).toBe(404)
+  expect((await request(leader)).status).toBe(200)
+  expect((await request(leader)).status).toBe(200)
+  expect(await groupList()).toMatchObject([{ heldPlaces: 2, releaseRequested: true }])
+  expect(await groupList(leader)).toMatchObject([{ heldPlaces: 2, releaseRequested: true }])
+  expect((await call(`${groups}/${id}/release`, leader, scope)).status).toBe(404)
+  expect((await call(`${groups}/${id}/leader`, owner, { ...scope, email: null })).status).toBe(200)
+  expect((await request(leader)).status).toBe(404)
+  expect(await groupList()).toMatchObject([{ heldPlaces: 2, releaseRequested: false }])
+  expect((await call(`${groups}/${id}/release`, owner, scope)).status).toBe(200)
+  expect(await groupList()).toMatchObject([{ heldPlaces: 0, releaseRequested: false }])
+})

@@ -9,13 +9,15 @@ export default function ReadinessAssignment({ request, identity, name, inviteEna
   const [invite, setInvite] = useState(false), [email, setEmail] = useState('')
   const [url, setUrl] = useState(''), [copied, setCopied] = useState(false)
   const [key, setKey] = useState<string | null>(null)
-  const [groups, setGroups] = useState<{ id: string; name: string; heldPlaces: number; roleId: string }[]>([])
+  const [groups, setGroups] = useState<{ id: string; name: string; heldPlaces: number; roleId: string; applicants: { id: string; name: string; email: string }[] }[]>([])
+  const [applicantId, setApplicantId] = useState('')
   const [bookingId, setBookingId] = useState('')
   const [loadingGroups, setLoadingGroups] = useState(false)
   const groupLookup = useRef(0)
   const { roleId, personId, ...scope } = identity
+  const applicants = groups.find(group => group.id === bookingId)?.applicants ?? []
   async function reviewAssignment() {
-    setConfirm(true); setLoadingGroups(true); setGroups([]); setBookingId('')
+    setConfirm(true); setLoadingGroups(true); setGroups([]); setBookingId(''); setApplicantId('')
     const sequence = ++groupLookup.current
     try {
       const result = await request({ operation: 'groupBookings', ...scope }) as { bookings: typeof groups }
@@ -28,8 +30,10 @@ export default function ReadinessAssignment({ request, identity, name, inviteEna
     const attempt = key ?? crypto.randomUUID()
     setKey(attempt); setBusy(true); onBusyChange(true); setError('')
     try {
-      await request(bookingId ? { operation: 'assignGroupPlace', ...scope, bookingId, personId, idempotencyKey: attempt }
-        : { operation: 'assign', ...identity, idempotencyKey: attempt })
+      const destination = applicantId ? { operation: 'admitGroupApplicant', ...scope, bookingId, personId, applicantId }
+        : bookingId ? { operation: 'assignGroupPlace', ...scope, bookingId, personId }
+          : { operation: 'assign', ...identity }
+      await request({ ...destination, idempotencyKey: attempt })
       onAssigned()
     }
     catch { setError('The assignment could not be confirmed. Retry this request or reload the roster before starting over.') }
@@ -54,9 +58,15 @@ export default function ReadinessAssignment({ request, identity, name, inviteEna
       ? <Button disabled={busy} onClick={() => void reviewAssignment()}>Review assignment</Button>
       : <div className="workflow-card">
         <p>Assign {name} to this role? Current readiness and capacity will be checked again.</p>
-        {groups.length > 0 && <Select label="Place to assign" value={bookingId} onValueChange={setBookingId}
+        {groups.length > 0 && <Select label="Place to assign" value={bookingId} onValueChange={id => { setBookingId(id); setApplicantId('') }}
           disabled={busy || !!key} options={[{ value: '', label: 'General availability' },
             ...groups.map(booking => ({ value: booking.id, label: `${booking.name} · ${booking.heldPlaces} held` }))]}/>}
+        {applicants.length > 0 && <>
+          <Select label="Group signup request" value={applicantId} onValueChange={setApplicantId}
+            disabled={busy || !!key} options={[{ value: '', label: 'No signup request' },
+              ...applicants.map(applicant => ({ value: applicant.id, label: `${applicant.name} · ${applicant.email}` }))]}/>
+          {applicantId && <p>Verify that this request belongs to {name} before linking the account to the assignment.</p>}
+        </>}
         {loadingGroups && <p role="status">Checking group places…</p>}
         <Button disabled={busy} onClick={() => void assign()}>{key ? 'Retry assignment' : 'Confirm assignment'}</Button>
         <Button variant="secondary" disabled={busy} onClick={() => { groupLookup.current++; setConfirm(false); setKey(null) }}>Close</Button>

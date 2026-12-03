@@ -1,4 +1,5 @@
 import { listLedGroupBookings } from './group-bookings'
+import { previewGroupSignup, requestGroupRelease, requestGroupSignup } from './group-signup'
 import { applyForOpportunity, getOwnApplications, getRecruitmentReview, listPublicOpportunities, setRecruitmentListing } from './recruitment'
 import { authenticateRequest } from '../auth/http'
 import type { Principal, RequestContext } from '../contracts'
@@ -21,9 +22,11 @@ export async function handleVolunteerPortal(ctx: RequestContext, request: Reques
   const calendar = /^\/api\/v1\/volunteer\/placements\/([^/]+)\/calendar$/.exec(path)
   const hours = /^\/api\/v1\/volunteer\/placements\/([^/]+)\/hours$/.exec(path)
   const invite = /^\/api\/v1\/volunteer\/invitation\/(preview|accept)$/.exec(path)
+  const groupSignup = /^\/api\/v1\/volunteer\/group-signup\/(preview|request)$/.exec(path)
+  const release = /^\/api\/v1\/volunteer\/group-bookings\/([^/]+)\/release-request$/.exec(path)
   const groups = path === '/api/v1/volunteer/group-bookings'
   const list = path === '/api/v1/volunteer/placements'
-  if (transport === 'desktop' ? !native && !recruitment : !list && !hours && !invite && !opportunities && !opportunity && !applications && !updates && !calendar && !groups) return authResponse(ctx, { error: 'not_found' }, 404)
+  if (transport === 'desktop' ? !native && !recruitment : !list && !hours && !invite && !opportunities && !opportunity && !applications && !updates && !calendar && !groups && !groupSignup && !release) return authResponse(ctx, { error: 'not_found' }, 404)
   const method = list || opportunities || applications || updates || calendar || groups ? 'GET' : 'POST'
   if (request.method !== method) return authResponse(ctx, { error: 'method_not_allowed' }, 405, { Allow: method })
   if (opportunities) return authResponse(ctx, { opportunities: await listPublicOpportunities(ctx) })
@@ -51,6 +54,11 @@ export async function handleVolunteerPortal(ctx: RequestContext, request: Reques
   }
   if (native) return authResponse(ctx, await createPortalInvite(command, segment(native[1]), body), 201)
   if (hours) return authResponse(ctx, await submitPortalHours(command, segment(hours[1]), body), 201)
+  if (release) {
+    exactObject(body, [], true)
+    return authResponse(ctx, await requestGroupRelease(command, segment(release[1])))
+  }
   const { token } = exactObject(body, ['token'], true)
+  if (groupSignup) return authResponse(ctx, await (groupSignup[1] === 'request' ? requestGroupSignup : previewGroupSignup)(command, token))
   return authResponse(ctx, await (invite?.[1] === 'accept' ? acceptPortalInvite : previewPortalInvite)(command, token))
 }
