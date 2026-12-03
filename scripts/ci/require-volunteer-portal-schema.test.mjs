@@ -13,6 +13,10 @@ test('hosted delivery checks the migration and actual partial unique placement i
     db.exec(readFileSync(new URL('../../migrations/0028_volunteer_portal.sql', import.meta.url), 'utf8'))
     assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
     db.exec("INSERT INTO d1_migrations(name) VALUES ('0028_volunteer_portal.sql')")
+    assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
+    db.exec(readFileSync(new URL('../../migrations/0029_volunteer_recruitment.sql', import.meta.url), 'utf8'))
+    assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
+    db.exec("INSERT INTO d1_migrations(name) VALUES ('0029_volunteer_recruitment.sql')")
     assert.doesNotThrow(() => assertVolunteerPortalSchema(result()))
     db.exec(`DROP INDEX volunteer_portal_account_placement;
       CREATE INDEX volunteer_portal_account_placement ON volunteer_portal_invitations(organization_id, occurrence_id, account_id)

@@ -5,18 +5,24 @@ import { pathToFileURL } from 'node:url'
 import { hostedWorkerOrigin } from './hosted-worker-target.mjs'
 
 const table = 'volunteer_portal_invitations'
-const migration = '0028_volunteer_portal.sql'
+const migrations = ['0028_volunteer_portal.sql', '0029_volunteer_recruitment.sql']
+const recruitmentTables = ['volunteer_recruitment_listings', 'volunteer_recruitment_applications']
 const indexes = ['volunteer_portal_assignment', 'volunteer_portal_one_pending', 'volunteer_portal_account', 'volunteer_portal_account_placement']
 const columns = ['token_digest', 'contact_proof', 'issuer_membership_id', 'issuer_membership_version', 'account_id', 'assignment_id']
-const required = [migration, table, ...indexes, ...columns]
+const required = [...migrations, table, ...recruitmentTables, ...indexes, ...columns, 'application-primary-key', 'volunteer_recruitment_account']
+const quoted = names => names.map(name => `'${name}'`).join(',')
 
 // Check the intended schema and its placement protections without altering data.
 export const query = [
-  `SELECT name FROM d1_migrations WHERE name='${migration}'`,
-  `SELECT name FROM sqlite_master WHERE type='table' AND name='${table}'`,
-  `SELECT name FROM pragma_index_list('${table}') WHERE name IN (${indexes.map(name => `'${name}'`).join(',')})
+  `SELECT name FROM d1_migrations WHERE name IN (${quoted(migrations)})`,
+  `SELECT name FROM sqlite_master WHERE type='table' AND name IN (${quoted([table, ...recruitmentTables])})`,
+  `SELECT name FROM pragma_index_list('${table}') WHERE name IN (${quoted(indexes)})
     AND ((name='volunteer_portal_account' AND "unique"=0) OR (name<>'volunteer_portal_account' AND "unique"=1)) AND partial=1`,
-  `SELECT name FROM pragma_table_info('${table}') WHERE name IN (${columns.map(name => `'${name}'`).join(',')})`,
+  `SELECT name FROM pragma_table_info('${table}') WHERE name IN (${quoted(columns)})`,
+  `SELECT name FROM pragma_index_list('volunteer_recruitment_applications') WHERE name='volunteer_recruitment_account'`,
+  `SELECT 'application-primary-key' AS name WHERE
+    EXISTS (SELECT 1 FROM pragma_table_info('volunteer_recruitment_applications') WHERE name='listing_id' AND pk=1)
+    AND EXISTS (SELECT 1 FROM pragma_table_info('volunteer_recruitment_applications') WHERE name='account_id' AND pk=2)`,
 ].join('\nUNION ALL\n')
 
 export function assertVolunteerPortalSchema(result) {
@@ -25,7 +31,7 @@ export function assertVolunteerPortalSchema(result) {
   }
   const present = new Set(result[0].results.map(row => row?.name))
   if (required.some(name => !present.has(name))) {
-    throw new Error('Target volunteer portal schema is incomplete; apply the reviewed 0028 migration before hosted delivery')
+    throw new Error('Target volunteer portal schema is incomplete; apply the reviewed 0028 and 0029 migrations before hosted delivery')
   }
 }
 
