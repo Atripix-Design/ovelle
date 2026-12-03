@@ -6,6 +6,22 @@ import { volunteerWritePredicate } from './policy'
 import { secretDigest } from '../auth/secrets'
 import { loadLiveSession } from '../auth/sessions'
 
+type AssignmentIdentity = { organizationId: string; occurrenceId: string; personId: string; roleId: string }
+
+/** The enclosing transaction supplies staff authority or a validated volunteer invitation. */
+export function prepareAssignment(ctx: CommandContext, id: string, identity: AssignmentIdentity) {
+  const { organizationId, occurrenceId, personId, roleId } = identity
+  const now = ctx.clock.now()
+  return [
+    ctx.db.prepare("UPDATE volunteer_offers SET state='expired' WHERE organization_id=? AND occurrence_id=? AND state='offered' AND expires_at<=?")
+      .bind(organizationId, occurrenceId, now),
+    ctx.db.prepare("INSERT INTO volunteer_assignments(id,organization_id,occurrence_id,person_id,role_id,status,created_at) VALUES(?,?,?,?,?,'confirmed',?)")
+      .bind(id, organizationId, occurrenceId, personId, roleId, now),
+    ctx.db.prepare("INSERT INTO volunteer_audit_events(id,organization_id,assignment_id,actor_account_id,session_id,request_id,action,created_at) VALUES(?,?,?,?,?,?,'assignment.create',?)")
+      .bind(ctx.ids.next(), organizationId, id, ctx.principal.accountId, ctx.principal.sessionId, ctx.requestId, now),
+  ]
+}
+
 /** Creates an assignment only when authority and occurrence scope are current at commit. */
 export async function createAssignment(ctx: CommandContext, value: unknown): Promise<{ id: string }> {
   const input = exactObject(value, ['organizationId', 'occurrenceId', 'personId', 'roleId', 'programId', 'locationId'], true)
@@ -33,10 +49,8 @@ export async function createAssignment(ctx: CommandContext, value: unknown): Pro
   const id = ctx.ids.next()
   try {
     await guardedBatch(ctx, `(${policy}) AND ${scope}`, b.values, [
-      ctx.db.prepare("UPDATE volunteer_offers SET state='expired' WHERE organization_id=? AND occurrence_id=? AND state='offered' AND expires_at<=?").bind(organizationId,occurrenceId,ctx.clock.now()),
-      ctx.db.prepare("INSERT INTO volunteer_assignments(id,organization_id,occurrence_id,person_id,role_id,status,created_at) VALUES(?,?,?,?,?,'confirmed',?)").bind(id, organizationId, occurrenceId, personId, roleId, ctx.clock.now()),
+      ...prepareAssignment(ctx, id, { organizationId, occurrenceId, personId, roleId }),
       ctx.db.prepare("INSERT INTO volunteer_assignment_receipts(actor_account_id,organization_id,idempotency_key,request_digest,assignment_id) VALUES(?,?,?,?,?)").bind(ctx.principal.accountId, organizationId, ctx.idempotencyKey, digest, id),
-      ctx.db.prepare("INSERT INTO volunteer_audit_events(id,organization_id,assignment_id,actor_account_id,session_id,request_id,action,created_at) VALUES(?,?,?,?,?,?,'assignment.create',?)").bind(ctx.ids.next(), organizationId, id, ctx.principal.accountId, ctx.principal.sessionId, ctx.requestId, ctx.clock.now()),
     ])
   } catch (error) {
     if ((error instanceof Stage0Error && error.code === 'conflict') || (error instanceof Error && (error.message.includes('volunteer_assignment_unavailable') || error.message.includes('UNIQUE constraint failed')))) {

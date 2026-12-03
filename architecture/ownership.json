@@ -109,6 +109,7 @@
         "src/cloudflare/stage0/errors.ts",
         "src/cloudflare/stage0/auth/contact.ts",
         "src/cloudflare/stage0/access/routes.ts",
+        "src/cloudflare/stage0/volunteer/portal-routes.ts",
         "src/cloudflare/stage0/giving/square-routes.ts",
         "src/cloudflare/stage0/giving/stripe-routes.ts",
         "src/cloudflare/stage0/giving/justgiving-routes.ts",
@@ -221,6 +222,7 @@
       "id": "backend-transport",
       "roots": [
         "src/cloudflare/stage0/access/routes.ts",
+        "src/cloudflare/stage0/volunteer/portal-routes.ts",
         "src/cloudflare/stage0/giving/square-routes.ts",
         "src/cloudflare/stage0/giving/stripe-routes.ts",
         "src/cloudflare/stage0/giving/justgiving-routes.ts",
