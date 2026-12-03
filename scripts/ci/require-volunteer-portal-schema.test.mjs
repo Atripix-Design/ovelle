@@ -24,6 +24,13 @@ test('hosted delivery checks invite, recruitment and notice migrations and place
     migrate('0030_volunteer_placement_notices.sql')
     assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
     db.exec("INSERT INTO d1_migrations(name) VALUES ('0030_volunteer_placement_notices.sql')")
+    const recordMigration = db.prepare('INSERT INTO d1_migrations(name) VALUES (?)')
+    for (const name of ['0031_volunteer_shift_series.sql', '0032_volunteer_group_bookings.sql', '0033_volunteer_import_batches.sql']) {
+      assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
+      migrate(name)
+      assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
+      recordMigration.run(name)
+    }
     assert.doesNotThrow(() => assertVolunteerPortalSchema(result()))
     db.exec(`DROP INDEX volunteer_portal_account_placement;
       CREATE INDEX volunteer_portal_account_placement ON volunteer_portal_invitations(organization_id, occurrence_id, account_id)
