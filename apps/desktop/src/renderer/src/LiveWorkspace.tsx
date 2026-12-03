@@ -556,7 +556,11 @@ export default function LiveWorkspace({ demo, demoToggle }: {
       if (result.signedIn) { setGuest(false); setSignedIn(true); }
       else setError("Account sign-in wasn’t completed. You can try again.");
     } catch (e) {
-      setError(message(e));
+      setError(
+        e instanceof Error && e.message.includes('Account sign-in is unavailable in this build')
+          ? 'Account sign-in is unavailable in this build.'
+          : 'Account sign-in couldn’t be completed. Please try again.',
+      );
     } finally {
       setMutating(false);
     }
