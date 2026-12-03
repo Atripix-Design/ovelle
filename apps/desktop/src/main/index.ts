@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isOpenOvelleUrl } from './app-link.js'
 import { registerDownloadHandlers } from './downloads.js'
+import { isAllowedDownloadLink, type DownloadEnvironment } from './download-policy.js'
 import { registerWorkflowHandlers } from './workflow-ipc.js'
 import { startDevelopmentUpdateGate } from './development-update-gate.js'
 import { developmentRestartSafetyScript } from './development-update-safety.js'
@@ -11,6 +12,7 @@ import { macFullScreenChanged } from '../contracts/window-chrome.js'
 const currentDir = dirname(fileURLToPath(import.meta.url))
 declare const __OVELLE_LIVE_URL__: string
 declare const __OVELLE_STAGE0_ORIGIN__: string
+declare const __OVELLE_DOWNLOAD_ENV__: DownloadEnvironment
 declare const __OVELLE_RELEASE_SHA__: string
 const liveURL = __OVELLE_LIVE_URL__
 const workflowEnabled=!liveURL && !process.env.ELECTRON_RENDERER_URL
@@ -49,9 +51,7 @@ function createWindow(): void {
   }
 
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (url === 'https://github.com/Atripix-Design/ovelle' || /^https:\/\/github\.com\/Atripix-Design\/ovelle\/releases\/download\/desktop-dev-[a-f0-9]{40}\/Ovelle-[\w.-]+-(?:mac-(?:arm64|x64)\.(?:dmg|zip)|win-x64\.exe)$/.test(url) || /^https:\/\/cdn\.dev\.ovelle\.org\/releases\/desktop\/Ovelle-[\w.-]+\.(?:dmg|zip|exe)(?:\?v=[\w.-]+)?$/.test(url)) {
-      void shell.openExternal(url)
-    }
+    if (isAllowedDownloadLink(url, __OVELLE_DOWNLOAD_ENV__)) void shell.openExternal(url)
     return { action: 'deny' }
   })
 
@@ -88,7 +88,7 @@ else void app.whenReady().then(() => {
   let hasPendingWorkflow = () => false
   if (!liveURL) {
     const rendererURL=process.env.ELECTRON_RENDERER_URL || new URL('../renderer/index.html', import.meta.url).href
-    registerDownloadHandlers(rendererURL)
+    registerDownloadHandlers(rendererURL, __OVELLE_DOWNLOAD_ENV__)
     // Native workflow authority belongs only to the bundled file renderer.
     if (workflowEnabled) hasPendingWorkflow = registerWorkflowHandlers(rendererURL,__OVELLE_STAGE0_ORIGIN__, app.isPackaged ? join(process.resourcesPath, 'migrations') : join(currentDir, '../../../../migrations'))
   }

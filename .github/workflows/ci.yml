@@ -67,6 +67,7 @@ jobs:
           ELECTRON_BUILDER_COMPRESSION_LEVEL: '1'
           VITE_RELEASE_SHA: ${{ github.sha }}
           OVELLE_STAGE0_ORIGIN: ${{ github.ref == 'refs/heads/development' && 'https://dev.ovelle.org' || '' }}
+          OVELLE_DOWNLOAD_ENV: ${{ github.ref == 'refs/heads/main' && 'production' || 'development' }}
         run: npm run package:all -w @ovelle/desktop
       - name: Verify local packages
         if: steps.prepare_desktop_packaging.outcome == 'success'
