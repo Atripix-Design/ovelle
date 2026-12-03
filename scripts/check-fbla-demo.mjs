@@ -206,6 +206,17 @@ try {
     assert.ok(seeded.submissions.filter(record => record.state === state).length >= 5, `Multiple ${state} submissions`)
   }
   assert.ok(seeded.submissions.every(record => seeded.volunteers.some(person => person.id === record.personId) && record.occurrenceId), 'All hours link to a seeded volunteer and shift')
+  for (const record of seeded.submissions) {
+    assert.equal(record.checkedInAt, record.occurrenceStart, `${record.name}'s attendance starts at the recorded shift`)
+    assert.equal(record.checkedOutAt - record.checkedInAt, 180 * 60_000, `${record.name}'s attendance spans three hours`)
+    assert.deepEqual([record.startAt, record.endAt], [record.checkedInAt, record.checkedOutAt], 'Reported hours use the historical attendance interval')
+  }
+  const historical = seeded.submissions.find(record => record.name === 'Amara Brooks' && record.title === 'Donation Intake' && record.state === 'approved')
+  assert.ok(historical && historical.checkedOutAt < Date.now(), 'Amara Brooks has an approved historical shift')
+  const approval = seeded.histories.flatMap(history => history.records).find(record => record.submissionId === historical.id)
+  assert.equal(approval?.approvedMinutes, 165)
+  assert.equal(approval.correctionPending, false)
+  assert.equal((historical.checkedOutAt - historical.checkedInAt) / 60_000 - historical.breakMinutes, approval.approvedMinutes)
   const nav = workspace.getByRole('navigation', { name: 'Workspace' })
   await nav.getByRole('button', { name: 'Schedule', exact: true }).click()
   const grid = workspace.getByRole('region', { name: 'Monthly schedule' })
@@ -505,6 +516,14 @@ try {
   await workspace.getByRole('button', { name: 'Pending', exact: true }).click()
   await workspace.getByRole('button', { name: 'Aaliyah Carter', exact: true }).first().click()
   await workspace.getByRole('button', { name: 'Pantry Packing', exact: true }).waitFor()
+  await workspace.getByRole('button', { name: 'Approved', exact: true }).click()
+  await workspace.locator('.workspace-record-list').getByRole('button', { name: 'Amara Brooks', exact: true }).click()
+  const detail = workspace.locator('.workspace-hours-detail')
+  const attendance = await page.evaluate(({ startAt, endAt }) =>
+    `${new Date(startAt).toLocaleString()} – ${new Date(endAt).toLocaleString()}`, historical)
+  const fact = label => detail.locator('dl > div').filter({ has: page.getByText(label, { exact: true }) })
+  await fact('Recorded attendance').getByText(attendance, { exact: true }).waitFor()
+  await fact('Approved').getByText('2 h 45 min', { exact: true }).waitFor()
   await page.getByRole('button', { name: 'Exit sample workspace' }).click()
   assert.equal(await page.getByLabel('Organization name').inputValue(), 'Keep this draft')
   await assert.rejects(page.evaluate(() => window.ovelleDemo.request({ operation: 'organizations' })), /Sample workspace is closed/)
