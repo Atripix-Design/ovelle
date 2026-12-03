@@ -1,3 +1,4 @@
+import { acknowledgeDocumentVersion, documentUploadBodyLimit, downloadDocumentVersion, listDocumentVersions, uploadDocumentVersion } from '../volunteer/documents'
 import { listGroupBookings, mutateGroupBooking } from '../volunteer/group-bookings'
 import { createGivingRecord, endGivingSchedule, listGivingRecords } from '../giving/records'
 import { getVolunteer, updateVolunteer, updateOccurrence } from '../volunteer/record-edits'
@@ -33,6 +34,7 @@ type Route = {kind:'giving';organizationId:string} | {kind:'giving-end';organiza
  | {kind:'person-create';organizationId:string}
  | {kind:'person-record';organizationId:string;personId:string}
  | {kind:'person-search';organizationId:string}
+ | {kind:'volunteer-documents';organizationId:string;personId:string;versionId?:string;acknowledge:boolean}
  | {kind:'volunteer-import';organizationId:string;action:'preview'|'commit'}
  | {kind:'readiness';organizationId:string}
  | {kind:'readiness-decision';organizationId:string}
@@ -70,6 +72,9 @@ type Route = {kind:'giving';organizationId:string} | {kind:'giving-end';organiza
  | {kind:'policies';organizationId:string} | {kind:'audit';organizationId:string}
  | {kind:'programs'|'locations';organizationId:string;resourceId?:string}
 function route(path:string):Route|null{
+ const documents=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-documents\/([^/]+)(?:\/([^/]+)(\/(?:acknowledge))?)?$/.exec(path)
+ if(documents)return {kind:'volunteer-documents',organizationId:segment(documents[1]),personId:segment(documents[2]),
+  versionId:documents[3]?segment(documents[3]):undefined,acknowledge:!!documents[4]}
  const volunteerImport=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-imports\/(preview|commit)$/.exec(path)
  if(volunteerImport)return {kind:'volunteer-import',organizationId:segment(volunteerImport[1]),action:volunteerImport[2] as 'preview'|'commit'}
  if(path==='/api/v1/organizations')return {kind:'create'}
@@ -196,6 +201,26 @@ export async function handleOrganizationRequest(ctx:RequestContext,request:Reque
    query(url,[])
    const command={...ctx,principal,idempotencyKey:request.headers.get('Idempotency-Key')??''}
    return authResponse(ctx,await mutateGroupBooking(command,matched.organizationId,matched.occurrenceId,matched.action,matched.bookingId,await boundedJsonBody(request,4096)),matched.action==='reserve'||matched.action==='assign'?201:200)
+  }
+  if(matched.kind==='volunteer-documents'){
+   if(transport!=='desktop')return authResponse(ctx,{error:'not_found'},404)
+   const {organizationId,personId,versionId,acknowledge}=matched
+   const methods=versionId?[acknowledge?'POST':'GET']:['GET','POST']
+   if(!methods.includes(request.method))return authResponse(ctx,{error:'method_not_allowed'},405,{Allow:methods.join(', ')})
+   const principal=await authenticateRequest(ctx,request,transport)
+   const fields=['programId','locationId']
+   if(request.method==='GET'){
+    const {programId,locationId}=query(url,fields)
+    const scope={organizationId,personId,programId,locationId}
+    return authResponse(ctx,versionId?await downloadDocumentVersion(ctx,principal,scope,versionId):await listDocumentVersions(ctx,principal,scope))
+   }
+   query(url,[])
+   const input=exactObject(await boundedJsonBody(request,acknowledge?2048:documentUploadBodyLimit),
+    acknowledge?fields:[...fields,'title','data','replaces'],true)
+   const scope={organizationId,personId,programId:input.programId as string,locationId:input.locationId as string}
+   const command={...ctx,principal,idempotencyKey:request.headers.get('Idempotency-Key')??''}
+   return versionId?authResponse(ctx,await acknowledgeDocumentVersion(command,scope,versionId)):
+    authResponse(ctx,await uploadDocumentVersion(command,scope,input),201)
   }
   if(matched.kind==='volunteer-import'){
    if(transport!=='desktop')return authResponse(ctx,{error:'not_found'},404)

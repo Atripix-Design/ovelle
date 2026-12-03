@@ -1,6 +1,6 @@
 import type { AccountProfile } from '../contracts/workflow.js'
 import type { ApprovalOpener } from './handoff.js'
-type Spec = {path:string; method:'GET'|'POST'|'PATCH'; query?:string[]; optionalQuery?:string[]; body?:string[]; optionalBody?:string[]}
+type Spec = {path:string; method:'GET'|'POST'|'PATCH'; query?:string[]; optionalQuery?:string[]; body?:string[]; optionalBody?:string[]; maxBodyBytes?:number}
 const scoped=['programId','locationId']
 const identity=[...scoped,'occurrenceId','roleId','personId']
 const specs:Record<string,Spec>={
@@ -29,6 +29,10 @@ const specs:Record<string,Spec>={
   updateProgram:{path:'/organizations/:organizationId/programs/:programId',method:'PATCH',body:['name','expectedVersion']},
   updateLocation:{path:'/organizations/:organizationId/locations/:locationId',method:'PATCH',body:['name','expectedVersion']},
   volunteer:{path:'/organizations/:organizationId/volunteers/:personId',method:'GET',query:scoped},
+  volunteerDocuments:{path:'/organizations/:organizationId/volunteer-documents/:personId',method:'GET',query:scoped},
+  downloadVolunteerDocument:{path:'/organizations/:organizationId/volunteer-documents/:personId/:versionId',method:'GET',query:scoped},
+  uploadVolunteerDocument:{path:'/organizations/:organizationId/volunteer-documents/:personId',method:'POST',body:[...scoped,'title','data','replaces'],maxBodyBytes:352_000},
+  acknowledgeVolunteerDocument:{path:'/organizations/:organizationId/volunteer-documents/:personId/:versionId/acknowledge',method:'POST',body:scoped},
   updateVolunteer:{path:'/organizations/:organizationId/volunteers/:personId',method:'PATCH',body:[...scoped,'displayName','expectedName']},
   updateOccurrence:{path:'/organizations/:organizationId/volunteer-occurrences/:occurrenceId',method:'PATCH',body:[...scoped,'title','startsAt','endsAt','capacity','expectedTitle','expectedStartsAt','expectedEndsAt','expectedCapacity']},
   createShiftSeries:{path:'/organizations/:organizationId/volunteer-series',method:'POST',body:[...scoped,'title','startsAt','endsAt','capacity','count']},
@@ -228,7 +232,7 @@ export function createWorkflowService(options:{origin:string;openApproval:Approv
         }else if(v!==null && typeof v!=='string' && typeof v!=='boolean' && !(typeof v==='number' && Number.isSafeInteger(v)))throw invalid()
         data[name]=v
       }
-      body=JSON.stringify(data);if(Buffer.byteLength(body)>(operation==='createOrganization'?1_500_000:16_384))throw invalid()
+      body=JSON.stringify(data);if(Buffer.byteLength(body)>(spec.maxBodyBytes ?? (operation==='createOrganization'?1_500_000:16_384)))throw invalid()
       headers['Content-Type']='application/json';if(needsIdempotency)headers['Idempotency-Key']=input.idempotencyKey as string
     }
     const current=active();if(!current)throw new Error('Sign in required')

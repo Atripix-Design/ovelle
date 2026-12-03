@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { access, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
+import { access, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
@@ -330,6 +330,34 @@ try {
   await page.getByRole('button', { name: 'Review new volunteer' }).click()
   await page.getByRole('button', { name: 'Confirm new volunteer' }).click()
   await page.getByRole('heading', { name: 'Local Volunteer', exact: true }).waitFor()
+  const documents = page.getByRole('region', { name: 'Private documents' })
+  await documents.getByRole('button', { name: 'Add document' }).press('Enter')
+  await documents.getByLabel('Document title').fill('Volunteer agreement')
+  const originalPDF = Buffer.from('%PDF-1.4\n% guest Electron fixture\n%%EOF\n')
+  await documents.getByLabel('Private PDF', { exact: true }).setInputFiles({
+    name: 'synthetic.pdf', mimeType: 'application/pdf', buffer: originalPDF,
+  })
+  await documents.getByRole('button', { name: 'Save version' }).press('Enter')
+  await documents.getByText('Version 1', { exact: false }).waitFor()
+  const savedPDF = join(userData, 'reviewed-fixture.pdf')
+  await app.evaluate(({ BrowserWindow }, path) => {
+    BrowserWindow.getAllWindows()[0].webContents.session.once('will-download', (_event, item) => item.setSavePath(path))
+  }, savedPDF)
+  await documents.getByRole('button', { name: 'Download Volunteer agreement version 1' }).press('Enter')
+  await documents.getByRole('button', { name: 'Acknowledge review' }).press('Enter')
+  await documents.getByRole('button', { name: 'Confirm review' }).press('Enter')
+  await documents.getByText('Review acknowledged', { exact: true }).waitFor()
+  await documents.getByRole('button', { name: 'Add version' }).press('Enter')
+  await documents.getByLabel('Private PDF', { exact: true }).setInputFiles({
+    name: 'synthetic-next.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n% adjusted guest fixture\n%%EOF\n'),
+  })
+  await documents.getByRole('button', { name: 'Save version' }).press('Enter')
+  const replacement = documents.getByRole('listitem').filter({ hasText: 'Version 2' })
+  await replacement.getByText('Awaiting review', { exact: true }).waitFor()
+  await documents.getByRole('listitem').filter({ hasText: 'Version 1' }).getByText('Review acknowledged', { exact: true }).waitFor()
+  assert.deepEqual(await readFile(savedPDF), originalPDF)
+  console.log('Private volunteer documents passed in guest Electron, including download and version-specific review.')
+
   await page.getByRole('button', { name: 'Edit volunteer', exact: true }).click()
   await page.getByLabel('Volunteer name').fill('Local Volunteer Updated')
   await page.getByRole('button', { name: 'Save changes', exact: true }).click()
