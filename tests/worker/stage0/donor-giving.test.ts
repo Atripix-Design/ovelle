@@ -1,4 +1,6 @@
 import { expect, it } from 'vitest'
+import type { SendEmail } from '@cloudflare/workers-types'
+import productionWorker from '../../../src/cloudflare/worker-production'
 import { databaseFixture } from './database'
 import { issueSession } from '../../../src/cloudflare/stage0/auth/sessions'
 import { createStage0Backend } from '../../../src/cloudflare/stage0/backend'
@@ -187,11 +189,49 @@ it('reconciles two paid gifts, an out-of-order refund and account-owned cancella
     ],
     checkout: [],
   })
+  // Stripe can settle an already-started payment after cancellation. Keep that
+  // financial fact while the recurring commitment stays ended.
+  invoices.set('in_flight', { object: 'invoice', livemode: false, currency: 'usd', id: 'in_flight',
+    parent: { type: 'subscription_details', subscription_details: { metadata: subscription.metadata } } })
+  expect((await signed('late_paid', 'invoice_payment.paid', paid('in_flight', 'pi_inflight', monthly.amount))).status).toBe(200)
+  const afterLatePayment = await (await request('/history')).json() as { payments: Array<{ id: string }>; commitments: unknown }
+  expect(afterLatePayment.payments.map(payment => payment.id)).toContain('pi_inflight')
+  expect(afterLatePayment.commitments).toEqual([
+    expect.objectContaining({ id: recurringId, status: 'canceled', nextPaymentAt: null }),
+  ])
   expect(await execute("SELECT count(*) AS n FROM organization_memberships WHERE account_id='donor'").first('n')).toBe(0)
   expect((await listGivingRecords(ctx, owner.principal, 'org-a')).donorPayments).toEqual([
     expect.objectContaining({ id: 'pi_once', supporter: 'Donor', refunded: 700 }),
     expect.objectContaining({ id: 'pi_monthly', supporter: 'Donor', refunded: 0 }),
+    expect.objectContaining({ id: 'pi_inflight', supporter: 'Donor', refunded: 0 }),
   ])
   expect(JSON.stringify(await listGivingRecords(ctx, owner.principal, 'org-a'))).not.toContain('invoice.stripe.com')
   await expect(listGivingRecords(ctx, donor.principal, 'org-a')).rejects.toThrow('not_found')
+})
+
+it('admits the protected donation routes from the fixed production Worker', async () => {
+  const { ctx, db } = await databaseFixture()
+  ctx.clock.now = Date.now
+  const donor = await issueSession(ctx, { accountId: 'b', method: 'passkey' }, 'browser')
+  const productionOrigin = 'https://ovelle.org'
+  const settings = {
+    ...flags, APP_ENV: 'production', DONOR_STRIPE_KEY: key.replace('rk_test_', 'rk_live_'),
+    DB: db, AUTH_EMAIL: { send: async () => ({ messageId: 'fixture' }) } as unknown as SendEmail,
+    AUTH_ORIGIN: productionOrigin, AUTH_RP_ID: 'ovelle.org', AUTH_EMAIL_FROM: 'accounts@mail.ovelle.org',
+    AUTH_ADMISSION_KEY: btoa(String.fromCharCode(...new Uint8Array(32).fill(29))).replaceAll('=', ''),
+    TURNSTILE_SITE_KEY: 'fixture-public', TURNSTILE_SECRET_KEY: 'fixture-secret',
+    ASSETS: { fetch: async () => new Response('asset') }, STORAGE: {}, R2_ACCOUNT_ID: 'fixture', R2_BUCKET_NAME: 'fixture',
+  }
+  function get(path: string, token: string | null, collect = true) {
+    const request = new Request(productionOrigin + '/api/v1/giving' + path, {
+      headers: { 'CF-Connecting-IP': '192.0.2.9', ...(token ? { Cookie: `__Host-ovelle_session=${token}` } : {}) },
+    })
+    Object.defineProperty(request, 'cf', { value: { colo: 'TST' } })
+    return productionWorker.fetch(request as Parameters<typeof productionWorker.fetch>[0],
+      { ...settings, DONOR_STRIPE_COLLECTION_ENABLED: String(collect) })
+  }
+  expect((await get('/funds/test-fund', null)).status).toBe(200)
+  expect((await get('/funds/test-fund', null, false)).status).toBe(404)
+  expect((await get('/history', null)).status).toBe(401)
+  expect(await (await get('/history', donor.token, false)).json()).toEqual({ payments: [], commitments: [], checkout: [] })
 })
