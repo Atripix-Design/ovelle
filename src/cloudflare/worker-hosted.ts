@@ -22,6 +22,7 @@ function workflowPath(path: string): boolean {
   if (path === '/api/v1/volunteer/group-bookings' || /^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-groups\/[^/]+(?:\/[^/]+\/(?:assign|release|leader))?$/.test(path)) return true
   if (/^\/api\/v1\/volunteer\/(?:updates|placements\/[^/]+\/calendar)$/.test(path)) return true
   if (/^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-series(?:\/[^/]+\/reschedule)?$/.test(path)) return true
+  if (/^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-imports\/(?:preview|commit)$/.test(path)) return true
   if (/^\/api\/v1\/invitations\/(preview|accept)$/.test(path)) return true
   if (/^\/api\/v1\/native\/organizations\/[^/]+\/(?:invitations(?:\/[^/]+(?:\/(?:resend|revoke))?)?|memberships(?:\/[^/]+(?:\/(?:grants|volunteer-grants|revoke))?)?)$/.test(path)) return true
   if (path === '/api/v1/giving/connections/square/callback' || /^\/api\/v1\/native\/organizations\/[^/]+\/giving\/connections\/square\/(status|preview|start|revoke|link|unlink)$/.test(path)) return true

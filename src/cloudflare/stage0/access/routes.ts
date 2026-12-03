@@ -13,6 +13,7 @@ import {reviewHours,listHours,listServiceHistory,submitHours} from '../volunteer
 import { readParticipationReport } from '../volunteer/participation-report'
 import { explainParticipationReport, type ReportExplanationProvider } from '../volunteer/participation-explanation'
 import {createVolunteer,listVolunteers} from '../volunteer/people'
+import { commitVolunteerImport, previewVolunteerImport } from '../volunteer/import-volunteers'
 import {listReadiness,decideReadiness,openReadiness} from '../volunteer/readiness'
 import {readRoster} from '../volunteer/roster'
 import {listSchedule,getOccurrence,createOccurrence,createRole,publishOccurrence} from '../volunteer/schedule'
@@ -32,6 +33,7 @@ type Route = {kind:'giving';organizationId:string} | {kind:'giving-end';organiza
  | {kind:'person-create';organizationId:string}
  | {kind:'person-record';organizationId:string;personId:string}
  | {kind:'person-search';organizationId:string}
+ | {kind:'volunteer-import';organizationId:string;action:'preview'|'commit'}
  | {kind:'readiness';organizationId:string}
  | {kind:'readiness-decision';organizationId:string}
  | {kind:'criterion-evidence';organizationId:string}
@@ -68,6 +70,8 @@ type Route = {kind:'giving';organizationId:string} | {kind:'giving-end';organiza
  | {kind:'policies';organizationId:string} | {kind:'audit';organizationId:string}
  | {kind:'programs'|'locations';organizationId:string;resourceId?:string}
 function route(path:string):Route|null{
+ const volunteerImport=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-imports\/(preview|commit)$/.exec(path)
+ if(volunteerImport)return {kind:'volunteer-import',organizationId:segment(volunteerImport[1]),action:volunteerImport[2] as 'preview'|'commit'}
  if(path==='/api/v1/organizations')return {kind:'create'}
  const giving=/^\/api\/v1\/organizations\/([^/]+)\/giving$/.exec(path)
  if(giving)return {kind:'giving',organizationId:segment(giving[1])}
@@ -192,6 +196,18 @@ export async function handleOrganizationRequest(ctx:RequestContext,request:Reque
    query(url,[])
    const command={...ctx,principal,idempotencyKey:request.headers.get('Idempotency-Key')??''}
    return authResponse(ctx,await mutateGroupBooking(command,matched.organizationId,matched.occurrenceId,matched.action,matched.bookingId,await boundedJsonBody(request,4096)),matched.action==='reserve'||matched.action==='assign'?201:200)
+  }
+  if(matched.kind==='volunteer-import'){
+   if(transport!=='desktop')return authResponse(ctx,{error:'not_found'},404)
+   if(request.method!=='POST')return authResponse(ctx,{error:'method_not_allowed'},405,{Allow:'POST'})
+   query(url,[])
+   const principal=await authenticateRequest(ctx,request,transport)
+   const fields=['programId','locationId','csv']
+   const preview=matched.action==='preview'
+   const parsed=exactObject(await boundedJsonBody(request,16_384),preview?fields:[...fields,'previewDigest'],true)
+   const command={...ctx,principal,idempotencyKey:request.headers.get('Idempotency-Key')??''}
+   const response=await (preview?previewVolunteerImport:commitVolunteerImport)(command,{...parsed,organizationId:matched.organizationId})
+   return authResponse(ctx,response,preview?200:201)
   }
   if(matched.kind==='participation-explanation'){
    if(request.method!=='POST')return authResponse(ctx,{error:'method_not_allowed'},405,{Allow:'POST'})

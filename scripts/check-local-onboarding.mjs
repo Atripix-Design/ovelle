@@ -337,6 +337,45 @@ try {
   await page.getByRole('button', { name: 'Back', exact: true }).click()
   await page.getByRole('list', { name: 'Volunteer directory' }).getByText('Local Volunteer Updated').waitFor()
   assert.equal(await page.getByRole('navigation', { name: 'Volunteers views' }).count(), 0)
+  async function openImports() {
+    await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Administration' }).click()
+    await page.getByRole('button', { name: 'Data operations', exact: true }).click()
+    await page.getByRole('button', { name: 'Imports', exact: true }).click()
+  }
+  const importedNames = ['Harper Vale', 'Milo Pine', 'Ng, Sky']
+  const inputFile = { name: 'volunteers.csv', mimeType: 'text/csv', buffer: Buffer.from('display_name\nHarper Vale\nMilo Pine\n"Ng, Sky"') }
+  await openImports()
+  await page.getByLabel('Volunteer CSV', { exact: true }).setInputFiles(inputFile)
+  const importButton = page.getByRole('button', { name: 'Import volunteers', exact: true })
+  assert.equal(await importButton.isEnabled(), false)
+  await page.getByRole('button', { name: 'Preview import', exact: true }).click()
+  await page.getByRole('heading', { name: 'Import review' }).waitFor()
+  for (const name of importedNames) await page.getByText(name, { exact: true }).waitFor()
+  for (const width of [640, 1920]) {
+    await page.setViewportSize({ width, height: 760 })
+    const panel = page.getByRole('region', { name: 'Volunteer CSV import' })
+    assert.ok(await panel.evaluate(element => element.scrollWidth <= element.clientWidth + 1))
+  }
+  await page.setViewportSize({ width: 1100, height: 760 })
+  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Volunteers' }).click()
+  await page.getByRole('list', { name: 'Volunteer directory' }).getByText('Local Volunteer Updated').waitFor()
+  for (const name of importedNames) assert.equal(await page.getByText(name, { exact: true }).count(), 0)
+  await openImports()
+  await page.getByLabel('Volunteer CSV', { exact: true }).setInputFiles(inputFile)
+  await page.getByRole('button', { name: 'Preview import', exact: true }).click()
+  await page.getByRole('heading', { name: 'Import review' }).waitFor()
+  await importButton.focus()
+  await importButton.press('Enter')
+  await page.getByText('3 volunteers imported into the selected directory.', { exact: true }).waitFor()
+  await page.getByLabel('Volunteer CSV', { exact: true }).setInputFiles(inputFile)
+  await page.getByRole('button', { name: 'Preview import', exact: true }).click()
+  await page.getByText('This batch already imported 3 volunteers into the selected directory.', { exact: true }).waitFor()
+  assert.equal(await importButton.isEnabled(), false)
+  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Volunteers' }).click()
+  for (const name of importedNames) {
+    await page.getByRole('list', { name: 'Volunteer directory' }).getByText(name, { exact: true }).waitFor()
+    assert.equal(await page.getByRole('list', { name: 'Volunteer directory' }).getByText(name, { exact: true }).count(), 1)
+  }
   await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Service hours' }).click()
   await page.getByText('No hours to review', { exact: true }).waitFor()
   await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Schedule' }).click()

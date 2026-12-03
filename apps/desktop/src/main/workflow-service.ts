@@ -60,6 +60,8 @@ const specs:Record<string,Spec>={
   corrections:{path:'/organizations/:organizationId/volunteer-corrections',method:'GET',query:scoped,optionalQuery:['cursor']},
   participationExplanation:{path:'/organizations/:organizationId/volunteer-participation-report/explain',method:'POST',body:[...scoped,'from','until']},
   participationReport:{path:'/organizations/:organizationId/volunteer-participation-report',method:'GET',query:[...scoped,'from','until','filter']},
+  previewVolunteerImport:{path:'/organizations/:organizationId/volunteer-imports/preview',method:'POST',body:[...scoped,'csv']},
+  commitVolunteerImport:{path:'/organizations/:organizationId/volunteer-imports/commit',method:'POST',body:[...scoped,'csv','previewDigest']},
   serviceHistory:{path:'/organizations/:organizationId/volunteer-service-history',method:'GET',query:scoped,optionalQuery:['personId','cursor']},
   volunteers:{path:'/organizations/:organizationId/volunteers',method:'GET',query:scoped,optionalQuery:['cursor']},
   searchVolunteers:{path:'/organizations/:organizationId/volunteers/search',method:'POST',body:[...scoped,'search'],optionalBody:['cursor']},
@@ -204,7 +206,7 @@ export function createWorkflowService(options:{origin:string;openApproval:Approv
     const input=value as Record<string,unknown>,operation=input.operation
     if(typeof operation!=='string' || !Object.hasOwn(specs,operation))throw invalid()
     const spec=specs[operation],pathKeys=[...spec.path.matchAll(/:([A-Za-z]+)/g)].map(match=>match[1])
-    const needsIdempotency=spec.method!=='GET' && !['searchVolunteers','participationExplanation'].includes(operation)
+    const needsIdempotency=spec.method!=='GET' && !['searchVolunteers','participationExplanation','previewVolunteerImport'].includes(operation)
     const required=[...pathKeys,...(spec.query??[]),...(spec.body??[]),...(needsIdempotency?['idempotencyKey']:[])]
     const allowed=new Set(['operation',...required,...(spec.optionalQuery??[]),...(spec.optionalBody??[])])
     if(Object.keys(input).some(k=>!allowed.has(k)) || required.some(k=>!Object.hasOwn(input,k) || input[k]===undefined))throw invalid()
