@@ -5,7 +5,6 @@
 
 Ovelle is being built to help nonprofit teams organize volunteers and the work they do. Its desktop application, website, shared interface, and cloud backend live together in this repository. The intended scope includes volunteer records, scheduling, attendance, communications, and reporting; the feature list describes the planned modules in detail.
 
-> **Project status:** Ovelle is under active development. The website and desktop foundation are implemented, and a development-only backend exposes selected account and volunteer workflow routes. Planned features and locally tested security services should not be assumed to be available end to end in production. See the development workflow surface and backend status for evidence and limitations.
 
 ## Walkthrough
 
