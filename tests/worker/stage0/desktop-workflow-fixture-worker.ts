@@ -16,7 +16,7 @@ export default {
    const issued=await issueSession({db:env.DB,config:loadStage0Config(settings),clock:{now:Date.now},ids:{next:()=>crypto.randomUUID()},requestId:crypto.randomUUID(),mailer:{async send(){throw new Error('not used')}}},{accountId:selected,method:'passkey'},transport)
    return Response.json({token:issued.token,csrfToken:issued.csrfToken})
   }
-  const app=createStage0Backend(settings,{db:env.DB,email:{async send(){throw new Error('no outbound mail')}}})
+  const app=createStage0Backend(settings,{db:env.DB,recognitionEmailAvailable:true,email:{async send(){throw new Error('no outbound mail')}}})
   return app.fetch(request,'127.0.0.1')
  }
 }

@@ -9,10 +9,10 @@ import { segment } from '../http/input'
 import { authResponse } from '../http/response'
 import { exportPlacementCalendar } from './placement-calendar'
 import { listPlacementNotices } from './placement-notices'
-import { setVolunteerEmailPreference, volunteerEmailPreferences } from './placement-email-preferences'
+import { recognitionEmailPreference, setRecognitionEmailPreference, setVolunteerEmailPreference, volunteerEmailPreferences } from './placement-email-preferences'
 import { acceptPortalInvite, createPortalInvite, listPortalPlacements, previewPortalInvite, submitPortalHours } from './portal'
 
-export async function handleVolunteerPortal(ctx: RequestContext, request: Request, transport: Principal['transport'], emailAvailable = false) {
+export async function handleVolunteerPortal(ctx: RequestContext, request: Request, transport: Principal['transport'], emailAvailable = false, recognitionAvailable = false) {
   const path = new URL(request.url).pathname
   const native = /^\/api\/v1\/organizations\/([^/]+)\/volunteer-invitations$/.exec(path)
   const recruitment = /^\/api\/v1\/organizations\/([^/]+)\/volunteer-recruitment\/([^/]+)\/(overview|listing)$/.exec(path)
@@ -20,7 +20,8 @@ export async function handleVolunteerPortal(ctx: RequestContext, request: Reques
   const opportunities = path === '/api/v1/volunteer/opportunities'
   const applications = path === '/api/v1/volunteer/applications'
   const updates = path === '/api/v1/volunteer/updates'
-  const preferences = path === '/api/v1/volunteer/email-preferences'
+  const appreciation = path === '/api/v1/volunteer/recognition-preference'
+  const preferences = appreciation || path === '/api/v1/volunteer/email-preferences'
   const calendar = /^\/api\/v1\/volunteer\/placements\/([^/]+)\/calendar$/.exec(path)
   const hours = /^\/api\/v1\/volunteer\/placements\/([^/]+)\/hours$/.exec(path)
   const invite = /^\/api\/v1\/volunteer\/invitation\/(preview|accept)$/.exec(path)
@@ -40,7 +41,7 @@ export async function handleVolunteerPortal(ctx: RequestContext, request: Reques
   if (applications) return authResponse(ctx, { applications: await getOwnApplications(command) })
   if (groups) return authResponse(ctx, await listLedGroupBookings(command))
   if (updates) return authResponse(ctx, { updates: await listPlacementNotices(command) })
-  if (preferences && request.method === 'GET') return authResponse(ctx, await volunteerEmailPreferences(command, emailAvailable))
+  if (preferences && request.method === 'GET') return authResponse(ctx, appreciation ? await recognitionEmailPreference(command, recognitionAvailable) : await volunteerEmailPreferences(command, emailAvailable))
   if (calendar) return new Response(await exportPlacementCalendar(command, segment(calendar[1])), {
     headers: {
       'Content-Type': 'text/calendar; charset=utf-8',
@@ -50,7 +51,7 @@ export async function handleVolunteerPortal(ctx: RequestContext, request: Reques
   const body = await boundedJsonBody(request, 4096)
   if (preferences) {
     const { enabled } = exactObject(body, ['enabled'], true)
-    return authResponse(ctx, await setVolunteerEmailPreference(command, enabled, emailAvailable))
+    return authResponse(ctx, appreciation ? await setRecognitionEmailPreference(command, enabled, recognitionAvailable) : await setVolunteerEmailPreference(command, enabled, emailAvailable))
   }
   if (opportunity) {
     exactObject(body, [], true)

@@ -71,6 +71,12 @@ export function emailPreferences() { return request<VolunteerEmailPreference>('/
 export function updateEmailPreference(csrf: string, enabled: boolean) {
   return request<VolunteerEmailPreference>('/email-preferences', csrf, { enabled })
 }
+export function getRecognitionPreference() {
+  return request<{ available: boolean; enabled: boolean }>('/recognition-preference')
+}
+export function setRecognitionPreference(csrf: string, enabled: boolean) {
+  return request<{ available: boolean; enabled: boolean }>('/recognition-preference', csrf, { enabled })
+}
 export type LedGroupBooking = {
   id: string
   name: string

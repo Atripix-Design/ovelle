@@ -14,7 +14,13 @@ export async function volunteerEmailPreferences(ctx: CommandContext, available: 
   return { available, enabled: recipient !== null, activity }
 }
 
-export async function setVolunteerEmailPreference(ctx: CommandContext, enabled: unknown, available: boolean) {
+const preferenceTables = {
+  updates: { preference: 'volunteer_email_preferences', outbox: 'volunteer_email_outbox' },
+  recognition: { preference: 'volunteer_recognition_preferences', outbox: 'volunteer_recognition_outbox' },
+} as const
+
+async function setEmailConsent(ctx: CommandContext, enabled: unknown, available: boolean, purpose: keyof typeof preferenceTables) {
+  const { preference, outbox } = preferenceTables[purpose]
   if (typeof enabled !== 'boolean') throw new Stage0Error('invalid_input')
   if (enabled && !available) throw new Stage0Error('configuration')
   const accountId = ctx.principal.accountId
@@ -22,8 +28,8 @@ export async function setVolunteerEmailPreference(ctx: CommandContext, enabled: 
   const session = liveSessionCondition(ctx.principal, now)
   if (!enabled) {
     await guardedBatch(ctx, session.sql, session.values, [
-      ctx.db.prepare('DELETE FROM volunteer_email_preferences WHERE account_id=?').bind(accountId),
-      ctx.db.prepare(`UPDATE volunteer_email_outbox SET state='skipped',updated_at=?
+      ctx.db.prepare(`DELETE FROM ${preference} WHERE account_id=?`).bind(accountId),
+      ctx.db.prepare(`UPDATE ${outbox} SET state='skipped',updated_at=?
         WHERE recipient_account_id=? AND state IN ('queued','retry')`).bind(now, accountId),
     ])
   } else {
@@ -34,12 +40,30 @@ export async function setVolunteerEmailPreference(ctx: CommandContext, enabled: 
     deliveryMailbox(recipient)
     await guardedBatch(ctx, `(${session.sql}) AND EXISTS(SELECT 1 FROM accounts WHERE id=? AND email=?
       AND email_verified_at IS NOT NULL AND disabled_at IS NULL)`, [...session.values, accountId, recipient], [
-      ctx.db.prepare(`INSERT INTO volunteer_email_preferences (account_id,preference_id,recipient_email,opted_in_at)
+      ctx.db.prepare(`INSERT INTO ${preference} (account_id,preference_id,recipient_email,opted_in_at)
         VALUES (?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET preference_id=excluded.preference_id,
         recipient_email=excluded.recipient_email,opted_in_at=excluded.opted_in_at
-        WHERE volunteer_email_preferences.recipient_email<>excluded.recipient_email`)
+        WHERE ${preference}.recipient_email<>excluded.recipient_email`)
         .bind(accountId, ctx.ids.next(), recipient, now),
     ])
   }
+}
+
+export async function setVolunteerEmailPreference(ctx: CommandContext, enabled: unknown, available: boolean) {
+  await setEmailConsent(ctx, enabled, available, 'updates')
   return volunteerEmailPreferences(ctx, available)
+}
+
+export async function recognitionEmailPreference(ctx: CommandContext, available: boolean) {
+  const session = liveSessionCondition(ctx.principal, ctx.clock.now())
+  const consent = await ctx.db.prepare(`SELECT 1 FROM volunteer_recognition_preferences p JOIN accounts a
+    ON a.id=p.account_id AND a.email=p.recipient_email
+    WHERE p.account_id=? AND a.disabled_at IS NULL AND a.email_verified_at IS NOT NULL AND (${session.sql})`)
+    .bind(ctx.principal.accountId, ...session.values).first()
+  return { available, enabled: consent !== null }
+}
+
+export async function setRecognitionEmailPreference(ctx: CommandContext, enabled: unknown, available: boolean) {
+  await setEmailConsent(ctx, enabled, available, 'recognition')
+  return recognitionEmailPreference(ctx, available)
 }

@@ -1,3 +1,4 @@
+import { queueRecognition, readRecognition } from '../volunteer/recognition'
 import { acknowledgeDocumentVersion, documentUploadBodyLimit, downloadDocumentVersion, listDocumentVersions, uploadDocumentVersion } from '../volunteer/documents'
 import { listGroupBookings, mutateGroupBooking, type GroupBookingOperation } from '../volunteer/group-bookings'
 import { createGivingRecord, endGivingSchedule, listGivingRecords } from '../giving/records'
@@ -36,6 +37,7 @@ type Route = {kind:'giving';organizationId:string} | {kind:'giving-end';organiza
  | {kind:'person-record';organizationId:string;personId:string}
  | {kind:'person-search';organizationId:string}
  | {kind:'volunteer-documents';organizationId:string;personId:string;versionId?:string;acknowledge:boolean}
+ | {kind:'volunteer-recognition';organizationId:string;personId:string}
  | {kind:'volunteer-import';organizationId:string;action:'preview'|'commit'}
  | {kind:'readiness';organizationId:string}
  | {kind:'readiness-decision';organizationId:string}
@@ -77,6 +79,8 @@ function route(path:string):Route|null{
  const documents=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-documents\/([^/]+)(?:\/([^/]+)(\/(?:acknowledge))?)?$/.exec(path)
  if(documents)return {kind:'volunteer-documents',organizationId:segment(documents[1]),personId:segment(documents[2]),
   versionId:documents[3]?segment(documents[3]):undefined,acknowledge:!!documents[4]}
+ const recognition=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-recognition\/([^/]+)$/.exec(path)
+ if(recognition)return {kind:'volunteer-recognition',organizationId:segment(recognition[1]),personId:segment(recognition[2])}
  const volunteerImport=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-imports\/(preview|commit)$/.exec(path)
  if(volunteerImport)return {kind:'volunteer-import',organizationId:segment(volunteerImport[1]),action:volunteerImport[2] as 'preview'|'commit'}
  if(path==='/api/v1/organizations')return {kind:'create'}
@@ -175,7 +179,7 @@ function page(values:Record<string,string>):PageInput{
  * reuse guarded domain commands; a client-selected organization or read filter
  * cannot supply a role or broaden a mutation's required scope.
  */
-export async function handleOrganizationRequest(ctx:RequestContext,request:Request,transport:Principal['transport'],reportExplanation?:ReportExplanationProvider, participationAssistant?:ParticipationAssistantProvider):Promise<Response>{
+export async function handleOrganizationRequest(ctx:RequestContext,request:Request,transport:Principal['transport'],reportExplanation?:ReportExplanationProvider, participationAssistant?:ParticipationAssistantProvider, recognitionAvailable=false):Promise<Response>{
  try{
   const url=new URL(request.url),matched=route(url.pathname)
   if(!matched || ((matched.kind==='participation-report' || matched.kind==='participation-explanation' || matched.kind==='participation-assistant') && transport!=='desktop'))return authResponse(ctx,{error:'not_found'},404)
@@ -203,6 +207,22 @@ export async function handleOrganizationRequest(ctx:RequestContext,request:Reque
    query(url,[])
    const command={...ctx,principal,idempotencyKey:request.headers.get('Idempotency-Key')??''}
    return authResponse(ctx,await mutateGroupBooking(command,matched.organizationId,matched.occurrenceId,matched.action,matched.bookingId,await boundedJsonBody(request,4096)),['reserve','assign','admit','signup-link'].includes(matched.action)?201:200)
+  }
+  if(matched.kind==='volunteer-recognition'){
+   if(transport!=='desktop')return authResponse(ctx,{error:'not_found'},404)
+   if(request.method!=='GET'&&request.method!=='POST')return authResponse(ctx,{error:'method_not_allowed'},405,{Allow:'GET, POST'})
+   const principal=await authenticateRequest(ctx,request,transport)
+   const {organizationId,personId}=matched
+   const fields=['programId','locationId']
+   if(request.method==='GET'){
+    const {programId,locationId}=query(url,fields)
+    return authResponse(ctx,await readRecognition(ctx,principal,{organizationId,personId,programId,locationId},recognitionAvailable))
+   }
+   query(url,[])
+   const {programId,locationId,hours}=exactObject(await boundedJsonBody(request,2048),[...fields,'hours'],true)
+   const command={...ctx,principal,idempotencyKey:request.headers.get('Idempotency-Key')??''}
+   return authResponse(ctx,await queueRecognition(command,{organizationId,personId,
+    programId:programId as string,locationId:locationId as string},hours,recognitionAvailable))
   }
   if(matched.kind==='volunteer-documents'){
    if(transport!=='desktop')return authResponse(ctx,{error:'not_found'},404)

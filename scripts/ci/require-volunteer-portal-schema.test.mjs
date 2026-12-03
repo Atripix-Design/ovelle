@@ -25,7 +25,7 @@ test('hosted delivery checks volunteer workflow migrations and schema protection
     assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
     db.exec("INSERT INTO d1_migrations(name) VALUES ('0030_volunteer_placement_notices.sql')")
     const recordMigration = db.prepare('INSERT INTO d1_migrations(name) VALUES (?)')
-    for (const name of ['0031_volunteer_shift_series.sql', '0032_volunteer_group_bookings.sql', '0033_volunteer_import_batches.sql', '0035_volunteer_group_signup.sql', '0036_volunteer_email_delivery.sql']) {
+    for (const name of ['0031_volunteer_shift_series.sql', '0032_volunteer_group_bookings.sql', '0033_volunteer_import_batches.sql', '0035_volunteer_group_signup.sql', '0036_volunteer_email_delivery.sql', '0039_volunteer_recognition.sql']) {
       assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
       migrate(name)
       assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
@@ -69,6 +69,12 @@ test('hosted delivery checks volunteer workflow migrations and schema protection
     db.exec('DROP TRIGGER volunteer_email_queue_review')
     assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
     db.exec(queueReview)
+    assert.doesNotThrow(() => assertVolunteerPortalSchema(result()))
+    db.exec(`DROP INDEX volunteer_recognition_milestone;
+      CREATE INDEX volunteer_recognition_milestone ON volunteer_recognition_outbox(organization_id,person_id,milestone_hours)`)
+    assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
+    db.exec(`DROP INDEX volunteer_recognition_milestone;
+      CREATE UNIQUE INDEX volunteer_recognition_milestone ON volunteer_recognition_outbox(organization_id,person_id,milestone_hours)`)
     assert.doesNotThrow(() => assertVolunteerPortalSchema(result()))
     db.exec('DROP TRIGGER volunteer_placement_canceled')
     assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)

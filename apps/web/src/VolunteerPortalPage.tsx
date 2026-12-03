@@ -5,6 +5,7 @@ import {
   previewGroupSignup, requestGroupRelease, requestGroupSignup, takeVolunteerInvite, updateEmailPreference, volunteerSession, VolunteerRequestError,
   type GroupSignup, type Invitation, type Placement, type ShiftUpdate, type VolunteerEmailPreference,
 } from './volunteer-portal-client'
+import { RecognitionPreference } from './RecognitionPreference'
 import './desktop-approval.css'
 
 const signupLink = takeVolunteerInvite(window.location, window.history)
@@ -262,6 +263,7 @@ export default function VolunteerPortalPage() {
               ? <VolunteerHoursForm csrf={csrf} placement={row} onSubmitted={() => void check()}/>
               : <p>Confirmed. Submit hours after your coordinator records check-out.</p>}
         </section>)}
+        {csrf && <RecognitionPreference key={csrf} csrf={csrf} />}
         {csrf && <section aria-labelledby="volunteer-email" className="desktop-approval-account">
           <h2 id="volunteer-email">Email updates</h2>
           {!email || !email.available ? <p>Email updates are unavailable.</p>

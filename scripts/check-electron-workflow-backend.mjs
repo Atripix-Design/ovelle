@@ -300,8 +300,36 @@ fixture: try {
  await page.getByRole('heading',{name:'Service hours',exact:true}).waitFor()
  await page.getByRole('button',{name:'Approved',exact:true}).click()
  await page.getByRole('listitem').getByRole('button',{name:'Fixture volunteer',exact:true}).waitFor()
- await checkAccountMenu(page, db)
  assert.equal(await db.prepare('SELECT count(*) AS n FROM volunteer_hours_decisions').first('n'),4)
+ const personForRecognition=await db.prepare("SELECT id FROM volunteer_people WHERE display_name='UI New Person Revised'").first('id')
+ const stamp=Date.now()
+ const seriesStart=stamp-5*86400000
+ const fixtureRole='recognition-role', fixtureShift='recognition-fixture-shift', fixtureAssignment='recognition-fixture-assignment'
+ await db.batch([
+  db.prepare("INSERT INTO volunteer_occurrences VALUES(?,'org-a','program','site','Recognition fixture',?,?,1,'published')").bind(fixtureShift,seriesStart,seriesStart+12*3600000),
+  db.prepare("INSERT INTO volunteer_role_requirements VALUES('org-a',? ,? ,'Volunteer',1)").bind(fixtureShift,fixtureRole),
+  db.prepare("INSERT INTO volunteer_readiness VALUES('org-a',?,?,?,'ready','owner',?)").bind(fixtureShift,fixtureRole,personForRecognition,stamp),
+  db.prepare("INSERT INTO volunteer_assignments VALUES(?,'org-a',?,?,?,'confirmed',?)").bind(fixtureAssignment,fixtureShift,personForRecognition,fixtureRole,stamp),
+  db.prepare("INSERT INTO volunteer_hours_submissions VALUES('recognition-hours','org-a',?,?,?,0,'approved')").bind(fixtureAssignment,seriesStart,seriesStart+12*3600000),
+  db.prepare("INSERT INTO volunteer_hours_decisions VALUES('recognition-approval','org-a','recognition-hours','owner','approve',600,NULL,?)").bind(stamp),
+  db.prepare("INSERT INTO volunteer_recognition_preferences VALUES('coordinator','recognition-consent','coordinator@example.test',?)").bind(stamp),
+  db.prepare(`INSERT INTO volunteer_portal_invitations (id,token_digest,organization_id,occurrence_id,role_id,person_id,contact_proof,issuer_membership_id,issuer_membership_version,created_at,expires_at,account_id,assignment_id)
+    VALUES('recognition-invite',?,'org-a',?,?,?,?,
+      (SELECT id FROM organization_memberships WHERE organization_id='org-a' AND account_id='owner'),1,?,?,'coordinator',?)`)
+    .bind('a'.repeat(64),fixtureShift,fixtureRole,personForRecognition,'b'.repeat(43),stamp,stamp+3600000,fixtureAssignment),
+ ])
+ await rail.getByRole('button',{name:'Volunteers'}).click()
+ await page.getByRole('button',{name:'UI New Person Revised',exact:true}).click()
+ const recognition=page.getByRole('region',{name:'Volunteer recognition'})
+ await recognition.getByText('25 approved hours',{exact:true}).waitFor()
+ const thankYou=recognition.getByRole('button',{name:'Queue private thank-you for 10 approved hours'})
+ await thankYou.focus()
+ await page.keyboard.press('Enter')
+ await recognition.getByText('Queued',{exact:true}).waitFor()
+ assert.equal(await recognition.getByRole('button',{name:'Queue private thank-you for 10 approved hours'}).count(),0)
+ assert.equal(await db.prepare("SELECT count(*) AS count FROM volunteer_recognition_outbox WHERE state='queued'").first('count'),1)
+ console.log('Electron recognition queued one scoped, opted-in milestone through desktop IPC.')
+ await checkAccountMenu(page, db)
  const uiApproved = await db.prepare(`SELECT d.approved_minutes FROM volunteer_hours_decisions d JOIN volunteer_hours_submissions h ON h.id=d.submission_id AND h.organization_id=d.organization_id JOIN volunteer_assignments a ON a.id=h.assignment_id AND a.organization_id=h.organization_id JOIN volunteer_occurrences o ON o.id=a.occurrence_id AND o.organization_id=a.organization_id WHERE o.title='UI-created shift revised' AND d.decision='approve'`).first('approved_minutes')
  assert.equal(uiApproved,45)
  // A second synthetic passkey-verified account starts with no organizations.

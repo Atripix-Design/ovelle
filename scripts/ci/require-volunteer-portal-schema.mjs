@@ -11,6 +11,7 @@ const migrations = [
   '0034_volunteer_documents.sql',
   '0035_volunteer_group_signup.sql',
   '0036_volunteer_email_delivery.sql',
+  '0039_volunteer_recognition.sql',
   '0040_participation_assistant_turns.sql',
 ]
 const recruitmentTables = ['volunteer_recruitment_listings', 'volunteer_recruitment_applications']
@@ -24,6 +25,7 @@ const tables = [
   'volunteer_document_versions', 'volunteer_document_acknowledgements',
   'volunteer_group_signup_links', 'volunteer_group_signup_requests', 'volunteer_group_release_requests',
   'volunteer_email_preferences', 'volunteer_email_outbox',
+  'volunteer_recognition_preferences', 'volunteer_recognition_outbox',
   'participation_assistant_turns',
 ]
 const triggers = [
@@ -34,16 +36,19 @@ const triggers = [
   'volunteer_document_version_no_update', 'volunteer_document_version_no_delete',
   'volunteer_document_acknowledgement_no_update', 'volunteer_document_acknowledgement_no_delete',
   'volunteer_email_queue_placement', 'volunteer_email_queue_review',
+  'volunteer_recognition_preserve_receipt', 'volunteer_recognition_keep_receipt',
 ]
 const groupSignupIndexes = ['volunteer_group_signup_booking', 'volunteer_group_signup_pending']
-const views = ['volunteer_group_holds', 'volunteer_email_recipients']
+const views = ['volunteer_group_holds', 'volunteer_email_recipients',
+  'volunteer_recognition_accounts', 'volunteer_recognition_recipients', 'volunteer_recognition_approved']
 const indexes = ['volunteer_portal_assignment', 'volunteer_portal_one_pending', 'volunteer_portal_account', 'volunteer_portal_account_placement']
 const emailIndexes = ['volunteer_email_outbox_ready', 'volunteer_email_outbox_stale', 'volunteer_email_outbox_recipient']
 const eventIndex = 'volunteer_email_outbox_event'
+const recognitionIndexes = ['volunteer_recognition_milestone', 'volunteer_recognition_contact_milestone']
 const columns = ['token_digest', 'contact_proof', 'issuer_membership_id', 'issuer_membership_version', 'account_id', 'assignment_id']
 const documentRequirements = ['volunteer_document_versions_scope', 'document-content', 'document-review-primary-key']
 const required = [
-  ...documentRequirements, ...migrations, ...tables, ...indexes, ...groupSignupIndexes, ...columns, ...triggers, ...views, ...emailIndexes, eventIndex,
+  ...documentRequirements, ...migrations, ...tables, ...indexes, ...groupSignupIndexes, ...columns, ...triggers, ...views, ...emailIndexes, eventIndex, ...recognitionIndexes,
   'application-primary-key', 'volunteer_recruitment_account', 'notice-primary-key',
   'participation_assistant_turns_month', 'assistant-turn-primary-key',
 ]
@@ -66,6 +71,11 @@ WHERE CASE
     EXISTS (SELECT 1 FROM pragma_index_list('volunteer_email_outbox') WHERE name='${eventIndex}' AND "unique"=1 AND partial=0)
     AND (SELECT group_concat(name,',') FROM (SELECT name FROM pragma_index_info('${eventIndex}') ORDER BY seqno))
       ='organization_id,assignment_id,kind,event_key'
+  WHEN required.value IN (${quoted(recognitionIndexes)}) THEN
+    EXISTS (SELECT 1 FROM pragma_index_list('volunteer_recognition_outbox') WHERE name=required.value AND "unique"=1 AND partial=0)
+    AND (SELECT group_concat(name,',') FROM (SELECT name FROM pragma_index_info(required.value) ORDER BY seqno))
+      =CASE required.value WHEN 'volunteer_recognition_milestone' THEN 'organization_id,person_id,milestone_hours'
+        ELSE 'organization_id,recipient_account_id,milestone_hours' END
   WHEN required.value IN (${quoted(indexes)}) THEN EXISTS
     (SELECT 1 FROM pragma_index_list('${table}') WHERE name=required.value AND partial=1
       AND "unique"=(required.value <> 'volunteer_portal_account'))

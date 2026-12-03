@@ -43,6 +43,7 @@ export interface Stage0BackendResources {
   participationAssistant?: ParticipationAssistantProvider
   volunteerEmailAvailable?: boolean
   donor?: DonorRuntime
+  recognitionEmailAvailable?: boolean
   db: D1Database
   email: Pick<SendEmail, 'send'>
   clock?: Clock
@@ -76,7 +77,7 @@ function route(path: string, transport: Principal['transport']): Kind | null {
     if (/^\/api\/v1\/volunteer\/(?:invitation\/(?:preview|accept)|placements(?:\/[^/]+\/hours)?|opportunities(?:\/[^/]+\/apply)?|applications)$/.test(path)) return 'volunteer-portal'
     if (/^\/api\/v1\/volunteer\/(?:group-bookings(?:\/[^/]+\/release-request)?|group-signup\/(?:preview|request))$/.test(path)) return 'volunteer-portal'
     if (/^\/api\/v1\/volunteer\/(?:updates|placements\/[^/]+\/calendar)$/.test(path)) return 'volunteer-portal'
-    if (path === '/api/v1/volunteer/email-preferences') return 'volunteer-portal'
+    if (path === '/api/v1/volunteer/email-preferences' || path === '/api/v1/volunteer/recognition-preference') return 'volunteer-portal'
     if (/^\/api\/v1\/auth\/oidc\/(google|microsoft)\/(start|link|recovery|callback)$/.test(path)
       || /^\/api\/v1\/auth\/(prelogin|enrollment(?:\/(contact|confirm))?)$/.test(path)) return 'oidc'
     if (/^\/api\/v1\/auth\/saml\/(start|link|callback|enrollment(?:\/(contact|confirm))?)$/.test(path)) return 'saml'
@@ -99,6 +100,7 @@ function route(path: string, transport: Principal['transport']): Kind | null {
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-hours(?:\/[^/]+\/(?:review|history|clarification))?$/.test(path)) return 'organization'
   if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/volunteer-groups\/[^/]+(?:\/[^/]+\/(?:assign|admit|release|leader|signup-link|revoke-signup-link))?$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-(?:service-history|participation-report(?:\/(?:explain|assistant))?)$/.test(path)) return 'organization'
+  if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/volunteer-recognition\/[^/]+$/.test(path)) return 'organization'
   if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/volunteer-documents\/[^/]+(?:\/[^/]+(?:\/acknowledge)?)?$/.test(path)) return 'organization'
   if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/volunteer-series(?:\/[^/]+\/reschedule)?$/.test(path)) return 'organization'
   if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/volunteer-imports\/(?:preview|commit)$/.test(path)) return 'organization'
@@ -227,9 +229,9 @@ export function createStage0Backend(bindings: Record<string, unknown>, resources
         case 'recovery': response = await handleRecoveryRequest(ctx, request, admission); break
         case 'handoff': response = await handleDesktopAuthRequest(ctx, request, trustedIp, budgetKey); break
         case 'session': response = await handleSessionRequest(ctx, request, transport); break
-        case 'volunteer-portal': response = await handleVolunteerPortal(ctx, request, transport, resources.volunteerEmailAvailable); break
+        case 'volunteer-portal': response = await handleVolunteerPortal(ctx, request, transport, resources.volunteerEmailAvailable, resources.recognitionEmailAvailable); break
         case 'donor': response = await handleDonorRequest(ctx, request, resources.donor); break
-        case 'organization': response = await handleOrganizationRequest(ctx, request, transport, resources.reportExplanation, resources.participationAssistant); break
+        case 'organization': response = await handleOrganizationRequest(ctx, request, transport, resources.reportExplanation, resources.participationAssistant, resources.recognitionEmailAvailable); break
         case 'invitation': response = await handleStaffInvitationRequest(ctx, request, transport, admission); break
         case 'staff': response = await handleStaffAccessRequest(ctx, request, transport); break
         case 'square':

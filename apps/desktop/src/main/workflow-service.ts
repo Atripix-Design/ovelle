@@ -29,6 +29,8 @@ const specs:Record<string,Spec>={
   updateProgram:{path:'/organizations/:organizationId/programs/:programId',method:'PATCH',body:['name','expectedVersion']},
   updateLocation:{path:'/organizations/:organizationId/locations/:locationId',method:'PATCH',body:['name','expectedVersion']},
   volunteer:{path:'/organizations/:organizationId/volunteers/:personId',method:'GET',query:scoped},
+  volunteerRecognition:{path:'/organizations/:organizationId/volunteer-recognition/:personId',method:'GET',query:scoped},
+  queueVolunteerRecognition:{path:'/organizations/:organizationId/volunteer-recognition/:personId',method:'POST',body:[...scoped,'hours']},
   volunteerDocuments:{path:'/organizations/:organizationId/volunteer-documents/:personId',method:'GET',query:scoped},
   downloadVolunteerDocument:{path:'/organizations/:organizationId/volunteer-documents/:personId/:versionId',method:'GET',query:scoped},
   uploadVolunteerDocument:{path:'/organizations/:organizationId/volunteer-documents/:personId',method:'POST',body:[...scoped,'title','data','replaces'],maxBodyBytes:352_000},

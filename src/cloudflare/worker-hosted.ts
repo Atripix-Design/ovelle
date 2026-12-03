@@ -8,6 +8,7 @@ import { developmentStripeRuntime } from './stage0/giving/stripe-runtime'
 import { developmentJustGivingRuntime } from './stage0/giving/justgiving-runtime'
 
 import { participationAssistantRuntime, reportExplanationRuntime } from './stage0/volunteer/report-explanation-runtime'
+import { recognitionEmailRuntime, runRecognitionDelivery } from './stage0/volunteer/recognition-delivery'
 import { runScheduledVolunteerEmail, volunteerEmailRuntime } from './stage0/volunteer/placement-email-delivery'
 
 interface Env { APP_ENV: string; DB: D1Database; AUTH_EMAIL?: SendEmail; [key: string]: unknown }
@@ -24,8 +25,9 @@ function workflowPath(path: string): boolean {
   if (/^\/api\/v1\/(?:volunteer\/(?:invitation\/(?:preview|accept)|placements(?:\/[^/]+\/hours)?|opportunities(?:\/[^/]+\/apply)?|applications)|native\/organizations\/[^/]+\/(?:volunteer-invitations|volunteer-recruitment\/[^/]+\/(?:overview|listing)))$/.test(path)) return true
   if (/^\/api\/v1\/volunteer\/(?:group-bookings(?:\/[^/]+\/release-request)?|group-signup\/(?:preview|request))$/.test(path) || /^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-groups\/[^/]+(?:\/[^/]+\/(?:assign|admit|release|leader|signup-link|revoke-signup-link))?$/.test(path)) return true
   if (/^\/api\/v1\/volunteer\/(?:updates|placements\/[^/]+\/calendar)$/.test(path)) return true
-  if (path === '/api/v1/volunteer/email-preferences') return true
+  if (path === '/api/v1/volunteer/email-preferences' || path === '/api/v1/volunteer/recognition-preference') return true
   if (/^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-series(?:\/[^/]+\/reschedule)?$/.test(path)) return true
+  if (/^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-recognition\/[^/]+$/.test(path)) return true
   if (/^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-documents\/[^/]+(?:\/[^/]+(?:\/acknowledge)?)?$/.test(path)) return true
   if (/^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-imports\/(?:preview|commit)$/.test(path)) return true
   if (/^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-walk-ins$/.test(path)) return true
@@ -48,7 +50,8 @@ export function createHostedWorker(environment: 'development' | 'production', or
   if (origin !== expectedOrigin) throw new Error('Invalid hosted Worker origin')
   return {
     async scheduled(_controller: ScheduledController, env: Env) {
-      await runScheduledVolunteerEmail(env, environment)
+      const recognition = recognitionEmailRuntime(env, environment)
+      await Promise.all([runScheduledVolunteerEmail(env, environment), recognition && runRecognitionDelivery(env.DB, recognition)])
     },
     async fetch(request: Parameters<NonNullable<import('@cloudflare/workers-types').ExportedHandler<Env>['fetch']>>[0], env: Env, executionContext?: ExecutionContext) {
       const url = new URL(request.url)
@@ -71,6 +74,7 @@ export function createHostedWorker(environment: 'development' | 'production', or
           db: env.DB, email: env.AUTH_EMAIL, password, defer, square, stripe, justGiving, donor,
           reportExplanation: reportExplanationRuntime(env, environment),
           participationAssistant: participationAssistantRuntime(env, environment),
+          recognitionEmailAvailable: Boolean(recognitionEmailRuntime(env, environment)),
           volunteerEmailAvailable: Boolean(volunteerEmailRuntime(env, environment)),
         }).fetch(request, ip)
       } catch { return unavailable() }
