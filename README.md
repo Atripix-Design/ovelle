@@ -17,7 +17,7 @@ The sample runs offline with fictional records. Reopen it to start from the same
 
 ## Walkthrough
 
-The recording follows four steps in the coordinator's workspace: set up the sample, open a volunteer record, draft a shift, and approve service hours. The repository copy is `apps/web/public/media/ovelle-walkthrough.mp4`. The offline judging runbook is `docs/judging/fbla-demo.md`.
+The recording shows how to set up the sample, open a volunteer record, draft a shift, and approve service hours. The repository copy is `apps/web/public/media/ovelle-walkthrough.mp4`.
 
 https://github.com/user-attachments/assets/084694bb-5ced-4bd9-ba7b-44d93e2df2c9
 
@@ -37,7 +37,7 @@ https://github.com/user-attachments/assets/084694bb-5ced-4bd9-ba7b-44d93e2df2c9
 | **Cloudflare Email Sending and Turnstile** | Email Sending handles requests to email desktop download links. Development uses a separate account email sender and Turnstile to protect account forms from abuse. |
 | **GitHub Actions on self-hosted runners** | Runs build and verification tasks, packages the desktop app, and deploys reviewed changes. |
 
-The production Worker exposes the versioned release catalog and download-email endpoints under `/api/v1`. Older download clients retain compatibility aliases. Source and rollout notes are in `src/cloudflare/`, `wrangler.jsonc`, and `docs/operations/`.
+The production Worker exposes the release catalog and download-email endpoints under `/api/v1` and keeps compatibility aliases for older clients. The Worker source is in `src/cloudflare/`, and its deployment configuration is in `wrangler.jsonc`.
 
 ## Where to find the code
 
@@ -47,7 +47,7 @@ The production Worker exposes the versioned release catalog and download-email e
 | `apps/desktop/src/{renderer,local-workflow}` | Coordinator workspace and the on-device workflow/database adapter. |
 | `apps/web`, `apps/shared`, `packages/ui` | Website, shared app screens, and reusable interface components. |
 | `src/cloudflare`, `migrations`, `tests` | Worker entry points, domain commands, storage schema, and backend verification. |
-| `docs`, `infra`, `architecture`, `scripts`, `.github/workflows` | Product and technical documentation, infrastructure, dependency rules, checks, and delivery. |
+| `infra`, `architecture`, `scripts`, `.github/workflows` | Infrastructure, dependency rules, verification, and release automation. |
 
 ## Run from source
 
@@ -70,7 +70,7 @@ Use `npm run check`, `npm run lint`, and `npm run build` to verify source change
 
 ## AI use
 
-OpenAI Codex assisted with implementation, automated testing, release preparation, and drafting and revising this README and its PDF edition. For this release, that includes service-hours validation, its Electron tests, and deployment tooling. AI assistance during development is separate from the coordinator workflow shown here, which runs offline without an AI service. See `docs/judging/sources.md` for the disclosure and source record.
+OpenAI Codex assisted with implementation, automated testing, and release preparation, including service-hours validation, its Electron tests, and deployment tooling. The coordinator workflow shown here runs offline without an AI service.
 
 ## Image credits
 
