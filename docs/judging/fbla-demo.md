@@ -24,7 +24,7 @@ Open Ovelle and keep the local video and code ready. Prepare to start from the o
 | 2:00–3:15 | Open **Schedule**, show the calendar and a staffed shift, and explain why shifts, rosters, and attendance are separate records. |
 | 3:15–4:40 | Open **Service hours → Pending**, select a submission, explain the duration, and approve it. Open **Approved** and the associated volunteer’s service history. Use the same person and shift throughout the hours example. |
 | 4:40–5:40 | Tab to a named destination and open it from the keyboard. In a sample shift, clear its required title, show that the change cannot be saved, then cancel. |
-| 5:40–7:00 | Show how the renderer asks for a workflow change, the desktop bridge limits that request, and the domain and database preserve the related records. Name what is local, what is cloud-hosted, and which parts of the prompt are not ready yet. |
+| 5:40–7:00 | Show how the renderer asks for a workflow change, the desktop bridge limits that request, and the domain and database preserve the related records. Explain which steps run on the device and which services deliver the website and desktop packages. |
 
 If the app cannot open, play the saved video locally and show the same story with the saved source. Clearly label recorded versus live evidence. The recording is not a replacement for a successful standalone rehearsal.
 

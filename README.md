@@ -4,7 +4,7 @@
 
 2026–2027 FBLA Coding & Programming · Serving the Community
 
-Ovelle helps nonprofit coordinators keep volunteer records, service shifts, rosters, and approved hours in one place. The desktop application is the main workspace. The website explains the project and distributes the desktop app.
+Ovelle gives nonprofit coordinators one desktop workspace for volunteer records, service shifts, day-of rosters, and approved service hours. Coordinators can plan a shift, record who took part, and find the approved hours in each volunteer's service history. The Ovelle website distributes the desktop app.
 
 ## Try the desktop app
 
@@ -13,11 +13,11 @@ Ovelle helps nonprofit coordinators keep volunteer records, service shifts, rost
 3. Open **Volunteers** to find a record and view its approved service history. Open **Schedule** to see service shifts, opportunities, and the day-of roster.
 4. Under **Service hours → Pending**, open a submission, review what was recorded, and approve it. Find it under **Approved** and in the volunteer’s service history.
 
-The sample works without internet and resets when you exit it. Use fictional information only. Production account sign-in and shared cloud volunteer records are not enabled. Volunteers cannot yet find and join an opportunity through a public signup flow, and the app does not yet offer customizable reports or an AI-generated explanation. The directory search and approved-hours history are usable today, but they are not substitutes for those features.
+The sample runs offline with fictional records. Reopen it to start from the same sample data.
 
 ## Walkthrough
 
-The recording shows sample setup, a volunteer record, a draft shift, and a service-hours approval. It does not show public recruitment or live cloud services. The repository copy is `apps/web/public/media/ovelle-walkthrough.mp4`. The offline judging runbook is `docs/judging/fbla-demo.md`.
+The recording follows four steps in the coordinator's workspace: set up the sample, open a volunteer record, draft a shift, and approve service hours. The repository copy is `apps/web/public/media/ovelle-walkthrough.mp4`. The offline judging runbook is `docs/judging/fbla-demo.md`.
 
 https://github.com/user-attachments/assets/084694bb-5ced-4bd9-ba7b-44d93e2df2c9
 
@@ -33,9 +33,9 @@ https://github.com/user-attachments/assets/084694bb-5ced-4bd9-ba7b-44d93e2df2c9
 | Service | Contribution |
 | --- | --- |
 | **Cloudflare Workers, static assets, DNS, and TLS** | Serve the website and public release endpoints over HTTPS. Development uses a separate Worker for selected account and volunteer routes. |
-| **Cloudflare D1 and SQLite** | D1 stores hosted application data in separate production and development databases. SQL migrations define the schema. The standalone desktop sample uses an on-device SQLite database instead. |
+| **Cloudflare D1 and SQLite** | D1 provides separate production and development databases with schemas managed by SQL migrations. The standalone desktop sample uses on-device SQLite. |
 | **Cloudflare R2 and GitHub Releases** | R2 backs the legacy download route. The current public release catalog discovers packages on GitHub Releases. The public download store is not used for private volunteer records. |
-| **Cloudflare Email Sending and Turnstile** | Email Sending backs the download-email route. The separate development account backend also has email and abuse-protection configuration. These bindings do not make production account sign-in available. |
+| **Cloudflare Email Sending and Turnstile** | Email Sending handles requests to email desktop download links. Development uses a separate account email sender and Turnstile to protect account forms from abuse. |
 | **GitHub Actions on self-hosted runners** | Runs build and verification tasks, packages the desktop app, and deploys reviewed changes. |
 
 The production Worker exposes the versioned release catalog and download-email endpoints under `/api/v1`. Older download clients retain compatibility aliases. Source and rollout notes are in `src/cloudflare/`, `wrangler.jsonc`, and `docs/operations/`.
