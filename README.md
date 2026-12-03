@@ -9,9 +9,9 @@ Ovelle is being built to help nonprofit teams organize volunteers and the work t
 
 ## Demonstration
 
-**Full application and cloud demonstration: video forthcoming.**
+This walkthrough shows the FBLA demo setup, a volunteer record, a draft service shift, and the review and approval of submitted service hours. It uses fictional data in an isolated offline workspace. It does not demonstrate a volunteer-facing recruitment flow or live cloud services.
 
-The demonstration will follow an end-to-end application journey and show where cloud services support functionality and security. It should distinguish live interactions from local demonstrations and unfinished capabilities. This section will link to the recording when it is available.
+https://github.com/user-attachments/assets/bf04afb6-e4ea-4a14-b7a3-1e1682d12828
 
 ## Technology stack
 
