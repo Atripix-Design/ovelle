@@ -14,6 +14,7 @@ test('requires all staff and username schema before development delivery',()=>{
 test('limits the schema check to the reviewed Worker environments',()=>{
  const config=JSON.parse(readFileSync(new URL('../../wrangler.jsonc',import.meta.url),'utf8'))
  assert.equal(requiresStaffSchema('development',config),true)
+ config.env.production.main='src/cloudflare/worker.ts'
  assert.equal(requiresStaffSchema('production',config),false)
  assert.throws(()=>requiresStaffSchema('other',config))
  assert.throws(()=>requiresStaffSchema('development',{...config,env:{development:{main:'unknown',vars:{APP_ENV:'development'}}}}))
