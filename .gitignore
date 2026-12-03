@@ -8,6 +8,7 @@ out/
 .env.*.local
 coverage/
 release/
+/docs/
 GATES.md
 .terraform/
 *.tfstate

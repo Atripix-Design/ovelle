@@ -66,9 +66,11 @@ jobs:
           # Level 1 keeps the same EXE format with a smaller memory footprint.
           ELECTRON_BUILDER_COMPRESSION_LEVEL: '1'
           VITE_RELEASE_SHA: ${{ github.sha }}
-          OVELLE_STAGE0_ORIGIN: ${{ github.ref == 'refs/heads/development' && 'https://dev.ovelle.org' || '' }}
           OVELLE_DOWNLOAD_ENV: ${{ github.ref == 'refs/heads/main' && 'production' || 'development' }}
-        run: npm run package:all -w @ovelle/desktop
+        run: |
+          OVELLE_STAGE0_ORIGIN="$(node scripts/ci/hosted-worker-target.mjs "$OVELLE_DOWNLOAD_ENV")"
+          export OVELLE_STAGE0_ORIGIN
+          npm run package:all -w @ovelle/desktop
       - name: Verify local packages
         if: steps.prepare_desktop_packaging.outcome == 'success'
         run: node scripts/verify-desktop-releases.mjs local

@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { hostedWorkerOrigin } from './hosted-worker-target.mjs'
 
 const required = ['id', 'organization_id', 'program_id', 'location_id', 'title', 'address', 'description', 'banner_data_url', 'occurrence_id', 'created_at', 'migration:0019_onboarding_event_drafts.sql']
 export function assertEventSchema(result) {
@@ -14,15 +15,7 @@ export function validateEventEnvironment(environment) {
   return environment
 }
 export function requiresHostedEventSchema(environment, config) {
-  const target = validateEventEnvironment(environment)
-  const deployment = config?.env?.[target]
-  const entry = deployment?.main ?? config?.main
-  if (deployment?.vars?.APP_ENV !== target) throw new Error('Event schema check target mismatch')
-  if (target === 'development' && entry === 'src/cloudflare/worker-development.ts') return true
-  // The public Worker doesn't expose hosted workspace routes. Packaged guest
-  // workspaces apply the migration to their own local SQLite database.
-  if (target === 'production' && entry === 'src/cloudflare/worker.ts') return false
-  throw new Error('Unreviewed Worker entry point for event schema check')
+  return Boolean(hostedWorkerOrigin(environment, config))
 }
 export function requireEventSchema(environment) {
   const config = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../wrangler.jsonc'), 'utf8'))
