@@ -94,7 +94,7 @@ export type LedGroupBooking = {
 export function ledGroupBookings() {
   return request<{ bookings: LedGroupBooking[]; truncated: boolean }>('/group-bookings')
 }
-export type GroupSignup = { title: string; startsAt: number; timeZone: string; status: 'open'|'requested'|'confirmed'|'filled' }
+export type GroupSignup = { title: string; startsAt: number; signupClosesAt?: number; timeZone: string; status: 'open'|'requested'|'confirmed'|'filled'|'closed' }
 export function previewGroupSignup(csrf: string, token: string) {
   return request<GroupSignup>('/group-signup/preview', csrf, { token })
 }

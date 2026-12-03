@@ -3,6 +3,7 @@ import { liveSessionCondition } from '../auth/sessions'
 import type { CommandContext } from '../contracts'
 import { Bindings, guardedBatch } from '../db'
 import { Stage0Error } from '../errors'
+import { configuredGroupCutoff } from './group-signup-policy'
 
 const week = 7 * 24 * 60 * 60 * 1000
 const activeLink = (now: string) => `l.revoked_at IS NULL AND l.expires_at>${now}
@@ -11,11 +12,16 @@ const activeLink = (now: string) => `l.revoked_at IS NULL AND l.expires_at>${now
 const bookingJoin = `JOIN volunteer_group_bookings g ON g.organization_id=l.organization_id AND g.id=l.booking_id
   JOIN volunteer_occurrences o ON o.organization_id=g.organization_id AND o.id=g.occurrence_id`
 const openSignup = (now: string) => `${activeLink(now)} AND g.released_at IS NULL AND o.status='published' AND o.starts_at>${now}`
+const signupClosesAt = 'min(l.expires_at,o.starts_at-l.cutoff_minutes*60000)'
 const activeApplicant = "account.disabled_at IS NULL AND account.email_verified_at IS NOT NULL"
 
 export function groupSignupProjection(now: string) {
-  return `(SELECT l.id FROM volunteer_group_signup_links l WHERE l.organization_id=g.organization_id AND l.booking_id=g.id
+  const newLinkDeadline = `min(${now}+${week},o.starts_at-${configuredGroupCutoff('g.organization_id')}*60000)`
+  return `${newLinkDeadline} AS newSignupClosesAt,(${newLinkDeadline}>${now}) AS canIssueSignupLink,
+    (SELECT l.id FROM volunteer_group_signup_links l WHERE l.organization_id=g.organization_id AND l.booking_id=g.id
       AND ${openSignup(now)} LIMIT 1) AS signupLinkId,
+    (SELECT ${signupClosesAt} FROM volunteer_group_signup_links l WHERE l.organization_id=g.organization_id AND l.booking_id=g.id
+      AND ${openSignup(now)} LIMIT 1) AS signupClosesAt,
     COALESCE((SELECT json_group_array(json_object('id',id,'name',name,'email',email)) FROM (
       SELECT a.id,account.display_name AS name,account.email
       FROM volunteer_group_signup_requests a
@@ -59,11 +65,12 @@ export async function createGroupSignupLink(ctx: CommandContext, scope: StaffBoo
   const id = ctx.ids.next()
   try {
     await guardedBatch(ctx, `(${allowed}) AND EXISTS(SELECT 1 FROM volunteer_group_bookings g
-      JOIN volunteer_occurrences o ON o.organization_id=g.organization_id AND o.id=g.occurrence_id WHERE ${candidate})
+      JOIN volunteer_occurrences o ON o.organization_id=g.organization_id AND o.id=g.occurrence_id WHERE ${candidate}
+        AND o.starts_at-${configuredGroupCutoff('g.organization_id')}*60000>${now})
       AND NOT EXISTS(SELECT 1 ${linkForBooking})`, b.values, [
       ctx.db.prepare(`INSERT INTO volunteer_group_signup_links
-        (organization_id,booking_id,id,token_digest,issuer_membership_id,issuer_membership_version,created_at,expires_at)
-        SELECT m.organization_id,?,?,?,m.id,m.version,?,? FROM organization_memberships m
+        (organization_id,booking_id,id,token_digest,issuer_membership_id,issuer_membership_version,created_at,expires_at,cutoff_minutes)
+        SELECT m.organization_id,?,?,?,m.id,m.version,?,?,${configuredGroupCutoff('m.organization_id')} FROM organization_memberships m
         WHERE m.organization_id=? AND m.account_id=? AND m.state='active'`)
         .bind(bookingId, id, digest, time, time + week, organizationId, ctx.principal.accountId),
     ])
@@ -99,13 +106,13 @@ function ownSignup(ctx: CommandContext, digest: string) {
 
 export async function previewGroupSignup(ctx: CommandContext, token: unknown) {
   const { from, values } = ownSignup(ctx, await tokenDigest(token))
-  const row = await ctx.db.prepare(`SELECT o.title, o.starts_at AS startsAt,
+  const row = await ctx.db.prepare(`SELECT o.title, o.starts_at AS startsAt, ${signupClosesAt} AS signupClosesAt,
     (SELECT time_zone FROM organizations WHERE id=g.organization_id) AS timeZone,
     CASE WHEN EXISTS(SELECT 1 FROM volunteer_group_signup_requests a WHERE a.organization_id=g.organization_id
       AND a.booking_id=g.id AND a.account_id=account.id AND a.placement_id IS NOT NULL) THEN 'confirmed'
       WHEN EXISTS(SELECT 1 FROM volunteer_group_signup_requests a WHERE a.link_id=l.id
-        AND a.account_id=account.id) THEN 'requested' WHEN g.held_places>0 THEN 'open' ELSE 'filled' END AS status
-    ${from}`).bind(...values).first<{ title: string; startsAt: number; timeZone: string; status: 'open'|'requested'|'confirmed'|'filled' }>()
+        AND a.account_id=account.id) THEN 'requested' WHEN ${signupClosesAt}<=? THEN 'closed' WHEN g.held_places>0 THEN 'open' ELSE 'filled' END AS status
+    ${from}`).bind(ctx.clock.now(), ...values).first<{ title: string; startsAt: number; signupClosesAt: number; timeZone: string; status: 'open'|'requested'|'confirmed'|'filled'|'closed' }>()
   if (!row) throw new Stage0Error('not_found')
   return row
 }
@@ -115,15 +122,16 @@ export async function requestGroupSignup(ctx: CommandContext, token: unknown) {
   if (preview.status === 'requested' || preview.status === 'confirmed') return { status: preview.status }
   if (preview.status !== 'open') throw new Stage0Error('conflict')
   const { from, values } = ownSignup(ctx, await tokenDigest(token))
-  const available = `${from} AND g.held_places>0 AND (SELECT count(*) FROM volunteer_group_signup_requests a
+  const available = `${from} AND ${signupClosesAt}>? AND g.held_places>0 AND (SELECT count(*) FROM volunteer_group_signup_requests a
     WHERE a.link_id=l.id AND a.placement_id IS NULL)<100`
+  const intakeValues = [...values, ctx.clock.now()]
   try {
-    await guardedBatch(ctx, `EXISTS(SELECT 1 ${available})`, values, [
+    await guardedBatch(ctx, `EXISTS(SELECT 1 ${available})`, intakeValues, [
       ctx.db.prepare(`INSERT INTO volunteer_group_signup_requests(id,organization_id,booking_id,link_id,account_id,created_at)
         SELECT ?,g.organization_id,g.id,l.id,account.id,? ${available}
         ON CONFLICT(organization_id,booking_id,account_id) DO UPDATE SET id=excluded.id,link_id=excluded.link_id,created_at=excluded.created_at
           WHERE volunteer_group_signup_requests.placement_id IS NULL AND volunteer_group_signup_requests.link_id<>excluded.link_id`)
-        .bind(ctx.ids.next(), ctx.clock.now(), ...values),
+        .bind(ctx.ids.next(), ctx.clock.now(), ...intakeValues),
     ])
   } catch (error) {
     if (!(error instanceof Stage0Error && error.code === 'conflict')) throw error

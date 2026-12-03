@@ -4,7 +4,7 @@ import { useWorkspaceCommand, WorkspaceCommandError } from './useWorkspaceComman
 
 type Booking = {
   id: string; name: string; role: string; reservedPlaces: number; heldPlaces: number; confirmedPlaces: number
-  releasedAt: number | null; hasLeader: boolean; releaseRequested: boolean; signupLinkId: string | null
+  releasedAt: number | null; hasLeader: boolean; releaseRequested: boolean; signupLinkId: string | null; signupClosesAt?: number | null; newSignupClosesAt?: number; canIssueSignupLink?: boolean
   applicants: { id: string }[]
   members: { name: string; readiness: 'ready'|'pending'|'blocked' }[]
 }
@@ -123,9 +123,10 @@ export default function GroupBookingsPanel({ request, scope, occurrenceId, leade
             {booking.releaseRequested && <p role="status">The group leader asked to release unused places.</p>}
             {leaderEnabled && booking.releasedAt === null && <>
               {booking.signupLinkId ? <>
+                {booking.signupClosesAt && <p>Signup closes {new Date(booking.signupClosesAt).toLocaleString()} (device time).</p>}
                 {signupLink?.bookingId === booking.id && signupLink.id === booking.signupLinkId && <>
                   <Field label="Group signup link" value={signupLink.url} readOnly onFocus={event => event.target.select()}/>
-                  <p>Share this link privately. It expires within seven days or when the shift starts.</p>
+                  <p>Share this link privately.</p>
                 </>}
                 <Button variant="secondary" disabled={disabled} onClick={() => save('revokeGroupSignupLink', {
                   bookingId: booking.id, linkId: booking.signupLinkId,
@@ -133,8 +134,10 @@ export default function GroupBookingsPanel({ request, scope, occurrenceId, leade
                   if (signupLink?.bookingId === booking.id) setSignupLink(null)
                   setNotice('Group signup link revoked.')
                 })}>Revoke signup link</Button>
-              </> : booking.heldPlaces > 0 && <Button variant="secondary" disabled={disabled}
-                onClick={() => createSignupLink(booking.id)}>Create group signup link</Button>}
+              </> : booking.heldPlaces > 0 && (booking.canIssueSignupLink !== false ? <>
+                {booking.newSignupClosesAt && <p>A new link will close by {new Date(booking.newSignupClosesAt).toLocaleString()} (device time).</p>}
+                <Button variant="secondary" disabled={disabled} onClick={() => createSignupLink(booking.id)}>Create group signup link</Button>
+              </> : <p>The signup deadline has passed for this shift.</p>)}
               {booking.applicants.length > 0 && <p>{booking.applicants.length} pending group {booking.applicants.length === 1 ? 'request' : 'requests'}. In Add volunteer, select the matching roster profile and review the group request before confirming.</p>}
             </>}
             {leaderEnabled && (leaderFor === booking.id ? <form onSubmit={event => {

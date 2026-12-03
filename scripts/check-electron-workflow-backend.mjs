@@ -364,6 +364,14 @@ fixture: try {
  await editor.waitFor({state:'hidden'})
  assert.deepEqual({ ...await db.prepare('SELECT name,contact_email,time_zone,version FROM organizations WHERE id=?').bind(newOrganization.id).first() },
   {name:'Revised Organization',contact_email:'revised@example.test',time_zone:'America/New_York',version:2})
+ const groupPolicy=page.getByRole('region',{name:'Group signup policy'})
+ await groupPolicy.getByText('New signup links close when the shift starts.',{exact:true}).waitFor()
+ await groupPolicy.getByRole('textbox',{name:'Minutes before the shift starts'}).fill('30')
+ await groupPolicy.getByRole('button',{name:'Save group signup policy'}).press('Enter')
+ await groupPolicy.getByText('New signup links close 30 minutes before the shift starts.',{exact:true}).waitFor()
+ assert.deepEqual({ ...await db.prepare('SELECT cutoff_minutes,version FROM organization_group_signup_policies WHERE organization_id=?').bind(newOrganization.id).first() },
+  {cutoff_minutes:30,version:1})
+ assert.equal(await db.prepare('SELECT count(*) AS changes FROM organization_group_signup_policy_events WHERE organization_id=? AND previous_cutoff_minutes=0 AND cutoff_minutes=30').bind(newOrganization.id).first('changes'),1)
  await db.batch([
   db.prepare("INSERT INTO organization_memberships(id,organization_id,account_id,preset) VALUES('receiving-admin',?,'coordinator','admin')").bind(newOrganization.id),
   db.prepare("INSERT INTO passkey_users(account_id,user_handle) VALUES('coordinator',?)").bind('c'.repeat(43)),
@@ -396,7 +404,7 @@ fixture: try {
  await page.getByText('coordinator@example.test · Owner · active',{exact:true}).waitFor()
  assert.equal(await page.getByRole('button',{name:'Invite staff',exact:true}).count(),0)
  assert.equal(await db.prepare('SELECT owner_account_id FROM organizations WHERE id=?').bind(newOrganization.id).first('owner_account_id'),'coordinator')
- console.log('Electron + Chromium + local Stage 0 fixture: browser approval, organization setup and settings, schedule, eligibility, roster, hours correction, replacement and explicit ownership handoff passed with synthetic sessions and disposable data.')
+ console.log('Electron + Chromium + local Stage 0 fixture: browser approval, organization setup, settings and group signup policy, schedule, eligibility, roster, hours correction, replacement and explicit ownership handoff passed with synthetic sessions and disposable data.')
 } finally {
  if(browserApp)await browserApp.close()
  if(app)await app.close()

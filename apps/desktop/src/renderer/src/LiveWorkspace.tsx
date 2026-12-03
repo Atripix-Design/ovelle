@@ -897,7 +897,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
             {screen === "administration" && (organization ? <>
               {adminLocationError && <p role="alert" className="live-error">{adminLocationError}</p>}
               <WorkspaceAdministration key={org} organization={organization} programs={programs} locations={adminLocations} programId={program}
-                request={workflowRequest!} onDirectory={openProgramDirectory} onSchedule={openLocationCalendar} onSaved={onStructureSaved} />
+                showGroupSignupPolicy={!guest && !demoMode} request={workflowRequest!} onDirectory={openProgramDirectory} onSchedule={openLocationCalendar} onSaved={onStructureSaved} />
             </> : <p>Choose an organization to manage its workspace.</p>)}
             {screen === "staff" && (organization ? <>{adminLocationError && <p role="alert" className="live-error">{adminLocationError}</p>}<WorkspaceStaff key={org} organizationId={org} programs={programs} locations={adminLocations} guest={guest || demoMode} request={workflowRequest!}/></> : <p>Choose an organization to manage staff access.</p>)}
             {record && <Button variant="quiet" onClick={() => navigate(record[2])}>Back to {views.find(([id]) => id === record[2])?.[1]}</Button>}

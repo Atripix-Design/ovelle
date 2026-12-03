@@ -218,11 +218,13 @@ export default function VolunteerPortalPage() {
           <h2>{groupSignup.title}</h2>
           <p>{formatVolunteerTime(groupSignup.startsAt, groupSignup.timeZone)}</p>
           {groupSignup.status === 'open' && <>
+            {groupSignup.signupClosesAt !== undefined && <p>Sign up by {formatVolunteerTime(groupSignup.signupClosesAt, groupSignup.timeZone)} ({groupSignup.timeZone}).</p>}
             <p>Request a group place. The coordinator will receive your verified contact and review your eligibility.</p>
             <Button disabled={joining} onClick={() => void joinGroup()}>{joining ? 'Requesting…' : 'Request a place'}</Button>
           </>}
           {groupSignup.status === 'requested' && <p role="status">Request sent. Check My volunteer shifts after the coordinator reviews it.</p>}
           {groupSignup.status === 'confirmed' && <p role="status">The coordinator confirmed your group place.</p>}
+          {groupSignup.status === 'closed' && <p>Signup for this shift has closed.</p>}
           {groupSignup.status === 'filled' && <p>All group places have been assigned.</p>}
         </section>}
         {csrf && updates === null && <p role="status">Shift updates could not load. Refresh your shifts to try again.</p>}

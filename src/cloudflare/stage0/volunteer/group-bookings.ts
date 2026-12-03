@@ -210,9 +210,9 @@ export async function listGroupBookings(
   const rows = await ctx.db.prepare(`SELECT ${bookingProjection},g.role_id AS roleId,
     (g.leader_account_id IS NOT NULL) AS hasLeader,${groupReleaseRequested},${groupSignupProjection(b.add(ctx.clock.now()))},${memberSummary}
     ${bookingFrom} WHERE ${allowed} ORDER BY g.created_at,g.id LIMIT 101`)
-    .bind(...b.values).all<BookingRow & { roleId: string; hasLeader: number; releaseRequested: number; signupLinkId: string | null; applicants: string }>()
+    .bind(...b.values).all<BookingRow & { roleId: string; hasLeader: number; releaseRequested: number; signupLinkId: string | null; signupClosesAt: number | null; newSignupClosesAt: number; canIssueSignupLink: number; applicants: string }>()
   return {
-    bookings: rows.results.slice(0, 100).map(row => ({ ...row, hasLeader: row.hasLeader === 1, releaseRequested: row.releaseRequested === 1, applicants: JSON.parse(row.applicants), members: JSON.parse(row.members) })),
+    bookings: rows.results.slice(0, 100).map(row => ({ ...row, hasLeader: row.hasLeader === 1, canIssueSignupLink: row.canIssueSignupLink === 1, releaseRequested: row.releaseRequested === 1, applicants: JSON.parse(row.applicants), members: JSON.parse(row.members) })),
     truncated: rows.results.length > 100,
   }
 }

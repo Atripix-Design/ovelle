@@ -111,6 +111,7 @@ function route(path: string, transport: Principal['transport']): Kind | null {
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-waitlist\/[^/]+\/(?:offers|withdraw)$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-offers\/[^/]+\/(?:confirm|withdraw)$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-schedule$/.test(path)) return 'organization'
+  if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/group-signup-policy$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-walk-ins$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-assignments(?:\/[^/]+\/(?:check-(?:in|out)|hours|cancel|corrections|presence))?$/.test(path)) return 'organization'
   if (path === '/api/v1/organizations' || path === '/api/v1/me/organizations'

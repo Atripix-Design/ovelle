@@ -25,23 +25,20 @@ test('hosted delivery checks volunteer workflow migrations and schema protection
     assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
     db.exec("INSERT INTO d1_migrations(name) VALUES ('0030_volunteer_placement_notices.sql')")
     const recordMigration = db.prepare('INSERT INTO d1_migrations(name) VALUES (?)')
-    for (const name of ['0031_volunteer_shift_series.sql', '0032_volunteer_group_bookings.sql', '0033_volunteer_import_batches.sql', '0035_volunteer_group_signup.sql', '0036_volunteer_email_delivery.sql', '0039_volunteer_recognition.sql']) {
+    for (const name of ['0031_volunteer_shift_series.sql', '0032_volunteer_group_bookings.sql', '0033_volunteer_import_batches.sql', '0034_volunteer_documents.sql', '0035_volunteer_group_signup.sql', '0036_volunteer_email_delivery.sql', '0038_group_signup_policy.sql', '0039_volunteer_recognition.sql', '0040_participation_assistant_turns.sql']) {
       assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
       migrate(name)
       assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
       recordMigration.run(name)
     }
-    assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
-    migrate('0034_volunteer_documents.sql')
-    assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
-    recordMigration.run('0034_volunteer_documents.sql')
-    migrate('0040_participation_assistant_turns.sql')
-    assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
-    recordMigration.run('0040_participation_assistant_turns.sql')
     db.exec('DROP INDEX participation_assistant_turns_month')
     assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
     db.exec('CREATE INDEX participation_assistant_turns_month ON participation_assistant_turns(organization_id,month_utc)')
     assert.doesNotThrow(() => assertVolunteerPortalSchema(result()))
+    const signupCutoffGuard = db.prepare("SELECT sql FROM sqlite_master WHERE name='volunteer_group_signup_cutoff_no_update'").get().sql
+    db.exec('DROP TRIGGER volunteer_group_signup_cutoff_no_update')
+    assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
+    db.exec(signupCutoffGuard)
     db.exec('DROP INDEX volunteer_group_signup_pending')
     assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
     db.exec(`CREATE INDEX volunteer_group_signup_pending ON volunteer_group_signup_requests(link_id,created_at,id)

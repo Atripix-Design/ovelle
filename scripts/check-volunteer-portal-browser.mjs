@@ -144,6 +144,7 @@ try {
   await prospect.getByRole('button', { name: 'Check sign-in' }).click()
   const signup = prospect.getByRole('region', { name: 'Group signup' })
   await signup.getByText('Group food sorting', { exact: true }).waitFor()
+  await signup.getByText('Sign up by', { exact: false }).waitFor()
   assert.equal(await prospect.getByText(/Neighborhood crew|Group participant|Private intake review/).count(), 0)
   await signup.getByRole('button', { name: 'Request a place' }).click()
   await signup.getByText('Request sent.', { exact: false }).waitFor()

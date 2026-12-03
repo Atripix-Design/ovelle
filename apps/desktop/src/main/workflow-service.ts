@@ -24,6 +24,8 @@ const specs:Record<string,Spec>={
   justGivingPreview:{path:'/organizations/:organizationId/giving/connections/justgiving/preview',method:'GET'},
   justGivingStart:{path:'/organizations/:organizationId/giving/connections/justgiving/start',method:'POST'},
   justGivingRetire:{path:'/organizations/:organizationId/giving/connections/justgiving/retire',method:'POST',body:['confirmedRemovedInBlackbaud','authorizationId']},
+  groupSignupPolicy:{path:'/organizations/:organizationId/group-signup-policy',method:'GET'},
+  updateGroupSignupPolicy:{path:'/organizations/:organizationId/group-signup-policy',method:'PATCH',body:['cutoffMinutes','expectedVersion']},
   organization:{path:'/organizations/:organizationId',method:'GET'},
   updateOrganization:{path:'/organizations/:organizationId',method:'PATCH',body:['name','contactEmail','timeZone','expectedVersion']},
   updateProgram:{path:'/organizations/:organizationId/programs/:programId',method:'PATCH',body:['name','expectedVersion']},

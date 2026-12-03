@@ -11,6 +11,7 @@ const migrations = [
   '0034_volunteer_documents.sql',
   '0035_volunteer_group_signup.sql',
   '0036_volunteer_email_delivery.sql',
+  '0038_group_signup_policy.sql',
   '0039_volunteer_recognition.sql',
   '0040_participation_assistant_turns.sql',
 ]
@@ -25,6 +26,7 @@ const tables = [
   'volunteer_document_versions', 'volunteer_document_acknowledgements',
   'volunteer_group_signup_links', 'volunteer_group_signup_requests', 'volunteer_group_release_requests',
   'volunteer_email_preferences', 'volunteer_email_outbox',
+  'organization_group_signup_policies', 'organization_group_signup_policy_events',
   'volunteer_recognition_preferences', 'volunteer_recognition_outbox',
   'participation_assistant_turns',
 ]
@@ -36,6 +38,7 @@ const triggers = [
   'volunteer_document_version_no_update', 'volunteer_document_version_no_delete',
   'volunteer_document_acknowledgement_no_update', 'volunteer_document_acknowledgement_no_delete',
   'volunteer_email_queue_placement', 'volunteer_email_queue_review',
+  'volunteer_group_signup_cutoff_no_update', 'organization_group_signup_policy_events_no_update', 'organization_group_signup_policy_events_no_delete',
   'volunteer_recognition_preserve_receipt', 'volunteer_recognition_keep_receipt',
 ]
 const groupSignupIndexes = ['volunteer_group_signup_booking', 'volunteer_group_signup_pending']
@@ -49,7 +52,7 @@ const columns = ['token_digest', 'contact_proof', 'issuer_membership_id', 'issue
 const documentRequirements = ['volunteer_document_versions_scope', 'document-content', 'document-review-primary-key']
 const required = [
   ...documentRequirements, ...migrations, ...tables, ...indexes, ...groupSignupIndexes, ...columns, ...triggers, ...views, ...emailIndexes, eventIndex, ...recognitionIndexes,
-  'application-primary-key', 'volunteer_recruitment_account', 'notice-primary-key',
+  'application-primary-key', 'volunteer_recruitment_account', 'notice-primary-key', 'group-signup-cutoff',
   'participation_assistant_turns_month', 'assistant-turn-primary-key',
 ]
 const quoted = names => names.map(name => `'${name}'`).join(',')
@@ -83,6 +86,8 @@ WHERE CASE
     (SELECT 1 FROM sqlite_master WHERE type='index' AND name=required.value)
   WHEN required.value IN (${quoted(columns)}) THEN EXISTS
     (SELECT 1 FROM pragma_table_info('${table}') WHERE name=required.value)
+  WHEN required.value='group-signup-cutoff' THEN EXISTS
+    (SELECT 1 FROM pragma_table_info('volunteer_group_signup_links') WHERE name='cutoff_minutes' AND "notnull"=1 AND dflt_value='0')
   WHEN required.value='volunteer_recruitment_account' THEN EXISTS
     (SELECT 1 FROM pragma_index_list('volunteer_recruitment_applications') WHERE name=required.value)
   WHEN required.value='application-primary-key' THEN
