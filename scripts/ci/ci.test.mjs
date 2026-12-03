@@ -48,6 +48,7 @@ test('packaging stays secret-free while delivery and cleanup require a separate 
   assert.equal(packaging.run, 'npm run package:all -w @ovelle/desktop')
   assert.equal(packaging.env.ELECTRON_BUILDER_COMPRESSION_LEVEL, '1')
   assert.equal(packaging.env.OVELLE_STAGE0_ORIGIN, "${{ github.ref == 'refs/heads/development' && 'https://dev.ovelle.org' || '' }}")
+  assert.equal(packaging.env.OVELLE_DOWNLOAD_ENV, "${{ github.ref == 'refs/heads/main' && 'production' || 'development' }}")
   assert.ok(!JSON.stringify(jobs.build).includes('secrets.'))
   const transfer = jobs.build.steps.find(step => step.id === 'packages')
   assert.match(transfer.uses, /^actions\/upload-artifact@[a-f0-9]{40}$/)
