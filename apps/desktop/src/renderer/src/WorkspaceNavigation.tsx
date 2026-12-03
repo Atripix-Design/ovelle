@@ -12,7 +12,7 @@ export const workspacePages = {
     ['roster', 'Day-of roster'],
   ] },
   hours: { label: 'Service hours', icon: workspaceIcons.hours, views: [
-    ['hours', 'Pending'], ['follow-up', 'Follow-up'], ['recognition', 'Approved'],
+    ['hours', 'Pending'], ['follow-up', 'Follow-up'], ['recognition', 'Approved'], ['reports', 'Reports'],
   ] },
   giving: { label: 'Giving', icon: workspaceIcons.giving, views: [
     ['giving', 'Giving'], ['external-connections', 'External connections'],
@@ -20,7 +20,7 @@ export const workspacePages = {
   administration: { label: 'Administration', icon: workspaceIcons.administration, views: [
     ['administration', 'Organization'], ['staff', 'Staff'], ['access', 'My access'], ['data-operations', 'Data operations'],
   ], records: [
-    ['imports', 'Imports', 'data-operations'], ['reports', 'Reports', 'data-operations'],
+    ['imports', 'Imports', 'data-operations'],
   ] },
 } as const
 

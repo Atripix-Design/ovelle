@@ -54,4 +54,9 @@ it('resolves production native access against current database authorization', a
   expect((await worker.fetch(request('/api/v1/native/me/organizations', auth), env)).status).toBe(200)
   expect((await worker.fetch(request('/api/v1/native/organizations/org-a/memberships', auth), env)).status).toBe(200)
   expect((await worker.fetch(request('/api/v1/native/organizations/org-b/memberships', auth), env)).status).toBe(404)
+  const report = '/organizations/org-a/volunteer-participation-report?programId=a1&locationId=ax&from=100&until=200&filter=all'
+  const response = await worker.fetch(request('/api/v1/native' + report, auth), env)
+  expect(response.status).toBe(200)
+  expect(await response.json()).toMatchObject({ totals: { shifts: 0, approvedMinutes: 0 }, shifts: [] })
+  expect((await worker.fetch(request('/api/v1' + report, auth), env)).status).toBe(404)
 })

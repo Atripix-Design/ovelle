@@ -56,6 +56,7 @@ const specs:Record<string,Spec>={
   hours:{path:'/organizations/:organizationId/volunteer-hours',method:'GET',query:scoped,optionalQuery:['cursor']},
   hoursHistory:{path:'/organizations/:organizationId/volunteer-hours/:submissionId/history',method:'GET',query:scoped,optionalQuery:['cursor']},
   corrections:{path:'/organizations/:organizationId/volunteer-corrections',method:'GET',query:scoped,optionalQuery:['cursor']},
+  participationReport:{path:'/organizations/:organizationId/volunteer-participation-report',method:'GET',query:[...scoped,'from','until','filter']},
   serviceHistory:{path:'/organizations/:organizationId/volunteer-service-history',method:'GET',query:scoped,optionalQuery:['personId','cursor']},
   volunteers:{path:'/organizations/:organizationId/volunteers',method:'GET',query:scoped,optionalQuery:['cursor']},
   searchVolunteers:{path:'/organizations/:organizationId/volunteers/search',method:'POST',body:[...scoped,'search'],optionalBody:['cursor']},
