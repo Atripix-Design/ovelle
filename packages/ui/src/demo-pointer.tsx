@@ -7,6 +7,8 @@ type Point = { x: number; y: number }
 export type DemoPointerProps = {
   point: Point
   pressed?: boolean
+  /** Thumbnail carried by a simulated file drag. */
+  dragImage?: string
   /** Travel time in milliseconds so a walkthrough can synchronize its next action. */
   travelMs?: number
   reduceMotion?: boolean
@@ -17,7 +19,7 @@ function pose({ x, y }: Point, tilt = 0) {
   return `translate3d(${x}px, ${y}px, 0) rotate(${tilt}deg)`
 }
 
-function flightFrames(from: Point, to: Point, viewport: Point): Keyframe[] {
+function flightFrames(from: Point, to: Point, viewport: Point, carrying: boolean): Keyframe[] {
   const dx = to.x - from.x, dy = to.y - from.y
   const distance = Math.hypot(dx, dy)
   const side = Math.abs(dx) > Math.abs(dy)
@@ -29,7 +31,7 @@ function flightFrames(from: Point, to: Point, viewport: Point): Keyframe[] {
     y: Math.max(0, Math.min(viewport.y, from.y + dy * along - dx / distance * bow * across)),
   })
   const a = control(.25, 1), b = control(.76, .68)
-  const tilt = Math.max(-8, Math.min(8, dx / 38))
+  const tilt = carrying ? 0 : Math.max(-8, Math.min(8, dx / 38))
   // Bake the path into transform keyframes. The compositor can play the whole
   // flight while React renders input, with no animation-frame loop.
   return Array.from({ length: 25 }, (_, index) => {
@@ -41,11 +43,12 @@ function flightFrames(from: Point, to: Point, viewport: Point): Keyframe[] {
 }
 
 /** Decorative presentation pointer with its tip anchored at the supplied viewport point. */
-export function DemoPointer({ point, pressed, travelMs = 380, reduceMotion, className }: DemoPointerProps) {
+export function DemoPointer({ point, pressed, dragImage, travelMs = 380, reduceMotion, className }: DemoPointerProps) {
   const tip = useRef<HTMLSpanElement>(null)
   const flight = useRef<Animation>(null)
   const previous = useRef(point)
   const { x, y } = point
+  const carrying = Boolean(dragImage)
 
   useLayoutEffect(() => {
     const element = tip.current
@@ -63,14 +66,21 @@ export function DemoPointer({ point, pressed, travelMs = 380, reduceMotion, clas
     element.style.transform = pose(to)
     if (reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches || travelMs <= 0
       || Math.hypot(x - from.x, y - from.y) < 1) return
-    flight.current = element.animate(flightFrames(from, to, { x: window.innerWidth, y: window.innerHeight }),
+    flight.current = element.animate(flightFrames(from, to, { x: window.innerWidth, y: window.innerHeight }, carrying),
       { duration: travelMs, easing: 'cubic-bezier(.42, 0, .23, 1)' })
-  }, [x, y, travelMs, reduceMotion])
+  }, [x, y, travelMs, reduceMotion, carrying])
 
   useLayoutEffect(() => () => flight.current?.cancel(), [])
 
   return <span ref={tip} className={['ov-demo-pointer', className].filter(Boolean).join(' ')}
     data-pressed={pressed || undefined} data-reduce-motion={reduceMotion || undefined} aria-hidden="true">
+    {dragImage && <span className="ov-demo-pointer__drag">
+      <img src={dragImage} width={52} height={34} alt="" draggable={false} />
+      <svg className="ov-demo-pointer__copy" width="16" height="16" viewBox="0 0 16 16" fill="none">
+        <circle cx="8" cy="8" r="6.75" fill="#1c953e" stroke="white" strokeWidth="1.5" />
+        <path d="M8 4.7v6.6m-3.3-3.3h6.6" stroke="white" strokeWidth="1.6" strokeLinecap="round" />
+      </svg>
+    </span>}
     <span className="ov-demo-pointer__pulse" />
     <img className="ov-demo-pointer__art" src={cursor} width={36} height={36} alt="" draggable={false} />
   </span>

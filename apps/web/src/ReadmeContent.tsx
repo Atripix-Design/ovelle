@@ -1,7 +1,7 @@
 import { Children, isValidElement } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { isGitHubVideoAttachment, readmeSource, resolveReadmeLink, type ReadmeEnvironment } from './readme-source'
+import { isGitHubVideoAttachment, readmeSource, readmeVideoSource, resolveReadmeLink, type ReadmeEnvironment } from './readme-source'
 
 type Props = { markdown: string; environment: ReadmeEnvironment }
 
@@ -24,7 +24,10 @@ export function ReadmeContent({ markdown, environment }: Props) {
       const meaningful = Children.toArray(children).filter(child => typeof child !== 'string' || child.trim())
       const link = meaningful.length === 1 && isValidElement<{ href?: string }>(meaningful[0]) ? meaningful[0] : null
       const url = link?.props.href
-      if (url && isGitHubVideoAttachment(url)) return <video controls preload="metadata" src={url}><a href={url}>Watch the demonstration on GitHub</a></video>
+      if (url && isGitHubVideoAttachment(url)) {
+        const source = readmeVideoSource(url)
+        return source ? <video controls preload="metadata" src={source} /> : <p>Watch this recording in the GitHub README.</p>
+      }
       return <p>{children}</p>
     },
   }}>{markdown}</ReactMarkdown>

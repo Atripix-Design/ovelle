@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
-import { Button, EmptyState, Field, LoadingBoundary, RecordRow, workspaceIcons } from '@ovelle/ui'
+import { Button, EmptyState, Field, LoadingBoundary, RecordRow, SegmentedControl, workspaceIcons } from '@ovelle/ui'
 import pantryImage from './assets/pantry.jpg'
 import type { WorkspaceView } from './WorkspaceNavigation'
 
@@ -37,8 +37,8 @@ export function EventDraftCard({ event, onSchedule }: { event: EventDraft; onSch
   </section>
 }
 
-export function ShiftRows({ entries, onOpen, onCoverage, activeId, editInPlace }: {
-  entries: readonly Shift[]; onOpen: (item: Shift, anchor: HTMLButtonElement) => void; onCoverage?: (item: Shift) => void; activeId?: string; editInPlace?: boolean
+export function ShiftRows({ entries, onOpen, activeId, editInPlace, renderDetails }: {
+  entries: readonly Shift[]; onOpen: (item: Shift, anchor: HTMLButtonElement) => void; activeId?: string; editInPlace?: boolean; renderDetails?: (item: Shift) => ReactNode
 }) {
   return <ul className="workspace-record-list" aria-label="Scheduled shifts">
     {entries.map(item => {
@@ -47,15 +47,15 @@ export function ShiftRows({ entries, onOpen, onCoverage, activeId, editInPlace }
       const used = item.assigned + item.held
       return <li key={item.id}>
         <RecordRow title={item.title} onOpen={event => onOpen(item, event.currentTarget)}
-          openButtonProps={editInPlace ? { 'aria-haspopup': 'dialog', 'aria-expanded': activeId === item.id } : undefined}
+          openButtonProps={editInPlace ? { 'aria-haspopup': 'dialog', 'aria-expanded': activeId === item.id } : renderDetails ? { 'aria-expanded': activeId === item.id } : undefined}
           leading={<time className="workspace-date-block" dateTime={date.toISOString()} aria-label={day.format(date)}><strong>{date.getDate()}</strong>{month.format(date)}</time>}
           subtitle={<>{day.format(date)} · {time.format(date)}</>}
           details={draft ? <span className="workspace-state" data-state="draft">Draft</span> : <div className="workspace-capacity">
             <span>{item.assigned} / {item.capacity} filled{item.held > 0 && ` · ${item.held} held`}</span>
             {item.capacity > 0 && <meter min={0} max={item.capacity} value={Math.min(used, item.capacity)} aria-label="Filled and held places" />}
           </div>}
-          actions={!draft && onCoverage && <Button variant="quiet" size="compact" onClick={() => onCoverage(item)} aria-label={`Coverage for ${item.title}`}>Coverage</Button>}
         />
+        {renderDetails && activeId === item.id && renderDetails(item)}
       </li>
     })}
   </ul>
@@ -63,7 +63,7 @@ export function ShiftRows({ entries, onOpen, onCoverage, activeId, editInPlace }
 
 export function WorkspaceToday({ data, scoped, event, navigate, openShift, createShift, scheduleEvent, locationName, banner, context, scopeSetup }: {
   data: TodayData | null; scoped: boolean; event: EventDraft | null; navigate: (view: WorkspaceView) => void
-  openShift: (item: Shift, destination?: 'roster' | 'coverage') => void; createShift: () => void; scheduleEvent: () => void
+  openShift: (item: Shift) => void; createShift: () => void; scheduleEvent: () => void
   locationName: string; banner?: string | null; context: ReactNode; scopeSetup: ReactNode
 }) {
   const [next, ...agenda] = data?.shifts?.slice(0, 5) ?? []
@@ -99,7 +99,7 @@ export function WorkspaceToday({ data, scoped, event, navigate, openShift, creat
           <ul className="workspace-record-list">
             {event && next && <li><RecordRow title="Schedule event draft" subtitle={event.title} leading={<WorkspaceRecordIcon icon={workspaceIcons.schedule} />} onOpen={scheduleEvent} /></li>}
             {next && <li><RecordRow title={openSeats ? `Fill ${openSeats} ${openSeats === 1 ? 'opening' : 'openings'}` : 'Review coverage'} subtitle={next.title}
-              leading={<WorkspaceRecordIcon icon={workspaceIcons.schedule} />} onOpen={() => openShift(next, 'coverage')} /></li>}
+              leading={<WorkspaceRecordIcon icon={workspaceIcons.schedule} />} onOpen={() => openShift(next)} /></li>}
             <li><RecordRow title={data?.pending ? `Review ${data.hoursPartial ? 'submitted hours' : `${data.pending} ${data.pending === 1 ? 'submission' : 'submissions'}`}` : 'Service hours'}
               onOpen={() => navigate('hours')} leading={<WorkspaceRecordIcon icon={workspaceIcons.hours} />}
               subtitle={data?.pending == null ? (scoped ? 'Review queue unavailable' : 'Choose a program and service location') : data.hoursPartial ? 'Additional submissions may be available.' : data.pending === 0 ? 'No submissions pending' : undefined} /></li>
@@ -127,10 +127,11 @@ export function VolunteerDirectory({ volunteers, onOpen, onMore, truncated, cont
       {scoped && <div className="workspace-directory-view-tools">
         <Field label={truncated ? 'Find a loaded volunteer' : 'Find a volunteer'} kind="search" supportingText="hidden"
           value={search} onChange={event => setSearch(event.target.value)} />
-        <div className="live-actions" role="group" aria-label="Directory layout">
-          <Button size="compact" variant={layout === 'line' ? 'secondary' : 'quiet'} aria-pressed={layout === 'line'} onClick={() => setLayout('line')}>List</Button>
-          <Button size="compact" variant={layout === 'tile' ? 'secondary' : 'quiet'} aria-pressed={layout === 'tile'} onClick={() => setLayout('tile')}>Cards</Button>
-        </div>
+        <SegmentedControl className="workspace-directory-layout" label="Directory layout" value={layout} iconOnly
+          onValueChange={value => setLayout(value === 'tile' ? 'tile' : 'line')} options={[
+            { value: 'line', label: 'List', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4 6h1M4 12h1M4 18h1" strokeWidth="2.8" /></svg> },
+            { value: 'tile', label: 'Cards', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1" /><rect x="13.5" y="3.5" width="7" height="7" rx="1" /><rect x="3.5" y="13.5" width="7" height="7" rx="1" /><rect x="13.5" y="13.5" width="7" height="7" rx="1" /></svg> },
+          ]} />
       </div>}
       {context}
     </div>}

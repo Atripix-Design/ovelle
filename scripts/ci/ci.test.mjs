@@ -7,6 +7,16 @@ import { join, resolve } from 'node:path'
 const root = resolve(import.meta.dirname, '../..')
 const node = process.execPath
 
+test('branch pushes coalesce without canceling a running workflow', async () => {
+  const { load } = await import('js-yaml')
+  const workflow = load(readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8'))
+  assert.equal(workflow.concurrency.group, "ci-${{ github.event_name }}-${{ github.event_name == 'push' && github.ref || github.event.pull_request.head.sha || github.run_id }}")
+  assert.equal(workflow.concurrency['cancel-in-progress'], false)
+  // GitHub's default single pending slot replaces older waiting runs.
+  assert.equal(workflow.concurrency.queue, undefined)
+  assert.equal(workflow.jobs.deploy.concurrency['cancel-in-progress'], false)
+})
+
 test('website delivery never requires database write access', () => {
   const dir = mkdtempSync(join(root, '.ci-email-db-test-'))
   try {
@@ -202,7 +212,7 @@ test('every workflow fails closed to isolated self-hosted capacity', async () =>
   assert.throws(() => validate(privileged), /OS dependencies/)
 })
 
-test('deployment mail bindings isolate dev authentication and restrict download senders', () => {
+test('deployment mail bindings isolate account and download senders by environment', () => {
   const config = JSON.parse(readFileSync(join(root, 'wrangler.jsonc'), 'utf8'))
   assert.equal(config.main, 'src/cloudflare/worker.ts')
   assert.equal(config.env.development.main, 'src/cloudflare/worker-development.ts')
@@ -216,8 +226,10 @@ test('deployment mail bindings isolate dev authentication and restrict download 
   assert.deepEqual(bindings.find(binding => binding.name === 'EMAIL').allowed_sender_addresses, ['downloads@dev.mail.ovelle.org'])
   assert.deepEqual(config.env.production.send_email, [
     { name: 'EMAIL', allowed_sender_addresses: ['downloads@mail.ovelle.org'] },
+    { name: 'AUTH_EMAIL', allowed_sender_addresses: ['accounts@mail.ovelle.org'] },
   ])
   assert.equal(config.env.production.vars.DOWNLOAD_EMAIL_FROM, 'downloads@mail.ovelle.org')
+  assert.equal(config.env.production.vars.AUTH_EMAIL_FROM, 'accounts@mail.ovelle.org')
   assert.ok(config.env.production.assets.run_worker_first.includes('/api/*'))
   for (const name of ['AUTH_ADMISSION_KEY', 'TURNSTILE_SECRET_KEY']) {
     assert.ok(!(name in config.env.development.vars), 'secret values must stay out of deployment vars')

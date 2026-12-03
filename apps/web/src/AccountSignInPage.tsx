@@ -112,6 +112,6 @@ export function AccountSignInForm({ beforeRedirect, onIntentChange, onAuthentica
 }
 
 export default function AccountSignInPage() {
-  const [intent, setIntent] = useState<'sign-in' | 'sign-up'>('sign-in')
-  return <main className="desktop-approval signin-page"><div className="desktop-approval-brand">ovelle</div><section className="desktop-approval-card" aria-labelledby="signin-title"><h1 id="signin-title">{intent === 'sign-in' ? 'Sign in to Ovelle' : 'Create your Ovelle account'}</h1><p>{intent === 'sign-in' ? 'Use your connected account.' : 'Choose an account to get started.'}</p><AccountSignInForm onIntentChange={setIntent}/></section></main>
+  const [intent, setIntent] = useState<'sign-in' | 'sign-up'>(new URLSearchParams(window.location.search).get('intent')==='sign-up'?'sign-up':'sign-in')
+  return <main className="desktop-approval signin-page"><div className="desktop-approval-brand">ovelle</div><section className="desktop-approval-card" aria-labelledby="signin-title"><h1 id="signin-title">{intent === 'sign-in' ? 'Sign in to Ovelle' : 'Create your Ovelle account'}</h1><p>{intent === 'sign-in' ? 'Use your connected account.' : 'Choose an account to get started.'}</p><AccountSignInForm initialIntent={intent} onIntentChange={setIntent}/></section></main>
 }

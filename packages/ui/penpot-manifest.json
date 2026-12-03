@@ -412,7 +412,7 @@
         "id": "2afdd151-2efd-80d3-8008-f3bd24d32ed7"
       },
       "propertyMapping": {
-        "State": "Tracking and Pressed map to the pressed prop.",
+        "State": "Tracking and Pressed map to the pressed prop. The renderer also supports carrying a thumbnail via dragImage. This state is not in the static library yet.",
         "Motion": "The runtime uses curved travel between targets and snaps with reduced motion.",
         "Material": "Solid decorative artwork. The library draws the original black, white, and blue art. The renderer uses a compact ink arrow, white edge, and smaller violet halo."
       },

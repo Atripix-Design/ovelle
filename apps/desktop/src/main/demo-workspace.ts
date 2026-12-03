@@ -29,7 +29,7 @@ export function registerDemoHandlers(rendererURL: string, migrations: string, tr
   function authSession(event: Electron.IpcMainInvokeEvent) {
     const demo = active
     if (!demo?.auth || event.sender !== demo.auth.webContents || !event.senderFrame || event.senderFrame !== event.sender.mainFrame ||
-      event.senderFrame.url.split(/[?#]/)[0] !== rendererURL || new URL(event.senderFrame.url).searchParams.get(demoAuthQuery) !== '1') throw new Error('Demo authentication unavailable')
+      event.senderFrame.url.split(/[?#]/)[0] !== rendererURL || new URL(event.senderFrame.url).searchParams.get(demoAuthQuery) !== '1') throw new Error('Sample workspace authentication unavailable')
     return demo
   }
   ipcMain.handle(demoChannels.authorize, (event, username: unknown) => {
@@ -42,7 +42,7 @@ export function registerDemoHandlers(rendererURL: string, migrations: string, tr
   ipcMain.handle(demoChannels.start, async (event, details: unknown, playback: unknown) => {
     const parent = trusted(event)
     if (active || typeof playback !== 'boolean' || !details || typeof details !== 'object' || Array.isArray(details)) {
-      throw new Error('Could not start the FBLA demo')
+      throw new Error('Could not start the sample workspace')
     }
     const parentClosed = () => { void dispose(demo) }
     const parentNavigated = (event: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>) => {
@@ -60,7 +60,7 @@ export function registerDemoHandlers(rendererURL: string, migrations: string, tr
     parent.webContents.on('did-start-navigation', parentNavigated)
     try {
       const preload = new URL('../preload/index.cjs', import.meta.url)
-      const auth = createAuthWindow(parent, 'FBLA Demo Sign-in', fileURLToPath(preload))
+      const auth = createAuthWindow(parent, 'Sample workspace sign-in', fileURLToPath(preload))
       demo.auth = auth
       const url = new URL(rendererURL)
       url.searchParams.set(demoAuthQuery, '1')
@@ -79,7 +79,7 @@ export function registerDemoHandlers(rendererURL: string, migrations: string, tr
       demo.close = runtime.close
       if (active !== demo) { await dispose(demo); return false }
       const service = createWorkflowService({ origin: 'https://dev.ovelle.org', fetcher: runtime.fetch as typeof fetch,
-        handoff: async () => runtime.session, openApproval: async () => { throw new Error('The demo is local') } })
+        handoff: async () => runtime.session, openApproval: async () => { throw new Error('The sample workspace is local') } })
       const seed = (async () => {
         await service.signIn()
         return seedDemoWorkspace(service.request, details as Record<string, unknown>)
@@ -94,8 +94,8 @@ export function registerDemoHandlers(rendererURL: string, migrations: string, tr
       } finally { demo.requests.delete(seed) }
     } catch (error) {
       await dispose(demo)
-      console.error('FBLA demo setup failed', error instanceof Error ? error.message : 'Unknown error')
-      throw new Error('Could not prepare the FBLA demo')
+      console.error('Sample workspace setup failed', error instanceof Error ? error.message : 'Unknown error')
+      throw new Error('Could not prepare the sample workspace')
     }
   })
   ipcMain.handle(demoChannels.stop, async event => {
@@ -105,7 +105,7 @@ export function registerDemoHandlers(rendererURL: string, migrations: string, tr
   ipcMain.handle(demoChannels.request, async (event, input: unknown) => {
     const parent = trusted(event)
     const demo = active
-    if (!demo?.request || demo.parent !== parent) throw new Error('FBLA demo is closed')
+    if (!demo?.request || demo.parent !== parent) throw new Error('Sample workspace is closed')
     const request = demo.request(input)
     demo.requests.add(request)
     try { return await request } finally { demo.requests.delete(request) }

@@ -95,6 +95,11 @@
   .ov-platform-control-slot { width:116px; display:flex; justify-content:center; }
   .ov-platform-control-slot:last-child { width:148px; }
   .ov-platform-controls, .ov-release-cards { display:flex; justify-content:center; flex-wrap:wrap; gap:16px; }
+  @media (max-width:767px) {
+    .ov-platform-controls { flex-wrap:nowrap; gap:4px; }
+    .ov-platform-controls .ov-filter-chip { padding-inline:8px; }
+    .ov-platform-control-slot, .ov-platform-control-slot:last-child { width:auto; }
+  }
   .ov-release-cards { width:100%; }
   .ov-release-cards > .ov-download-card { flex:0 1 380px; }
   @media (max-width:1100px) { .ov-workflow-section { gap:32px; } .ov-workflow-section > .ov-workflow-preview { width:56%; } .ov-workflow-controls { gap:8px; flex-wrap:wrap; } .ov-workflow-record > strong { width:auto; } .ov-scroll-caption { margin-left:0; } }

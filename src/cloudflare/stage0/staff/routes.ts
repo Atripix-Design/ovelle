@@ -38,13 +38,14 @@ export async function handleStaffInvitationRequest(ctx:RequestContext,request:Re
     }
     if(matched.kind==='list'&&request.method==='GET')return authResponse(ctx,{invitations:await listStaffInvitations(ctx,principal,matched.organizationId)})
     if(matched.kind==='detail')return authResponse(ctx,await getStaffInvitation(ctx,principal,matched.organizationId,matched.invitationId!))
-    const fields=matched.kind==='accept'?['token']:matched.kind==='list'?['email','preset','grants']:['expectedVersion']
-    const parsed=exactObject(await boundedJsonBody(request,16_384),fields,true)
+    const fields=matched.kind==='accept'?['token']:matched.kind==='list'?['email','preset','grants','volunteerGrants']:['expectedVersion']
+    const parsed=exactObject(await boundedJsonBody(request,16_384),fields,matched.kind!=='list')
+    if(matched.kind==='list' && !['email','preset','grants'].every(key=>Object.hasOwn(parsed,key)))throw new Stage0Error('invalid_input')
     if(matched.kind==='accept'&&typeof parsed.token!=='string')throw new Stage0Error('invalid_input')
     const command:CommandContext={...ctx,principal,idempotencyKey:request.headers.get('Idempotency-Key')??''}
     const admission={ip:deps.trustedIp,budgetKey:deps.budgetKey}
     if(matched.kind==='accept')return authResponse(ctx,await acceptStaffInvitation(command,{token:parsed.token as string},admission))
-    if(matched.kind==='list')return authResponse(ctx,await createStaffInvitation(command,{organizationId:matched.organizationId,email:parsed.email as string,preset:parsed.preset as 'admin'|'coordinator',grants:grants(parsed.grants)},admission),201)
+    if(matched.kind==='list')return authResponse(ctx,await createStaffInvitation(command,{organizationId:matched.organizationId,email:parsed.email as string,preset:parsed.preset as 'admin'|'coordinator',grants:grants(parsed.grants),...(Object.hasOwn(parsed,'volunteerGrants')?{volunteerGrants:parsed.volunteerGrants as never}:{})},admission),201)
     const input={organizationId:matched.organizationId,invitationId:matched.invitationId!,expectedVersion:parsed.expectedVersion as number}
     return authResponse(ctx,await (matched.kind==='resend'?resendStaffInvitation(command,input,admission):revokeStaffInvitation(command,input)))
   }catch(error){return error instanceof Stage0Error?authResponse(ctx,{error:error.code},error.status):authResponse(ctx,{error:'unavailable'},503)}

@@ -95,7 +95,7 @@ createRoot(document.getElementById('root')).render(<div className="workflow-app"
   await page.getByText('Square (test authenticated)').waitFor()
   assert.equal((await page.evaluate(()=>window.fixtureCalls)).some(call=>call.operation==='squareStatus'),false)
   await row('Square').click()
-  await page.getByText('This is a demo connection. No Square account is connected.').waitFor()
+  await page.getByText('This is a sample connection. No Square account is connected.').waitFor()
   console.log('Giving connection fixture passed: report review, recovery, Stripe and Square matching, and compact layout.')
 } finally {
   await browser?.close()

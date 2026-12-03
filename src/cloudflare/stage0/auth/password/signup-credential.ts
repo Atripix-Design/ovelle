@@ -2,6 +2,7 @@ import type { RequestContext } from '../../contracts'
 import { auditStatement, guardedBatch } from '../../db'
 import { Stage0Error } from '../../errors'
 import { secretDigest, secretPattern } from '../secrets'
+import { normalizedUsername } from '../contact'
 import { absoluteSessionLifetimeMs, prepareSessionIssuance, type IssuedSession, type SessionRow } from '../sessions'
 import { type OpaqueServer, type OpaqueSetup, validOpaqueValue, validateOpaqueSetup } from './proof'
 import { openPasswordTicket, sealPasswordTicket } from './tickets'
@@ -54,9 +55,10 @@ export async function proveSignupCredential(ctx: RequestContext, input: Browser 
 
 /** Email proof, proposed password proof, account creation, credential and first
  * session are joined in one guarded D1 batch. No public route invokes this. */
-export async function finishPasswordSignup(ctx: RequestContext, input: Browser & { record: string; ticket: string; request: string }, setup: OpaqueSetup,
+export async function finishPasswordSignup(ctx: RequestContext, input: Browser & { record: string; ticket: string; request: string; username?:string }, setup: OpaqueSetup,
   ticketKey: Uint8Array, server: OpaqueServer): Promise<IssuedSession> {
   input = Object.freeze({ ...input }); setup = Object.freeze({ ...setup })
+  const username=input.username===undefined?undefined:normalizedUsername(input.username)
   validateOpaqueSetup(setup)
   if (!validOpaqueValue(input.record, 256) || !validOpaqueValue(input.request, 86)) throw new Stage0Error('invalid_input')
   const { row, tokenDigest, bindingDigest } = await loadVerifiedSignup(ctx, input)
@@ -78,6 +80,7 @@ export async function finishPasswordSignup(ctx: RequestContext, input: Browser &
   [tokenDigest, bindingDigest, row.account_id, row.email, row.verified_at, commitAt, commitAt, row.email, row.account_id], [
     ctx.db.prepare('UPDATE password_signup_transactions SET consumed_at=? WHERE token_digest=?').bind(commitAt, tokenDigest),
     ctx.db.prepare('INSERT INTO accounts(id,email,display_name,email_verified_at,created_at) VALUES(?,?,?,?,?)').bind(row.account_id, row.email, row.display_name, row.verified_at, commitAt),
+    ...(username===undefined?[]:[ctx.db.prepare('INSERT INTO account_usernames(account_id,username,created_at) VALUES(?,?,?)').bind(row.account_id,username,commitAt)]),
     ctx.db.prepare("INSERT INTO password_credential_records(account_id,version,protocol,setup_id,registration_record,created_at) VALUES(?,1,'opaque-v1',?,?,?)").bind(row.account_id, setup.id, input.record, commitAt),
     ctx.db.prepare('INSERT INTO password_credential_active(account_id,version) VALUES(?,1)').bind(row.account_id),
     prepared.insert,

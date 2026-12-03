@@ -24,12 +24,26 @@ async function seedAt(t, date) {
   }, {})
   assert.deepEqual(scope.stripeTestGiftIds, demoGifts.filter(gift => ['Avery Morgan', 'Jordan Park'].includes(gift.supporter)).map(gift => gift.id))
   assert.ok(scope.stripeTestGiftIds.length === 2 && demoGifts.filter(gift => scope.stripeTestGiftIds.includes(gift.id)).every(gift => gift.status === 'received'))
-  assert.equal(volunteerCount, 50)
+  assert.equal(volunteerCount, 73)
   assert.ok(occurrences.every(item => assignments.get(item.occurrenceId) > 0), 'Every event has assigned volunteers')
   return occurrences
 }
 
-test('demo Stripe examples reference only seeded received gifts', async t => {
+test('demo dates retain their events when opened on consecutive days and across months', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 1, 8).getTime() })
-  await seedAt(t, new Date(2026, 11, 1, 8))
+  const first = await seedAt(t, new Date(2026, 11, 1, 8))
+  const second = await seedAt(t, new Date(2026, 11, 2, 8))
+  const onDate = (occurrences, year, month, day) => occurrences.find(item => {
+    const date = new Date(item.startsAt)
+    return date.getFullYear() === year && date.getMonth() === month && date.getDate() === day
+  })
+  for (const [year, month] of [[2026, 10], [2026, 11], [2027, 0]]) {
+    assert.ok(first.filter(item => { const date = new Date(item.startsAt); return date.getFullYear() === year && date.getMonth() === month }).length >= 14)
+  }
+  assert.equal(onDate(first, 2026, 11, 1).title, 'Community Pantry Distribution')
+  assert.equal(onDate(first, 2026, 11, 2).title, 'Inventory Count')
+  assert.equal(onDate(second, 2026, 11, 2).title, 'Inventory Count')
+  const yearEnd = await seedAt(t, new Date(2026, 11, 31, 8))
+  const newYear = await seedAt(t, new Date(2027, 0, 1, 8))
+  assert.equal(onDate(yearEnd, 2027, 0, 1).title, onDate(newYear, 2027, 0, 1).title)
 })

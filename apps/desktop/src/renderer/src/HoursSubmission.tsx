@@ -18,21 +18,27 @@ export default function HoursSubmission({ request, scope, assignmentId, name, ch
     catch { setError('The submission could not be confirmed. Retry these same hours or check Hours review before starting over.') }
     finally { setBusy(false); onBusyChange(false) }
   }
-  return <RecordDialog title={`Submit hours for ${name}`} busy={busy} onClose={onCancel} footer={<>
-    <Button variant="secondary" disabled={busy} onClick={confirm && !pending ? () => setConfirm(false) : onCancel}>{confirm && !pending ? 'Back' : 'Cancel'}</Button>
-    {pending ? <Button disabled={busy} onClick={() => void submit()}>Retry submission</Button>
-      : confirm ? <Button disabled={busy} onClick={() => void submit()}>Confirm submission</Button>
-      : <Button disabled={busy || !valid} onClick={() => setConfirm(true)}>Review submission</Button>}
-  </>}>
-    <div className="workspace-form">
-      <div className="workspace-field-pair">
-        <DateTimePicker label="Hours start" value={start} disabled={busy || !!pending} onValueChange={value => { setStart(value); setConfirm(false) }} />
-        <DateTimePicker label="Hours end" value={end} disabled={busy || !!pending} onValueChange={value => { setEnd(value); setConfirm(false) }} />
+  return <>
+    <RecordDialog title={`Submit hours for ${name}`} busy={busy} onClose={onCancel} footer={<>
+      <Button variant="secondary" disabled={busy} onClick={onCancel}>Cancel</Button>
+      <Button disabled={busy || !valid || !!pending} onClick={() => setConfirm(true)}>Review submission</Button>
+    </>}>
+      <div className="workspace-form">
+        <div className="workspace-field-pair">
+          <DateTimePicker hourCycle="h12" label="Hours start" value={start} disabled={busy || !!pending} onValueChange={setStart} />
+          <DateTimePicker hourCycle="h12" label="Hours end" value={end} disabled={busy || !!pending} onValueChange={setEnd} />
+        </div>
+        <Field label="Unpaid break minutes" type="number" min="0" step="1" value={breaks} disabled={busy || !!pending} onChange={e => setBreaks(e.target.value)} />
+        {valid && <p><strong>Submitted total</strong> {formatHours((endAt - startAt) / 60000 - breakMinutes)}</p>}
       </div>
-      <Field label="Unpaid break minutes" type="number" min="0" step="1" value={breaks} disabled={busy || !!pending} onChange={e => { setBreaks(e.target.value); setConfirm(false) }} />
-      {valid && <p><strong>Submitted total</strong> {formatHours((endAt - startAt) / 60000 - breakMinutes)}</p>}
-      {confirm && <p>Submit these hours for staff review?</p>}
+    </RecordDialog>
+    {confirm && <RecordDialog title="Confirm hours submission" description={`${name} · ${formatHours((endAt - startAt) / 60000 - breakMinutes)}`}
+      busy={busy} onClose={pending ? onCancel : () => setConfirm(false)} footer={<>
+        <Button variant="secondary" disabled={busy} onClick={pending ? onCancel : () => setConfirm(false)}>{pending ? 'Close' : 'Back'}</Button>
+        <Button disabled={busy} onClick={() => void submit()}>{pending ? 'Retry submission' : 'Confirm submission'}</Button>
+      </>}>
+      <p>Submit these hours for staff review?</p>
       {error && <p role="alert">{error}</p>}
-    </div>
-  </RecordDialog>
+    </RecordDialog>}
+  </>
 }

@@ -12,6 +12,14 @@ Design source is the Penpot page **10 Onboarding — Community Loop** in Ovelle 
 
 The fixed bottom-left FBLA Demo button starts a separate run through Organization, Event,
 and Account. The pointer follows the visible controls and types sample values.
+On the Event step it carries a bundled thumbnail with a green, white-outlined
+copy badge like [macOS drag and drop](https://support.apple.com/guide/mac-help/drag-and-drop-items-mh35852/mac).
+The existing upload control highlights as a drop target, receives the same file
+shown in the thumbnail, and previews it before advancing. The new activity
+retains that image in the offline demo workspace. The cover is
+[Volunteers Packing Donations in the Room](https://www.pexels.com/photo/volunteers-packing-donations-in-the-room-6591154/)
+by cottonbro studio under the [Pexels License](https://www.pexels.com/license/).
+The photo is bundled without a network dependency.
 Clicking during autoplay exits the demo and restores the previous workspace.
 Keyboard input can stop autoplay for manual entry. The centered demo sign-in accepts `fbla-demo`.
 Exit from the corner button or with Escape to return to the prior screen. Outside
@@ -31,7 +39,7 @@ the pointer in [OpenAI’s computer-use demo](https://player.vimeo.com/video/118
 The renderer approaches each target on a short arc, slows into its hotspot, and
 shows a small tap cue. Reduced motion snaps between targets and retains the
 opacity cue without scaling. The static Penpot examples retain the previous
-cursor artwork until the source library can be updated.
+cursor artwork and do not yet show the thumbnail drag state.
 
 The [launcher board](https://design.penpot.app/?screen=viewer&file-id=51f2d744-23b9-8138-8008-f3bdd65662b2&page-id=cb37fa3a-905d-809a-8009-024a1ada5579&frame-id=1fd7f453-7e21-80c5-8009-06d6795c47b5)
 uses the linked glass Button on the existing onboarding composition. The

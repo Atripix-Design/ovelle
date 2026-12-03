@@ -6,12 +6,16 @@ import {createOccurrence,createRole,publishOccurrence,getOccurrence,listSchedule
 
 it('creates an authorized draft exactly once and rechecks scope on retry',async()=>{
  const f=await databaseFixture()
- const principal=(await issueSession(f.ctx,{accountId:'d',method:'password'},'browser')).principal
+ const principal=(await issueSession(f.ctx,{accountId:'d',method:'passkey'},'browser')).principal
  const ctx={...f.ctx,principal,idempotencyKey:'occurrence-test-0001'}
  const input={organizationId:'org-a',programId:'a1',locationId:'ax',title:'Community shift',startsAt:100,endsAt:200,capacity:5}
  await f.execute("INSERT INTO membership_grants(id,membership_id,organization_id,action,scope_kind) VALUES('read','md-a','org-a','program.read','organization')").run()
+ const query={programId:'a1',locationId:'ax',from:'0',until:'1000'}
+ expect(await listSchedule(f.ctx,principal,'org-a',query)).toMatchObject({occurrences:[],canCreate:false})
  await expect(createOccurrence(ctx,input)).rejects.toMatchObject({code:'conflict'})
  await f.execute("INSERT INTO volunteer_grants VALUES('md-a','org-a','schedule.manage','a1','ax')").run()
+ expect(await listSchedule(f.ctx,principal,'org-a',query)).toMatchObject({occurrences:[],canCreate:true})
+ expect(await listSchedule(f.ctx,principal,'org-a',{...query,locationId:'ay'})).toMatchObject({occurrences:[],canCreate:false})
  const result=await createOccurrence(ctx,input)
  expect(await createOccurrence(ctx,input)).toEqual(result)
  expect(await f.execute('SELECT status FROM volunteer_occurrences WHERE id=?',result.id).first('status')).toBe('draft')
@@ -23,7 +27,7 @@ it('creates an authorized draft exactly once and rechecks scope on retry',async(
 
 it('adds roles within an authorized draft and protects retries',async()=>{
  const f=await databaseFixture()
- const principal=(await issueSession(f.ctx,{accountId:'d',method:'password'},'browser')).principal
+ const principal=(await issueSession(f.ctx,{accountId:'d',method:'passkey'},'browser')).principal
  const ctx={...f.ctx,principal,idempotencyKey:'create-role-test-0001'}
  await f.execute("INSERT INTO volunteer_occurrences VALUES('s','org-a','a1','ax','Shift',100,200,2,'draft')").run()
  await f.execute("INSERT INTO membership_grants(id,membership_id,organization_id,action,scope_kind) VALUES('read','md-a','org-a','program.read','organization')").run()
@@ -38,7 +42,7 @@ it('adds roles within an authorized draft and protects retries',async()=>{
 
 it('publishes only a scoped draft with capacity and a role',async()=>{
  const f=await databaseFixture()
- const principal=(await issueSession(f.ctx,{accountId:'d',method:'password'},'browser')).principal
+ const principal=(await issueSession(f.ctx,{accountId:'d',method:'passkey'},'browser')).principal
  const ctx={...f.ctx,principal,idempotencyKey:'publish-shift-0001'}
  await f.execute("INSERT INTO volunteer_occurrences VALUES('s','org-a','a1','ax','Shift',100,200,2,'draft')").run()
  await f.execute("INSERT INTO membership_grants(id,membership_id,organization_id,action,scope_kind) VALUES('read','md-a','org-a','program.read','organization')").run()
@@ -53,7 +57,7 @@ it('publishes only a scoped draft with capacity and a role',async()=>{
 
 it('uses one observation time for occurrence and role holds at an expiry boundary',async()=>{
  const f=await databaseFixture()
- const principal=(await issueSession(f.ctx,{accountId:'d',method:'password'},'browser')).principal
+ const principal=(await issueSession(f.ctx,{accountId:'d',method:'passkey'},'browser')).principal
  const base=f.ctx.clock.now()
  await f.execute("INSERT INTO membership_grants(id,membership_id,organization_id,action,scope_kind) VALUES('read','md-a','org-a','program.read','organization')").run()
  await f.execute("INSERT INTO volunteer_people VALUES('p','org-a','Volunteer',1)").run()
@@ -71,7 +75,7 @@ it('uses one observation time for occurrence and role holds at an expiry boundar
 
 it('allows quick edits only within the live scope and preserves published commitments', async () => {
  const f = await databaseFixture()
- const principal = (await issueSession(f.ctx,{accountId:'d',method:'password'},'browser')).principal
+ const principal = (await issueSession(f.ctx,{accountId:'d',method:'passkey'},'browser')).principal
  const now = f.ctx.clock.now()
  const scope = {organizationId:'org-a',programId:'a1',locationId:'ax'}
  const current = {title:'Shift', startsAt:now+3600000, endsAt:now+7200000, capacity:2}

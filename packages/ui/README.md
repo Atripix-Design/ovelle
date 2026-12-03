@@ -110,7 +110,7 @@ This local parity check does not synchronize or verify the current Figma variabl
 
 ## States and behavior
 
-Hover, pressed and focus-visible states come from CSS automatically. Native inputs provide keyboard behavior; Select uses a source-matched combobox/listbox with arrow, Home/End, Enter, Escape and type-ahead handling. Checked/selected values can be controlled or uncontrolled. Native `details` drives FAQ; the mobile menu supports controlled or uncontrolled open state. SegmentedControl uses radios, including native arrow-key navigation. ConfirmationDialog uses `showModal()`, providing browser focus containment, Escape handling and restoration; the caller owns its open state. Keep the dialog mounted while toggling `open`.
+Hover, pressed and focus-visible states come from CSS automatically. Native inputs provide keyboard behavior; Select uses a source-matched combobox/listbox with arrow, Home/End, Enter, Escape and type-ahead handling. Checked/selected values can be controlled or uncontrolled. Native `details` drives FAQ; the mobile menu supports controlled or uncontrolled open state. SegmentedControl uses radios, including native arrow-key navigation. Options can provide `icon` and `iconOnly` visually hides their text labels while retaining accessible names; options without an icon retain their visible label. ConfirmationDialog uses `showModal()`, providing browser focus containment, Escape handling and restoration; the caller owns its open state. Keep the dialog mounted while toggling `open`.
 
 Loading, success and validation are application state; components do not simulate network requests or downloads. Example:
 
@@ -235,7 +235,10 @@ anchored to that point. Optional `travelMs` synchronizes curved travel with the
 walkthrough's actions. Either the OS preference or `reduceMotion` skips travel
 and press scaling, retaining a brief opacity cue. The compact SVG has an ink
 arrow, white edge, and soft violet halo. It accepts `className` and never
-intercepts input. Glass and transparency settings do not apply.
+intercepts input. Set `dragImage` to carry a 52 × 34 pixel thumbnail and a
+green copy badge with the same hotspot. The pointer stays upright during
+dragging. The caller owns drop behavior, validation, and persistence. Glass
+and transparency settings do not apply.
 
 ### Record rows and dialogs
 
@@ -275,7 +278,7 @@ The schedule instance and its editable Penpot states are documented in [Schedule
 
 ### Date and time picker
 
-Use `DateTimePicker` for a local date and time without browser picker chrome. It composes the Ovelle `DatePicker` and a styled `Field` for exact 24-hour time. Pass the local draft as `value` with `onValueChange`. Each half can be incomplete while editing. The caller validates and converts the draft before persisting it. Use `readOnly`, `disabled`, `invalid` and `describedBy` for locked and validation states, and the shared material props for frost and transparency. Opening the calendar keeps it inside its parent, and Escape closes the calendar first. In a keyboard session, the calendar supports arrows, Home, End, and Page Up or Down.
+Use `DateTimePicker` for a local date and time without browser picker chrome. It composes the Ovelle `DatePicker` and a styled `Field` for exact 24-hour time. Set `hourCycle="h12"` for an AM/PM text field; the value remains a 24-hour local wall-clock draft. Pass the local draft as `value` with `onValueChange`. Each half can be incomplete while editing. The caller validates and converts the draft before persisting it. Use `readOnly`, `disabled`, `invalid` and `describedBy` for locked and validation states, and the shared material props for frost and transparency. Opening the calendar keeps it inside its parent, and Escape closes the calendar first. In a keyboard session, the calendar supports arrows, Home, End, and Page Up or Down.
 
 [Editable Penpot states](https://design.penpot.app/?screen=viewer&file-id=51f2d744-23b9-8138-8008-f3bdd65662b2&page-id=b0bba1e7-a2a7-80b2-8009-06e68ad9e209&section=interactions&frame-id=b84657c8-151b-8084-8009-07fad84596e4) use the public Date and time picker asset and linked Date Picker and Field states. The app renders a tighter calendar below the date and time row and retains the parent dialog's scroll bounds.
 
@@ -288,9 +291,3 @@ The [editable Penpot variants](https://design.penpot.app/?screen=workspace&team-
 ### Autocomplete
 
 `Autocomplete` combines the shared search field and suggestion menu. Supply `value`, `onChange`, `options` (`{ value, label }`), and `onSelect`; the caller owns filtering and async requests. It supports keyboard navigation, loading and empty states, disabled state, material settings, and wrapper/menu class overrides.
-
-### Drawer
-
-`Drawer` is a controlled modal side panel for longer content. Set `open`, `title` and `onOpenChange`; pass content as children. It supports the shared material, frost, transparency and `className` props, plus `contentClassName` for the scrollable slot. Escape and Close dismiss the panel and focus returns to the opener.
-
-The [editable Penpot variants](https://design.penpot.app/?screen=workspace&team-id=51f2d744-23b9-8138-8008-f26e22c5d30e&file-id=51f2d744-23b9-8138-8008-f3bdd65662b2&page-id=2afdd151-2efd-80d3-8008-f3bd24d05187) show wide and narrow light and dark examples with a linked Ovelle Button. Penpot uses representative README text and static surface fills; the website loads actual Markdown, while glass sampling, continuous frost, reduced transparency and keyboard behavior are implemented in React. The closed state is not visible, and size and tone do not apply to the panel itself.

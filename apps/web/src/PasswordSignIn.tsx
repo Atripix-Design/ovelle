@@ -90,7 +90,7 @@ export function PasswordSignIn({ config, intent, beforeRedirect, onAuthenticated
       <button className="signin-mode signin-code-back" type="button" disabled={busy} onClick={() => void backToEmail()}>Back to email</button>
     </> : <p role="status">If this address can be used, check your email for a link. Open it in this same browser to continue.</p> : <>
       {flow === 'signup' && <Field wrapperClassName="signin-email-field" label="Name" autoComplete="name" maxLength={120} value={name} onChange={event => setName(event.target.value)} disabled={busy}/>}
-      <Field wrapperClassName="signin-email-field" label="Email address" type="email" autoComplete="email" placeholder="you@example.org" maxLength={254} value={email} onChange={event => setEmail(event.target.value)} disabled={busy}/>
+      <Field wrapperClassName="signin-email-field" label={flow==='login'?'Email or username':'Email address'} type={flow==='login'?'text':'email'} autoComplete={flow==='login'?'username':'email'} placeholder={flow==='login'?'Email or username':'you@example.org'} maxLength={254} value={email} onChange={event => setEmail(event.target.value)} disabled={busy}/>
       {flow === 'login' && <><Field wrapperClassName="signin-email-field" label="Password" type="password" autoComplete="current-password" placeholder="Enter your password" maxLength={256} value={password} onChange={event => setPassword(event.target.value)} disabled={busy}/><button className="signin-forgot" type="button" disabled={busy} onClick={() => { setPassword(''); setToken(''); setReset(true); setError('') }}>Forgot password?</button></>}
       {error && <p role="alert">{error}</p>}
       <div className="signin-verification" ref={target} aria-label="Security verification" />

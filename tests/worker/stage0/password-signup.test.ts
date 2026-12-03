@@ -3,6 +3,8 @@ import { databaseFixture } from './database'
 import { beginPasswordSignup, confirmPasswordSignupEmail } from '../../../src/cloudflare/stage0/auth/password/signup'
 import { finishPasswordSignup, proveSignupCredential, startSignupCredential, type SignupOpaqueServer } from '../../../src/cloudflare/stage0/auth/password/signup-credential'
 import { resolveSession } from '../../../src/cloudflare/stage0/auth/sessions'
+import { startPasswordLogin } from '../../../src/cloudflare/stage0/auth/password/login'
+import { deriveAuthBudgets } from '../../../src/cloudflare/stage0/auth/budgets'
 
 let f: Awaited<ReturnType<typeof databaseFixture>>
 const key = new Uint8Array(32).fill(6)
@@ -99,4 +101,31 @@ it('rejects an account claim made after email and password proof', async () => {
   await expect(finishPasswordSignup(f.ctx, { ...signup, record, ticket: proof.ticket, request: 'F'.repeat(86) }, setup, ticketKey, server)).rejects.toMatchObject({ code: 'conflict' })
   expect(await f.execute('SELECT count(*) AS n FROM password_credential_records').first('n')).toBe(0)
   expect(await f.execute('SELECT count(*) AS n FROM sessions').first('n')).toBe(0)
+})
+
+it('claims a username atomically and resolves username and email to the same password identity',async()=>{
+  const signup=await beginPasswordSignup(f.ctx,input,key)
+  await confirmPasswordSignupEmail(f.ctx,{...signup,contact:contact(),ip:input.ip},key)
+  const proof=await proveSignupCredential(f.ctx,{...signup,record,request:'Q'.repeat(128)},setup,ticketKey,server)
+  const created=await finishPasswordSignup(f.ctx,{...signup,record,ticket:proof.ticket,request:'F'.repeat(86),username:'New.User'},setup,ticketKey,server)
+  expect(await f.execute('SELECT username FROM account_usernames WHERE account_id=?',created.principal.accountId).first('username')).toBe('new.user')
+  const seen:string[]=[]
+  const loginServer:SignupOpaqueServer={...server,startLogin:args=>{seen.push(args.userIdentifier);return server.startLogin(args)}}
+  for(const email of ['new.user','new@example.test'])await startPasswordLogin(f.ctx,{email,request:'Q'.repeat(128),ip:input.ip},setup,ticketKey,key,loginServer)
+  expect(seen).toEqual([created.principal.accountId,created.principal.accountId])
+  const [pair]=await deriveAuthBudgets({email:'new@example.test',ip:input.ip},key,'challenge')
+  expect(await f.execute('SELECT used FROM auth_limits WHERE id=?',pair.id).first('used')).toBe(2)
+  await expect(f.execute('UPDATE account_usernames SET username=? WHERE account_id=?','changed',created.principal.accountId).run()).rejects.toThrow()
+})
+
+it('rolls back account creation when a username is already claimed',async()=>{
+  await f.execute('INSERT INTO account_usernames VALUES(?,?,?)','a','already.used',f.ctx.clock.now()).run()
+  const signup=await beginPasswordSignup(f.ctx,input,key)
+  await confirmPasswordSignupEmail(f.ctx,{...signup,contact:contact(),ip:input.ip},key)
+  const proof=await proveSignupCredential(f.ctx,{...signup,record,request:'Q'.repeat(128)},setup,ticketKey,server)
+  const payload={...signup,record,ticket:proof.ticket,request:'F'.repeat(86)}
+  await expect(finishPasswordSignup(f.ctx,{...payload,username:'Already.Used'},setup,ticketKey,server)).rejects.toThrow()
+  expect(await f.execute('SELECT count(*) AS n FROM accounts WHERE email=?',input.email).first('n')).toBe(0)
+  expect(await f.execute('SELECT consumed_at FROM password_signup_transactions WHERE email=?',input.email).first('consumed_at')).toBeNull()
+  expect((await finishPasswordSignup(f.ctx,{...payload,username:'available.user'},setup,ticketKey,server)).principal.method).toBe('password')
 })

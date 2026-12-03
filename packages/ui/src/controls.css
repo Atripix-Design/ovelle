@@ -74,6 +74,7 @@
   .ov-segmented-control > label { position: relative; flex: 1; min-width: 0; height: 44px; border-radius: 999px; overflow: hidden; }
   .ov-segmented-control > label > input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; margin: 0; z-index: 1; cursor: pointer; }
   .ov-segmented-control > label > span { display: flex; height: 44px; align-items: center; justify-content: center; gap: 8px; padding: 0; border-radius: 999px; font: 500 14px/20px Inter, sans-serif; color: var(--ov-text-secondary); }
+  .ov-segment-icon, .ov-segment-icon svg { display: block; width: 20px; height: 20px; }
   .ov-segmented-control > label:has(> input:checked) > span { background: var(--ov-surface-default); color: var(--ov-text-brand); }
   .ov-segmented-control > label:has(> input:checked):hover > span { background: var(--ov-surface-hover); }
   .ov-segmented-control > label:has(> input:disabled) > span, .ov-segmented-control:disabled > label > span { color: var(--ov-text-disabled); }

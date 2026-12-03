@@ -13,3 +13,11 @@ export function normalizedContactName(input: unknown): string {
   if (typeof input !== 'string' || input.trim().length < 1 || input.trim().length > 120) throw new Stage0Error('invalid_input')
   return input.trim()
 }
+
+/** A username is a login alias, never proof of email ownership or identity linking. */
+export function normalizedUsername(input: unknown): string {
+  if(typeof input!=='string' || input!==input.trim())throw new Stage0Error('invalid_input')
+  const value=input.toLowerCase()
+  if(!/^[a-z][a-z0-9._-]{2,31}$/.test(value))throw new Stage0Error('invalid_input')
+  return value
+}

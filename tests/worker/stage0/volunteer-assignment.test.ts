@@ -5,7 +5,7 @@ import { createAssignment } from '../../../src/cloudflare/stage0/volunteer/assig
 
 it('checks live grants and atomically records the assignment and audit', async () => {
   const f = await databaseFixture()
-  const principal = (await issueSession(f.ctx, { accountId: 'd', method: 'password' }, 'browser')).principal
+  const principal = (await issueSession(f.ctx, { accountId: 'd', method: 'passkey' }, 'browser')).principal
   const ctx = { ...f.ctx, principal, idempotencyKey: 'assignment-test-0001' }
   const input = { organizationId: 'org-a', occurrenceId: 's', personId: 'p', roleId: 'role', programId: 'a1', locationId: 'ax' }
   await f.execute("INSERT INTO volunteer_people VALUES('p','org-a','Volunteer',1)").run()

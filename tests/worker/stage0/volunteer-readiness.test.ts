@@ -5,7 +5,7 @@ import {decideReadiness,openReadiness} from '../../../src/cloudflare/stage0/volu
 
 it('requires a scoped reviewer and records the decision with its evidence reference',async()=>{
  const f=await databaseFixture()
- const principal=(await issueSession(f.ctx,{accountId:'d',method:'password'},'browser')).principal
+ const principal=(await issueSession(f.ctx,{accountId:'d',method:'passkey'},'browser')).principal
  const ctx={...f.ctx,principal,idempotencyKey:'readiness-test-0001'}
  await f.execute("INSERT INTO volunteer_people VALUES('p','org-a','Volunteer',1)").run()
  await f.execute("INSERT INTO volunteer_occurrences VALUES('s','org-a','a1','ax','Shift',100,200,1,'published')").run()
@@ -25,7 +25,7 @@ it('requires a scoped reviewer and records the decision with its evidence refere
 
 it('opens one pending readiness case for an existing volunteer and role',async()=>{
  const f=await databaseFixture()
- const principal=(await issueSession(f.ctx,{accountId:'d',method:'password'},'browser')).principal
+ const principal=(await issueSession(f.ctx,{accountId:'d',method:'passkey'},'browser')).principal
  const ctx={...f.ctx,principal,idempotencyKey:'readiness-open-test'}
  await f.execute("INSERT INTO volunteer_people VALUES('p','org-a','Volunteer',1)").run()
  await f.execute("INSERT INTO volunteer_occurrences VALUES('s','org-a','a1','ax','Shift',100,200,1,'published')").run()

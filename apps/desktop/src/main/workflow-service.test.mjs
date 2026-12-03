@@ -113,6 +113,24 @@ test('account profile projects identity from the active native session', async (
  await assert.rejects(service.request({operation:'accountProfile'}),/unavailable/)
 })
 
+test('staff commands use fixed native routes and reject malformed grant payloads', async () => {
+ const calls=[]
+ const service=createWorkflowService({origin,handoff:auth,openApproval:async()=>{},fetcher:async(url,init)=>{calls.push({url,init});return Response.json({state:'pending'})}})
+ await service.signIn()
+ const grant={action:'program.read',scope:{kind:'program_location',programId:'program'}}
+ const command={operation:'createStaffInvitation',organizationId:'org-a',email:'staff@example.test',preset:'coordinator',grants:[grant],idempotencyKey:'staff-invite-key-1234'}
+ await service.request(command)
+ assert.equal(calls[0].url,`${origin}/api/v1/native/organizations/org-a/invitations`)
+ assert.deepEqual(JSON.parse(calls[0].init.body),{email:command.email,preset:command.preset,grants:[grant]})
+ assert.equal(calls[0].init.headers['Idempotency-Key'],command.idempotencyKey)
+ await assert.rejects(service.request({...command,grants:[{...grant,scope:{kind:'organization',programId:'other'}}]}),/Invalid/)
+ await assert.rejects(service.request({...command,grants:[{...grant,unexpected:true}]}),/Invalid/)
+ await assert.rejects(service.request({...command,organizationId:'../other'}),/Invalid/)
+ assert.equal(calls.length,1)
+ await service.request({operation:'staffMembers',organizationId:'org-a'})
+ assert.equal(calls[1].url,`${origin}/api/v1/native/organizations/org-a/memberships`)
+})
+
 test('revocation and concurrent sign-out cannot revive a native session',async()=>{
  let finish
  const handoff=()=>new Promise(resolve=>{finish=resolve})

@@ -9,6 +9,14 @@
   gap: clamp(10px, 2.4vw, 28px);
 }
 
+.workspace-header-identity {
+  display: flex;
+  align-items: baseline;
+  gap: clamp(10px, 2.4vw, 28px);
+  flex: 1;
+  min-width: 0;
+}
+
 .workspace-organization {
   flex: 1;
   min-width: 0;
@@ -20,6 +28,7 @@
 }
 
 .workspace-organization-switcher {
+  align-self: center;
   flex: 1;
   min-width: 0;
 }
@@ -334,7 +343,8 @@
 .workspace-directory-toolbar { justify-content: space-between; margin-block-end: 16px; }
 .workspace-directory-view-tools { flex: 1 1 400px; min-width: 0; }
 .workspace-directory-view-tools > .ov-field-group { flex: 1 1 140px; width: auto; min-width: 0; max-width: min(305px, 100%); min-height: 0; }
-.workspace-directory-view-tools .live-actions { margin: 0 0 4px; gap: 4px; }
+.workspace-directory-layout.ov-segmented-control { flex: 0 0 104px; width: 104px; height: 44px; padding: 3px; }
+.workspace-directory-layout.ov-segmented-control > label, .workspace-directory-layout.ov-segmented-control > label > span { height: 36px; }
 .workspace-directory-view .workspace-record-list[data-layout="line"] { border: 1px solid var(--ov-border-default); background: var(--ov-surface-default); border-radius: 12px; }
 .workspace-directory-more { margin-top: 12px; }
 .workspace-occurrence { border: 1px solid var(--ov-border-default); background: var(--ov-surface-default); border-radius: 12px; margin: 18px 0; }
@@ -357,6 +367,8 @@
 .workspace-hours-facts dd { margin: 0; font-weight: 600; }
 .workspace-inspector-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; padding: 16px 22px; }
 .workspace-form { display: grid; gap: 14px; }
+.workspace-permissions { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.workspace-permissions legend { padding: 0; margin-bottom: 10px; font-weight: 600; }
 .workspace-field-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .workspace-form h3, .workspace-form p, .workspace-shift-preview h3, .workspace-shift-preview p { margin: 0; }
 .workspace-inline-fields { display: grid; align-items: end; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 12px; }
@@ -427,10 +439,39 @@
 .workspace-hours-empty { display: grid; justify-items: center; text-align: center; gap: 10px; padding: 42px 24px 48px; }
 .workspace-hours-empty h3 { margin: 0; font-size: 1rem; }
 .workspace-hours-empty p { max-width: 32rem; margin: 0; color: var(--ov-text-secondary); line-height: 1.5; }
+.roster-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 28px 0 14px; }
+.roster-heading h2, .roster-heading p { margin: 0; }
+.roster-heading p { color: var(--ov-text-secondary); margin-block-start: 4px; }
+.roster-table-scroll { overflow-x: auto; border: 1px solid var(--ov-border-default); border-radius: 12px; background: var(--ov-surface-default); }
+.roster-table { width: 100%; border-collapse: collapse; text-align: left; }
+.roster-table :is(th, td) { padding: 14px 16px; border-block-end: 1px solid var(--ov-border-default); vertical-align: middle; }
+.roster-table thead th { color: var(--ov-text-secondary); font-size: 0.8rem; font-weight: 600; }
+.roster-table tbody tr:last-child :is(th, td) { border-block-end: 0; }
+.roster-table tbody th { min-width: 150px; font-weight: 650; }
+.roster-status { display: inline-block; white-space: nowrap; text-transform: capitalize; color: var(--ov-text-secondary); }
+.roster-status[data-state="ready"], .roster-status[data-state="on_site"] { color: var(--ov-text-primary); font-weight: 600; }
+.roster-status[data-state="blocked"] { color: var(--ov-status-error); }
+.roster-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+@media (max-width: 660px) { .roster-heading { align-items: flex-start; flex-direction: column; } }
+.roster-coverage-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 34px; padding: 18px 20px; border: 1px solid var(--ov-border-default); border-radius: 12px; background: var(--ov-surface-default); }
+.roster-coverage-summary > div { display: grid; gap: 3px; }
+.roster-coverage-summary span, .roster-coverage-summary p { color: var(--ov-text-secondary); font-size: 0.85rem; }
+.roster-coverage-summary strong { font-size: 1.3rem; line-height: 1.2; }
+.roster-coverage-summary small { color: var(--ov-text-secondary); font-size: 0.85rem; font-weight: 500; }
+.roster-coverage-summary p { margin: 0 0 0 auto; }
+@media (max-width: 660px) {
+  .roster-coverage-summary p { flex-basis: 100%; margin: 0; }
+  .roster-table-scroll { overflow: visible; }
+  .roster-table, .roster-table tbody, .roster-table tr, .roster-table tbody th, .roster-table td { display: block; }
+  .roster-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .roster-table tbody tr { padding: 14px 16px; border-block-end: 1px solid var(--ov-border-default); }
+  .roster-table tbody tr:last-child { border: 0; }
+  .roster-table tbody :is(th, td) { padding: 4px 0; border: 0; }
+  .roster-table tbody td:not(.roster-action) { display: flex; justify-content: space-between; gap: 16px; }
+  .roster-table tbody td[data-label]::before { content: attr(data-label); color: var(--ov-text-secondary); }
+  .roster-table tbody td.roster-action { padding-block-start: 10px; }
+}
 
-.readiness-fields { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: start; gap: 16px; max-width: 780px; }
-.readiness-fields .ov-field-group { width: 100%; }
-@media (max-width: 660px) { .readiness-fields { grid-template-columns: 1fr; } }
 .opportunity-drawer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; padding: 18px 20px 22px 80px; background: var(--ov-surface-selected); }
 .opportunity-drawer-info { min-width: 0; }
 .opportunity-drawer-info h3 { margin: 0 0 8px; font-size: 14px; }
@@ -449,6 +490,11 @@
 .giving-provider-detail { display: flex; align-items: center; gap: 12px; }
 .giving-provider-detail p { color: var(--ov-text-secondary); }
 .giving-record-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* Keep the two decisions together and give the assignment controls a readable measure. */
+.readiness-fields { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: start; gap: 16px; max-width: 780px; }
+.readiness-fields .ov-field-group { width: 100%; }
+@media (max-width: 660px) { .readiness-fields { grid-template-columns: 1fr; } }
 .giving-connection { gap: 20px; }
 .giving-connection > div, .giving-connection-access { min-width: 0; }
 .giving-connection h3 { font-size: 1rem; line-height: 1.4; margin-bottom: 4px; }
@@ -458,3 +504,29 @@
 .giving-connection-access { display: grid; gap: 6px; padding-top: 20px; border-top: 1px solid var(--ov-border-default); }
 .giving-connection-access h3 { margin: 0; }
 .giving-connection-access p:last-child { color: var(--ov-text-secondary); }
+
+/* The title remains the accessible button; its hit area covers the row. */
+:is(.workspace-hours > .workspace-panel, .workspace-directory-view) .workspace-record-list .ov-record-row { position: relative; }
+:is(.workspace-hours > .workspace-panel, .workspace-directory-view) .workspace-record-list .ov-record-title::after { content: ''; position: absolute; inset: 0; cursor: pointer; }
+:is(.workspace-hours > .workspace-panel, .workspace-directory-view) .workspace-record-list .ov-record-title:focus-visible { outline: none; }
+:is(.workspace-hours > .workspace-panel, .workspace-directory-view) .workspace-record-list .ov-record-title:focus-visible::after { outline: 2px solid var(--ov-focus); outline-offset: -2px; }
+:is(.workspace-hours > .workspace-panel, .workspace-directory-view) .workspace-record-list .ov-record-actions { position: relative; z-index: 1; }
+
+/* Keep invitation identity, scope and permissions distinct without duplicating shared controls. */
+.staff-invite-form { gap: 24px; }
+.staff-invite-section { display: grid; gap: 14px; min-width: 0; }
+.staff-invite-section + .staff-invite-section { padding-top: 20px; border-top: 1px solid var(--ov-border-default); }
+.staff-invite-section h3 { font-size: 15px; line-height: 1.35; }
+.staff-invite-fields, .staff-invite-permission-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+.staff-invite-permission-groups { display: grid; gap: 8px; }
+.staff-invite-disclosure.ov-faq-row { width: 100%; padding: 6px 14px; border: 1px solid var(--ov-border-default); }
+.staff-invite-disclosure .ov-faq-question { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--ov-text-primary); }
+.staff-invite-disclosure .ov-faq-question small { color: var(--ov-text-secondary); font-size: 12px; white-space: nowrap; }
+.staff-invite-disclosure .ov-faq-answer { padding-bottom: 8px; }
+.staff-invite-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.staff-invite-permission-group legend { color: var(--ov-text-secondary); font-size: 13px; font-weight: 600; line-height: 1.4; }
+.staff-invite-help { color: var(--ov-text-secondary); font-size: 13px; line-height: 1.5; }
+.staff-invite-section > .ov-button { justify-self: start; }
+@media (max-width: 600px) {
+  .staff-invite-fields, .staff-invite-permission-options { grid-template-columns: minmax(0, 1fr); }
+}

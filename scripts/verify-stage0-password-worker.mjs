@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
+import { createHash, randomBytes } from 'node:crypto'
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 import { readD1Migrations } from '@cloudflare/vitest-plugin'
 import { chromium } from 'playwright'
@@ -38,7 +39,7 @@ const runtime = new Miniflare(convertV4MiniflareOptions({ compatibilityDate: '20
 try {
   const db = await runtime.getD1Database('DB')
   const migrations = await readD1Migrations('./migrations')
-  assert.deepEqual(migrations.slice(19, 24).map(migration => migration.name), ['0020_password_credential_records.sql','0021_password_registration_transactions.sql','0022_password_login_transactions.sql','0023_password_signup_transactions.sql','0024_password_reset_transactions.sql'])
+  assert.deepEqual(migrations.slice(19, 27).map(migration => migration.name), ['0020_password_credential_records.sql','0021_password_registration_transactions.sql','0022_password_login_transactions.sql','0023_password_signup_transactions.sql','0024_password_reset_transactions.sql','0025_giving_records.sql','0026_invitation_volunteer_grants.sql','0027_account_usernames.sql'])
   for (const migration of migrations.slice(0,19)) await db.batch(migration.queries.map(query => db.prepare(query)))
   const now = Date.now()
   await db.batch([
@@ -48,7 +49,7 @@ try {
   ])
   const snapshots = async () => Promise.all(['accounts','organizations','organization_memberships','programs'].map(async table => (await db.prepare(`SELECT * FROM ${table} ORDER BY id`).all()).results))
   const before = await snapshots()
-  for (const migration of migrations.slice(19, 24)) await db.batch(migration.queries.map(query => db.prepare(query)))
+  for (const migration of migrations.slice(19, 27)) await db.batch(migration.queries.map(query => db.prepare(query)))
   assert.deepEqual(await snapshots(), before, 'Existing synthetic identity data must survive the password migration set')
   assert.equal((await db.prepare('PRAGMA foreign_key_check').all()).results.length,0)
   const jar = new Map()
@@ -77,11 +78,11 @@ try {
   const proofClient=opaque.client.startLogin({password})
   const proof=await (await call('/api/v1/auth/password/signup/proof',{record,request:proofClient.startLoginRequest},signup.csrfToken)).json()
   const completed=opaque.client.finishLogin({password,clientLoginState:proofClient.clientLoginState,loginResponse:proof.response,keyStretching:stretching})
-  assert.equal((await call('/api/v1/auth/password/signup/finish',{record,ticket:proof.ticket,request:completed.finishLoginRequest},signup.csrfToken)).status,200)
+  assert.equal((await call('/api/v1/auth/password/signup/finish',{record,ticket:proof.ticket,request:completed.finishLoginRequest,username:'fixture.user'},signup.csrfToken)).status,200)
   assert.ok(jar.has('__Host-ovelle_session'))
   assert.equal((await call('/api/v1/native/me',null,null,{Cookie:'',Authorization:`Bearer ${jar.get('__Host-ovelle_session')}`})).status,401)
   const next = await (await call('/api/v1/auth/prelogin')).json(), login=opaque.client.startLogin({password})
-  const challenge=await (await call('/api/v1/auth/password/login/start',{email:'fixture@example.test',request:login.startLoginRequest,turnstileToken:'password_login'},next.csrfToken)).json()
+  const challenge=await (await call('/api/v1/auth/password/login/start',{email:'fixture.user',request:login.startLoginRequest,turnstileToken:'password_login'},next.csrfToken)).json()
   const loginFinish=opaque.client.finishLogin({password,clientLoginState:login.clientLoginState,loginResponse:challenge.response,keyStretching:stretching})
   assert.equal((await call('/api/v1/auth/password/login/finish',{ticket:challenge.ticket,request:loginFinish.finishLoginRequest},challenge.csrfToken)).status,200)
   assert.equal((await call('/api/v1/me')).status,200)
@@ -108,6 +109,18 @@ try {
   const newChallenge=await (await call('/api/v1/auth/password/login/start',{email:'fixture@example.test',request:newLogin.startLoginRequest,turnstileToken:'password_login'},newPre.csrfToken)).json()
   const newFinish=opaque.client.finishLogin({password:nextPassword,clientLoginState:newLogin.clientLoginState,loginResponse:newChallenge.response,keyStretching:stretching})
   assert.equal((await call('/api/v1/auth/password/login/finish',{ticket:newChallenge.ticket,request:newFinish.finishLoginRequest},newChallenge.csrfToken)).status,200)
+  // Create a scoped invitation with a synthetic native owner session in the
+  // isolated database. The recipient below uses the real browser signup flow.
+  const ownerToken=randomBytes(32).toString('base64url'),ownerDigest=createHash('sha256').update(ownerToken).digest('hex'),issuedAt=Date.now()
+  await db.batch([
+    db.prepare("INSERT INTO locations(id,organization_id,name) VALUES('preserved-location','preserved-org','Preserved Location')"),
+    db.prepare("INSERT INTO sessions(id,account_id,token_digest,transport,method,assurance,account_security_version,created_at,authenticated_at,passkey_verified_at,expires_at) VALUES('fixture-owner-session','preserved-account',?,'desktop','passkey','passkey',1,?,?,?,?)").bind(ownerDigest,issuedAt,issuedAt,issuedAt,issuedAt+3600000),
+  ])
+  const inviteResponse=await runtime.dispatchFetch('https://dev.ovelle.org/api/v1/native/organizations/preserved-org/invitations',{method:'POST',headers:{'CF-Connecting-IP':'192.0.2.11',Authorization:`Bearer ${ownerToken}`,'Content-Type':'application/json','Idempotency-Key':'bundled-staff-invitation-0001'},body:JSON.stringify({email:'browser-fixture@example.test',preset:'coordinator',grants:[{action:'program.read',scope:{kind:'program_location',programId:'preserved-program'}}],volunteerGrants:[{action:'assignment.manage',programId:'preserved-program',locationId:'preserved-location'}]})})
+  assert.equal(inviteResponse.status,201,'Synthetic owner must be able to issue a scoped invitation')
+  const inviteInbox=await (await call('/fixture-inbox')).json()
+  const invitationLink=inviteInbox.message.match(/https:\/\/dev\.ovelle\.org\/account\/staff-invitation#token=[A-Za-z0-9_-]+/)
+  assert.ok(invitationLink,'Fixture mail must contain the invitation link')
   // Browser UI + actual bundled Worker: the route bridge provides a synthetic
   // edge IP and copies independent Set-Cookie headers into Chromium's jar.
   const browser = await chromium.launch({ headless: true })
@@ -140,6 +153,9 @@ try {
       try { return route.fulfill({status:200,contentType:type,body:await readFile(file)}) } catch { return route.fulfill({status:404,body:''}) }
     })
     const page=await context.newPage(); page.setDefaultTimeout(15_000)
+    const cdp=await context.newCDPSession(page)
+    await cdp.send('WebAuthn.enable')
+    await cdp.send('WebAuthn.addVirtualAuthenticator',{options:{protocol:'ctap2',transport:'internal',hasResidentKey:true,hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true}})
     await page.goto('https://dev.ovelle.org/account/sign-in')
     await page.getByRole('button',{name:'Sign up'}).click()
     await page.getByLabel('Name',{exact:true}).fill('Browser Fixture')
@@ -151,13 +167,25 @@ try {
     assert.ok(browserLink)
     await page.goto(browserLink[0]); await page.getByRole('button',{name:'Confirm email'}).click()
     await page.waitForURL('**/account/password?flow=signup')
+    await page.getByLabel('Username').fill('browser.fixture')
     await page.getByLabel('Password',{exact:true}).fill(passwordValue)
     await page.getByLabel('Confirm password').fill(passwordValue)
     await page.getByRole('button',{name:'Continue',exact:true}).click()
     await page.waitForURL('**/account')
+    const invitationPage=await context.newPage();invitationPage.setDefaultTimeout(15_000)
+    await invitationPage.goto(invitationLink[0])
+    await invitationPage.getByText('This access requires two-factor verification with a passkey.').waitFor()
+    assert.equal(await invitationPage.getByRole('button',{name:'Accept invitation'}).count(),0)
+    await page.getByRole('button',{name:'Set up first passkey'}).click()
+    await page.getByRole('status').filter({hasText:'Passkey verified'}).waitFor()
+    await invitationPage.getByRole('button',{name:'Check verification'}).click()
+    await invitationPage.getByRole('button',{name:'Accept invitation'}).click()
+    await invitationPage.getByRole('status').filter({hasText:'Invitation accepted'}).waitFor()
+    assert.equal((await db.prepare("SELECT count(*) AS n FROM volunteer_grants WHERE organization_id='preserved-org' AND action='assignment.manage' AND program_id='preserved-program' AND location_id='preserved-location'").first()).n,1)
+    await invitationPage.close()
     await context.clearCookies({name:'__Host-ovelle_session'})
     await page.goto('https://dev.ovelle.org/account/sign-in')
-    await page.getByLabel('Email address').fill('browser-fixture@example.test')
+    await page.getByLabel('Email or username').fill('browser.fixture')
     await page.getByLabel('Password',{exact:true}).fill('wrong fixture password')
     await page.getByRole('button',{name:'Continue with email'}).click()
     await page.getByRole('alert').filter({hasText:'could not be completed'}).waitFor()
@@ -179,7 +207,7 @@ try {
     await page.getByRole('button',{name:'Continue',exact:true}).click()
     await page.getByText('Your password has been updated. Sign in with your new password.').waitFor()
     await page.getByRole('link',{name:'Return to sign in'}).click()
-    await page.getByLabel('Email address').fill('browser-fixture@example.test')
+    await page.getByLabel('Email or username').fill('browser.fixture')
     await page.getByLabel('Password',{exact:true}).fill(replacement)
     await page.getByRole('button',{name:'Continue with email'}).click()
     await page.waitForURL('**/account')
@@ -189,5 +217,5 @@ try {
   await db.prepare('DROP TRIGGER password_reset_events_no_delete').run()
   assert.equal((await (await call('/api/v1/auth/prelogin')).json()).passwordEnabled,undefined)
   assert.equal((await call('/api/v1/auth/password/login/status')).status,404)
-  console.log('PASSWORD_DEVELOPMENT_WORKER_VERIFIED: bundled Worker and Chromium, ephemeral D1, fixture mail, real OPAQUE signup, login, reset and session revocation; no live credentials or network')
+  console.log('PASSWORD_DEVELOPMENT_WORKER_VERIFIED: bundled Worker and Chromium, ephemeral D1, fixture mail, real OPAQUE signup, scoped invitation and passkey, login, reset and session revocation; no live credentials or network')
 } finally { await runtime.dispose() }

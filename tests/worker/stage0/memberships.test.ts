@@ -27,6 +27,23 @@ it('replaces only reviewed grants atomically, increments version and replays onc
  expect(await f.execute("SELECT count(*) AS n FROM audit_events WHERE action='membership.grants'").first('n')).toBe(1)
  await expect(changeMembershipGrants(cmd(admin),input([]))).rejects.toMatchObject({code:'conflict'})
 })
+it('replaces base and workflow permissions together with owner authority',async()=>{
+ const workflow=[{action:'hours.review',programId:'a1',locationId:'ax'}]
+ const update={...input(),volunteerGrants:workflow}
+ await expect(changeMembershipGrants(cmd(admin),update)).rejects.toMatchObject({code:'forbidden'})
+ const changed=await changeMembershipGrants(cmd(owner),update)
+ expect(changed.version).toBe(2)
+ expect(await changeMembershipGrants(cmd(owner),update)).toEqual(changed)
+ expect((await f.execute("SELECT action,program_id,location_id FROM volunteer_grants WHERE membership_id='md-a'").all()).results).toEqual([{action:'hours.review',program_id:'a1',location_id:'ax'}])
+ await expect(changeMembershipGrants(cmd(owner,'uncovered-grants-key'),{...update,expectedVersion:2,grants:[]})).rejects.toMatchObject({code:'invalid_input'})
+ expect(await f.execute("SELECT version FROM organization_memberships WHERE id='md-a'").first('version')).toBe(2)
+ expect(await f.execute("SELECT count(*) AS n FROM volunteer_grants WHERE membership_id='md-a'").first('n')).toBe(1)
+ const replacement={...update,expectedVersion:2,volunteerGrants:[{action:'attendance.manage',programId:'a1',locationId:'ax'}]}
+ await changeMembershipGrants(cmd(owner,'replace-workflow-0001'),replacement)
+ expect((await f.execute("SELECT action FROM volunteer_grants WHERE membership_id='md-a'").all()).results).toEqual([{action:'attendance.manage'}])
+ await changeMembershipGrants(cmd(owner,'clear-workflow-000001'),{...replacement,expectedVersion:3,volunteerGrants:[]})
+ expect(await f.execute("SELECT count(*) AS n FROM volunteer_grants WHERE membership_id='md-a'").first('n')).toBe(0)
+})
 it('revokes organization access on the next existing browser/native request, retaining unrelated access',async()=>{
  await revokeMembership(cmd(admin),{organizationId:'org-a',membershipId:'md-a',expectedVersion:1})
  for(const principal of [target,native]){
@@ -61,7 +78,11 @@ it('shows coordinators their own membership only and requires staff.read for oth
  expect((await listMemberships(f.ctx,target,'org-a')).map(m=>m.id)).toEqual(['md-a'])
  await expect(getMembership(f.ctx,target,'org-a','mc-a')).rejects.toMatchObject({code:'not_found'})
  expect((await listMemberships(f.ctx,admin,'org-a')).map(m=>m.id)).toEqual(['mc-a'])
- expect((await listMemberships(f.ctx,owner,'org-a')).length).toBe(3)
+ const directory=await listMemberships(f.ctx,owner,'org-a')
+ expect(directory).toHaveLength(3)
+ expect(directory[0]).toMatchObject({accountId:'a',email:'a@example.test',displayName:'A',isOwner:true})
+ expect(directory.find(m=>m.accountId==='d')).toMatchObject({email:'d@example.test',isOwner:false})
+ expect(directory.some(m=>m.accountId==='b')).toBe(false)
 })
 it('races grant replacement and revocation with one version winner',async()=>{
  const results=await Promise.allSettled([changeMembershipGrants(cmd(owner),input()),revokeMembership(cmd(owner,'membership-command-0002'),{organizationId:'org-a',membershipId:'md-a',expectedVersion:1})])

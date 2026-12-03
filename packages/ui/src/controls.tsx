@@ -77,10 +77,10 @@ export function SectionLabel({ material, glassFrost, reduceTransparency, classNa
   const liquid = visual['data-material'] !== 'solid' && !visual['data-reduce-transparency'];
   return <span {...rest} {...visual} data-tone={tone}><span className="ov-section-marker" aria-hidden="true"><SourceAsset name={liquid ? tone === 'success' ? '6cade.svg' : tone === 'neutral' ? '30d5d.svg' : '73b9d.svg' : tone === 'success' ? 'd0787.svg' : tone === 'neutral' ? 'fbc9b.svg' : '275c6.svg'} /></span><span>{children}</span></span>;
 }
-export interface SegmentOption { value: string; label: string; disabled?: boolean }
-export type SegmentedControlProps = Visual & { label: string; options: readonly SegmentOption[]; value?: string; defaultValue?: string; onValueChange?: (value: string) => void; name?: string; disabled?: boolean };
-export function SegmentedControl({ material, glassFrost, reduceTransparency, className, style, label, options, value, defaultValue, onValueChange, name, disabled }: SegmentedControlProps) {
+export interface SegmentOption { value: string; label: string; icon?: ReactNode; disabled?: boolean }
+export type SegmentedControlProps = Visual & { label: string; options: readonly SegmentOption[]; value?: string; defaultValue?: string; onValueChange?: (value: string) => void; name?: string; disabled?: boolean; iconOnly?: boolean };
+export function SegmentedControl({ material, glassFrost, reduceTransparency, className, style, label, options, value, defaultValue, onValueChange, name, disabled, iconOnly = false }: SegmentedControlProps) {
   const id = useId();
   const visual = useMaterial({ material, glassFrost, reduceTransparency, className, style }, 'segmented-control');
-  return <fieldset {...visual} disabled={disabled}><legend className="ov-sr-only">{label}</legend>{options.map(option => <label key={option.value}><input type="radio" name={name ?? id} value={option.value} checked={value === undefined ? undefined : value === option.value} defaultChecked={value === undefined ? (defaultValue ?? options[0]?.value) === option.value : undefined} onChange={() => onValueChange?.(option.value)} disabled={option.disabled}/><span>{option.label}</span></label>)}</fieldset>;
+  return <fieldset {...visual} disabled={disabled}><legend className="ov-sr-only">{label}</legend>{options.map(option => <label key={option.value}><input type="radio" name={name ?? id} value={option.value} checked={value === undefined ? undefined : value === option.value} defaultChecked={value === undefined ? (defaultValue ?? options[0]?.value) === option.value : undefined} onChange={() => onValueChange?.(option.value)} disabled={option.disabled}/><span>{option.icon && <span className="ov-segment-icon" aria-hidden="true">{option.icon}</span>}<span className={iconOnly && option.icon ? "ov-sr-only" : undefined}>{option.label}</span></span></label>)}</fieldset>;
 }

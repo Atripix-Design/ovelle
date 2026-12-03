@@ -101,7 +101,7 @@
 }
 .home-demo-action { position:absolute; top:820px; left:max(32px,calc((100% - 1240px) / 2)); display:flex; gap:8px; z-index:1; }
 .home-demo-action > .ov-button:not(.ov-icon-action) { width:236px; }
-.home-connected { padding-block-start:clamp(36px, 5vw, 84px); }
+.home-connected { padding-block:clamp(48px, 6vw, 84px); background:var(--ov-surface-subtle); }
 .home-story-heading,.home-feature-cards {
   width:min(var(--home-story-width), calc(100% - 2 * var(--home-story-gutter))); margin-inline:auto;
 }
@@ -121,7 +121,7 @@
 /* Feather the contrast where the trees meet the upper-right edge, preserving the beach below. */
 .home-program-photo::before {
   content:""; position:absolute; inset:0 0 0 auto; width:clamp(32px, 9vw, 150px); pointer-events:none;
-  background:linear-gradient(to left, var(--ov-surface-canvas), transparent);
+  background:linear-gradient(to left, var(--ov-surface-subtle), transparent);
   mask-image:linear-gradient(#000 32%, rgb(0 0 0 / .45) 65%, transparent 96%);
 }
 .home-feature-cards { display:flex; gap:32px; margin-block-start:24px; }

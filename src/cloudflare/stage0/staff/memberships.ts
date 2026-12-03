@@ -5,10 +5,12 @@ import {withReceipt,commit} from '../commands'
 import {getOrganization,authorizeOrganization} from '../access/organizations'
 import { accessPredicate } from '../access/policy'
 import {identifier,version,normalizedGrants} from './validation'
+import {normalizeVolunteerGrants,type VolunteerGrant} from '../volunteer/grants'
 
 export interface MembershipSnapshot {id:string;organizationId:string;accountId:string;preset:'admin'|'coordinator';state:'active'|'revoked';version:number}
+export interface StaffDirectoryEntry extends MembershipSnapshot {email:string;displayName:string;isOwner:boolean}
 export interface RevokeMembershipInput {organizationId:string;membershipId:string;expectedVersion:number}
-export interface ChangeGrantsInput extends RevokeMembershipInput {grants:Grant[];preset?:'admin'|'coordinator'}
+export interface ChangeGrantsInput extends RevokeMembershipInput {grants:Grant[];preset?:'admin'|'coordinator';volunteerGrants?:VolunteerGrant[]}
 interface Member {id:string;organization_id:string;account_id:string;preset:MembershipSnapshot['preset'];state:MembershipSnapshot['state'];version:number}
 const scope:Scope={kind:'organization'}
 const snapshot=(m:Member):MembershipSnapshot=>({id:m.id,organizationId:m.organization_id,accountId:m.account_id,preset:m.preset,state:m.state,version:m.version})
@@ -35,7 +37,7 @@ async function member(ctx:RequestContext,org:string,id:string):Promise<Member>{
 }
 // Both operations share the atomic membership transition, but an empty grant
 // replacement is still an active membership, never an implicit revocation.
-type MembershipChange = {kind:'revoke'} | {kind:'replace-grants';grants:Grant[];preset?:MembershipSnapshot['preset']}
+type MembershipChange = {kind:'revoke'} | {kind:'replace-grants';grants:Grant[];preset?:MembershipSnapshot['preset'];volunteerGrants?:VolunteerGrant[]}
 async function mutate(ctx:CommandContext,input:RevokeMembershipInput,change:MembershipChange):Promise<MembershipSnapshot>{
  const preset=change.kind==='replace-grants'?change.preset:undefined
  const normalized=normalize(input),org=normalized.organizationId
@@ -45,8 +47,9 @@ async function mutate(ctx:CommandContext,input:RevokeMembershipInput,change:Memb
  // receipt remains replayable after a later role change. Enforce the effective
  // role's grant vocabulary only when applying a new command.
  const reviewed=change.kind==='replace-grants'?normalizedGrants(change.grants,'admin'):undefined
+ const workflow=change.kind==='replace-grants' && change.volunteerGrants!==undefined?normalizeVolunteerGrants(change.volunteerGrants):undefined
  const command=change.kind==='revoke'?'membership.revoke':'membership.grants'
- return withReceipt(ctx,command,org,{...normalized,...(reviewed===undefined?{}:{grants:reviewed,preset:preset??null})},b=>manager(ctx,b,org,target.id,preset),async digest=>{
+ return withReceipt(ctx,command,org,{...normalized,...(reviewed===undefined?{}:{grants:reviewed,preset:preset??null}),...(workflow===undefined?{}:{volunteerGrants:workflow})},b=>`(${manager(ctx,b,org,target.id,preset)})${workflow===undefined?'':` AND (${accessPredicate(b,ctx.principal,org,'staff.manage_admins',scope,ctx.clock.now())})`}`,async digest=>{
   const effectivePreset=preset??target.preset
   if(reviewed)normalizedGrants(reviewed,effectivePreset)
   const b=new Bindings(),allowed=manager(ctx,b,org,target.id,preset)
@@ -56,29 +59,38 @@ async function mutate(ctx:CommandContext,input:RevokeMembershipInput,change:Memb
   const promotionReady=preset==='admin'?`EXISTS(SELECT 1 FROM organization_memberships target JOIN accounts a ON a.id=target.account_id WHERE target.id=${b.add(target.id)} AND target.organization_id=${b.add(org)} AND (target.preset='admin' OR (a.disabled_at IS NULL AND a.email_verified_at IS NOT NULL AND EXISTS(SELECT 1 FROM passkey_credentials p WHERE p.account_id=a.id AND p.disabled_at IS NULL))))`:'1'
   if(!await ctx.db.prepare(`SELECT 1 WHERE (${allowed}) AND (${promotionReady})`).bind(...b.values).first())throw new Stage0Error('forbidden')
   if(reviewed)for(const grant of reviewed)await authorizeOrganization(ctx,ctx.principal,org,grant.action,grant.scope)
+  if(workflow!==undefined) {
+   await authorizeOrganization(ctx,ctx.principal,org,'staff.manage_admins',scope)
+   for(const grant of workflow)if(!reviewed?.some(g=>g.action==='program.read' && (g.scope.kind==='organization' || ((g.scope.programId===undefined || g.scope.programId===grant.programId) && (g.scope.locationId===undefined || g.scope.locationId===grant.locationId)))))throw new Stage0Error('invalid_input')
+  }
   const coverage=(reviewed??[]).map(grant=>accessPredicate(b,ctx.principal,org,grant.action,grant.scope,ctx.clock.now()))
-  const guard=`(${allowed}) AND (${promotionReady}) AND EXISTS(SELECT 1 FROM organization_memberships WHERE id=${b.add(target.id)} AND organization_id=${b.add(org)} AND version=${b.add(normalized.expectedVersion)} AND state='active')${coverage.map(predicate=>` AND (${predicate})`).join('')}`
+  const workflowOwner=workflow===undefined?'1':accessPredicate(b,ctx.principal,org,'staff.manage_admins',scope,ctx.clock.now())
+  const workflowScopes=(workflow??[]).map(g=>accessPredicate(b,ctx.principal,org,'program.read',{kind:'program_location',programId:g.programId,locationId:g.locationId},ctx.clock.now()))
+  const guard=`(${allowed}) AND (${promotionReady}) AND (${workflowOwner}) AND EXISTS(SELECT 1 FROM organization_memberships WHERE id=${b.add(target.id)} AND organization_id=${b.add(org)} AND version=${b.add(normalized.expectedVersion)} AND state='active')${[...coverage,...workflowScopes].map(predicate=>` AND (${predicate})`).join('')}`
   const result={...snapshot(target),preset:effectivePreset,version:normalized.expectedVersion+1,state:change.kind==='revoke'?'revoked' as const:'active' as const}
   const statements=[ctx.db.prepare('UPDATE organization_memberships SET state=?,preset=?,version=version+1 WHERE id=? AND organization_id=?').bind(result.state,result.preset,target.id,org),ctx.db.prepare('DELETE FROM membership_grants WHERE membership_id=? AND organization_id=?').bind(target.id,org),
-   ...(reviewed??[]).map(grant=>ctx.db.prepare('INSERT INTO membership_grants(id,membership_id,organization_id,action,scope_kind,program_id,location_id) VALUES(?,?,?,?,?,?,?)').bind(ctx.ids.next(),target.id,org,grant.action,grant.scope.kind,grant.scope.kind==='program_location'?grant.scope.programId??null:null,grant.scope.kind==='program_location'?grant.scope.locationId??null:null)),auditStatement(ctx,command,target.id,ctx.principal,org)]
+   ...(reviewed??[]).map(grant=>ctx.db.prepare('INSERT INTO membership_grants(id,membership_id,organization_id,action,scope_kind,program_id,location_id) VALUES(?,?,?,?,?,?,?)').bind(ctx.ids.next(),target.id,org,grant.action,grant.scope.kind,grant.scope.kind==='program_location'?grant.scope.programId??null:null,grant.scope.kind==='program_location'?grant.scope.locationId??null:null)),
+   ...(workflow===undefined?[]:[ctx.db.prepare('DELETE FROM volunteer_grants WHERE membership_id=? AND organization_id=?').bind(target.id,org)]),
+   ...(workflow??[]).map(g=>ctx.db.prepare('INSERT INTO volunteer_grants(membership_id,organization_id,action,program_id,location_id) VALUES(?,?,?,?,?)').bind(target.id,org,g.action,g.programId,g.locationId)),
+   ...(workflow===undefined?[]:[ctx.db.prepare('INSERT INTO volunteer_grant_events VALUES(?,?,?,?,?,?,?,?,?)').bind(ctx.ids.next(),org,target.id,result.version,JSON.stringify(workflow),ctx.principal.accountId,ctx.principal.sessionId,ctx.requestId,ctx.clock.now())]),auditStatement(ctx,command,target.id,ctx.principal,org)]
   return commit(ctx,command,org,org,digest,b,guard,statements,result)
  })
 }
 export async function changeMembershipGrants(ctx:CommandContext,input:ChangeGrantsInput):Promise<MembershipSnapshot>{
  if(!input||!Array.isArray(input.grants))throw new Stage0Error('invalid_input')
  if(input.preset!==undefined&&input.preset!=='admin'&&input.preset!=='coordinator')throw new Stage0Error('invalid_input')
- return mutate(ctx,input,{kind:'replace-grants',grants:input.grants,preset:input.preset})
+ return mutate(ctx,input,{kind:'replace-grants',grants:input.grants,preset:input.preset,volunteerGrants:input.volunteerGrants})
 }
 export async function revokeMembership(ctx:CommandContext,input:RevokeMembershipInput):Promise<MembershipSnapshot>{return mutate(ctx,input,{kind:'revoke'})}
 function readable(ctx:RequestContext,principal:Principal,b:Bindings,org:string):string{
  const own=accessPredicate(b,principal,org,'organization.read',scope,ctx.clock.now()),staff=accessPredicate(b,principal,org,'staff.read',scope,ctx.clock.now())
  return `((${own}) AND m.account_id=${b.add(principal.accountId)}) OR (${staff})`
 }
-export async function listMemberships(ctx:RequestContext,principal:Principal,organizationId:string):Promise<MembershipSnapshot[]>{
+export async function listMemberships(ctx:RequestContext,principal:Principal,organizationId:string):Promise<StaffDirectoryEntry[]>{
  await getOrganization(ctx,principal,organizationId)
  const b=new Bindings(),allowed=readable(ctx,principal,b,organizationId)
- const result=await ctx.db.prepare(`SELECT m.* FROM organization_memberships m WHERE m.organization_id=${b.add(organizationId)} AND (${allowed}) ORDER BY m.id LIMIT 100`).bind(...b.values).all<Member>()
- return result.results.map(snapshot)
+ const result=await ctx.db.prepare(`SELECT m.*,a.email,a.display_name,(o.owner_account_id=m.account_id) AS is_owner FROM organization_memberships m JOIN accounts a ON a.id=m.account_id JOIN organizations o ON o.id=m.organization_id WHERE m.organization_id=${b.add(organizationId)} AND (${allowed}) ORDER BY is_owner DESC,m.id LIMIT 100`).bind(...b.values).all<Member & {email:string;display_name:string;is_owner:number}>()
+ return result.results.map(m=>({...snapshot(m),email:m.email,displayName:m.display_name,isOwner:m.is_owner===1}))
 }
 export async function getMembership(ctx:RequestContext,principal:Principal,organizationId:string,id:string):Promise<MembershipSnapshot & {grants:Grant[]}>{
  await getOrganization(ctx,principal,organizationId)

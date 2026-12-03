@@ -37,6 +37,15 @@ const specs:Record<string,Spec>={
   programs:{path:'/organizations/:organizationId/programs',method:'GET',optionalQuery:['locationId']},
   createProgram:{path:'/organizations/:organizationId/programs',method:'POST',body:['name']},
   locations:{path:'/organizations/:organizationId/locations',method:'GET',optionalQuery:['programId']},
+  staffMembers:{path:'/organizations/:organizationId/memberships',method:'GET'},
+  staffMember:{path:'/organizations/:organizationId/memberships/:membershipId',method:'GET'},
+  staffInvitations:{path:'/organizations/:organizationId/invitations',method:'GET'},
+  staffInvitation:{path:'/organizations/:organizationId/invitations/:invitationId',method:'GET'},
+  createStaffInvitation:{path:'/organizations/:organizationId/invitations',method:'POST',body:['email','preset','grants'],optionalBody:['volunteerGrants']},
+  resendStaffInvitation:{path:'/organizations/:organizationId/invitations/:invitationId/resend',method:'POST',body:['expectedVersion']},
+  revokeStaffInvitation:{path:'/organizations/:organizationId/invitations/:invitationId/revoke',method:'POST',body:['expectedVersion']},
+  replaceStaffGrants:{path:'/organizations/:organizationId/memberships/:membershipId/grants',method:'PATCH',body:['expectedVersion','grants'],optionalBody:['preset','volunteerGrants']},
+  revokeStaffMembership:{path:'/organizations/:organizationId/memberships/:membershipId/revoke',method:'POST',body:['expectedVersion']},
   createLocation:{path:'/organizations/:organizationId/locations',method:'POST',body:['name']},
   schedule:{path:'/organizations/:organizationId/volunteer-schedule',method:'GET',query:[...scoped,'from','until'],optionalQuery:['cursor']},
   occurrence:{path:'/organizations/:organizationId/volunteer-occurrences/:occurrenceId',method:'GET',query:scoped},
@@ -80,6 +89,17 @@ const specs:Record<string,Spec>={
 const unavailable=()=>new Error('Workflow service unavailable')
 const invalid=()=>new Error('Invalid workflow request')
 const validId=(v:unknown):v is string=>typeof v==='string' && v.length>0 && v.length<=256 && v!=='.' && v!=='..' && !/[\/\\\p{Cc}]/u.test(v)
+function validStaffGrants(value:unknown):boolean {
+  return Array.isArray(value) && value.length<=32 && value.every(entry=>{
+    if(!entry || typeof entry!=='object' || Array.isArray(entry) || Object.keys(entry).sort().join(',')!=='action,scope' || !validId(entry.action))return false
+    const scope=entry.scope
+    if(!scope || typeof scope!=='object' || Array.isArray(scope))return false
+    const keys=Object.keys(scope).sort().join(',')
+    if(scope.kind==='organization')return keys==='kind'
+    if(scope.kind!=='program_location' || !['kind,programId','kind,locationId','kind,locationId,programId'].includes(keys))return false
+    return (scope.programId===undefined || validId(scope.programId)) && (scope.locationId===undefined || validId(scope.locationId))
+  })
+}
 type NativeSession={token:string;expiresAt:number}
 type SessionVault={load:()=>Promise<NativeSession|null>;save:(session:NativeSession)=>Promise<boolean>;clear:()=>Promise<boolean>}
 
@@ -187,8 +207,10 @@ export function createWorkflowService(options:{origin:string;openApproval:Approv
       const fields=[...(spec.body??[]),...(spec.optionalBody??[])],data:Record<string,unknown>={}
       for(const name of fields)if(Object.hasOwn(input,name)){
         const v=input[name]
-        if(name==='grants' && operation==='replaceVolunteerGrants'){
+        if((name==='grants' && operation==='replaceVolunteerGrants') || (name==='volunteerGrants' && (operation==='createStaffInvitation' || operation==='replaceStaffGrants'))){
           if(!Array.isArray(v) || v.length>100 || v.some(g=>!g || typeof g!=='object' || Array.isArray(g) || Object.keys(g).sort().join(',')!=='action,locationId,programId' || !validId(g.action) || !validId(g.programId) || !validId(g.locationId)))throw invalid()
+        }else if(name==='grants' && (operation==='createStaffInvitation' || operation==='replaceStaffGrants')){
+          if(!validStaffGrants(v))throw invalid()
         }else if(v!==null && typeof v!=='string' && typeof v!=='boolean' && !(typeof v==='number' && Number.isSafeInteger(v)))throw invalid()
         data[name]=v
       }

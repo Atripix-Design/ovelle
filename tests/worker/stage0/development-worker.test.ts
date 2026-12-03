@@ -157,3 +157,20 @@ it('keeps JustGiving unavailable until trusted staging configuration is complete
   expect(started.status).toBe(200)
   expect(new URL((await started.json() as {url:string}).url).origin).toBe('https://app.blackbaud.com')
 })
+
+it('routes only the staff invitation and membership operations through development native authority', async () => {
+  const f=await databaseFixture(),env=environment(f.db)
+  f.ctx.clock.now=Date.now
+  const owner=await issueSession(f.ctx,{accountId:'a',method:'passkey'},'desktop')
+  const common={edge:true,ip:'192.0.2.9',authorization:`Bearer ${owner.token}`}
+  const root='/api/v1/native/organizations/org-a'
+  const members=await worker.fetch(request(`${root}/memberships`,common),env)
+  expect(members.status).toBe(200)
+  const directory=await members.json() as {memberships:{email:string;isOwner:boolean}[]}
+  expect(directory.memberships[0]).toMatchObject({email:'a@example.test',isOwner:true})
+  const invitation=await worker.fetch(request(`${root}/invitations`,{...common,method:'POST',key:'fixture-staff-invite-01',body:{email:'new@example.test',preset:'coordinator',grants:[{action:'program.read',scope:{kind:'program_location',programId:'a1',locationId:'ax'}}],volunteerGrants:[{action:'hours.review',programId:'a1',locationId:'ax'}]}}),env)
+  expect(invitation.status).toBe(201)
+  expect(await invitation.json()).toMatchObject({state:'pending',email:'new@example.test'})
+  expect((await worker.fetch(request(`${root}/ownership-transfer`,common),env)).status).toBe(404)
+  expect((await worker.fetch(request('/api/v1/organizations/org-a/invitations',{edge:true,ip:'192.0.2.9'}),env)).status).toBe(404)
+})

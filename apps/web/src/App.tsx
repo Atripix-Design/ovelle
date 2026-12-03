@@ -8,6 +8,7 @@ import AccountLanding from "./AccountLanding"
 import AccountEnrollmentPage from "./AccountEnrollmentPage"
 import AccountVerifyContactPage from "./AccountVerifyContactPage"
 import AccountPasswordPage from "./AccountPasswordPage"
+import StaffInvitationPage from "./StaffInvitationPage"
 import { approvalWindowIntent } from '../../shared/desktop-approval'
 import { readDesktopHandoff } from '../../shared/desktop-handoff-storage'
 import ImageCreditsPage from './ImageCreditsPage'
@@ -38,6 +39,7 @@ export default function App() {
   if (pathname === "/account/enroll") return <AccountEnrollmentPage/>;
   if (pathname === "/account/verify-contact") return <AccountVerifyContactPage/>;
   if (pathname === "/account/password") return <AccountPasswordPage/>;
+  if (pathname === "/account/staff-invitation") return <StaffInvitationPage/>;
   if (pathname === "/account") {
     let hasHandoff = false
     try { hasHandoff = Boolean(readDesktopHandoff(window.sessionStorage)) }

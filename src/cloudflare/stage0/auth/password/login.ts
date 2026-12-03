@@ -1,14 +1,14 @@
 import type { RequestContext } from '../../contracts'
 import { auditStatement, guardedBatch } from '../../db'
 import { Stage0Error } from '../../errors'
-import { normalizedEmail } from '../contact'
+import { normalizedEmail, normalizedUsername } from '../contact'
 import { finishAuthAttempt, reserveAuthAttempt } from '../limits'
 import { randomSecret, secretDigest, secretMac, secretPattern } from '../secrets'
 import { absoluteSessionLifetimeMs, prepareSessionIssuance, type IssuedSession, type SessionRow } from '../sessions'
 import { type OpaqueServer, type OpaqueSetup, validOpaqueValue, validateOpaqueSetup } from './proof'
 import { openPasswordTicket, sealPasswordTicket } from './tickets'
 
-type Credential = { account_id: string; security_version: number; version: number; registration_record: string }
+type Credential = { account_id: string; email:string; security_version: number; version: number; registration_record: string }
 type Transaction = { account_id: string | null; credential_version: number | null; account_security_version: number | null; attempt_id: string; expires_at: number }
 type Ticket = { tokenDigest: string; bindingDigest: string; setupId: string; setupDigest: string; expires: number; state: string }
 
@@ -16,19 +16,23 @@ type Ticket = { tokenDigest: string; bindingDigest: string; setupId: string; set
  * Turnstile before exposing this flow, and keep selectors/bindings out of URLs. */
 export async function startPasswordLogin(ctx: RequestContext, input: { email: string; request: string; ip: string }, setup: OpaqueSetup,
   ticketKey: Uint8Array, budgetKey: Uint8Array, server: OpaqueServer): Promise<{ token: string; binding: string; ticket: string; response: string }> {
-  const email = normalizedEmail(input.email), profile = Object.freeze({ ...setup })
+  if(typeof input.email!=='string')throw new Stage0Error('invalid_input')
+  const selector = input.email.includes('@') ? normalizedEmail(input.email) : normalizedUsername(input.email), profile = Object.freeze({ ...setup })
   validateOpaqueSetup(profile)
   if (!validOpaqueValue(input.request, 128)) throw new Stage0Error('invalid_input')
-  const lease = await reserveAuthAttempt(ctx, { email, ip: input.ip }, budgetKey)
+  const row = await ctx.db.prepare(`SELECT a.id AS account_id,a.email,a.security_version,p.version,p.registration_record FROM accounts a
+    JOIN password_credential_active c ON c.account_id=a.id JOIN password_credential_records p ON p.account_id=c.account_id AND p.version=c.version
+    LEFT JOIN account_usernames u ON u.account_id=a.id
+    WHERE (a.email=? OR u.username=?) AND a.disabled_at IS NULL AND a.email_verified_at IS NOT NULL AND p.protocol='opaque-v1' AND p.setup_id=?`)
+    .bind(selector,selector,profile.id).first<Credential>()
+  // Email and username aliases for one account share the same keyed attempt
+  // budget. The global operation and IP budgets apply before this lookup.
+  const lease = await reserveAuthAttempt(ctx, { email:row?.email ?? selector, ip: input.ip }, budgetKey)
   let persisted = false
   try {
     // Compute the fake identity even for known accounts to avoid a branch-specific
     // secret derivation. Unknown accounts still get a real OPAQUE fake response.
-    const fakeId = await secretMac(budgetKey, ['ovelle:opaque-unknown:v1', email])
-    const row = await ctx.db.prepare(`SELECT a.id AS account_id,a.security_version,p.version,p.registration_record FROM accounts a
-      JOIN password_credential_active c ON c.account_id=a.id JOIN password_credential_records p ON p.account_id=c.account_id AND p.version=c.version
-      WHERE a.email=? AND a.disabled_at IS NULL AND a.email_verified_at IS NOT NULL AND p.protocol='opaque-v1' AND p.setup_id=?`)
-      .bind(email, profile.id).first<Credential>()
+    const fakeId = await secretMac(budgetKey, ['ovelle:opaque-unknown:v1', selector])
     let response: ReturnType<OpaqueServer['startLogin']>
     try { response = server.startLogin({ serverSetup: profile.secret, registrationRecord: row?.registration_record ?? null, startLoginRequest: input.request, userIdentifier: row?.account_id ?? fakeId }) }
     catch { throw new Stage0Error('unauthenticated') }

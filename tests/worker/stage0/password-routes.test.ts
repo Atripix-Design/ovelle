@@ -50,7 +50,7 @@ it('performs browser-bound signup, login and reset without putting selectors in 
   expect((await call('signup', 'confirm', { contact: contact() }, token)).status).toBe(204)
   expect((await call('signup', 'registration', { request: 'Q'.repeat(43) }, token)).status).toBe(200)
   const proof = await (await call('signup', 'proof', { record, request: 'Q'.repeat(128) }, token)).json() as { ticket: string }
-  const finish = await call('signup', 'finish', { record, ticket: proof.ticket, request: 'F'.repeat(86) }, token)
+  const finish = await call('signup', 'finish', { record, ticket: proof.ticket, request: 'F'.repeat(86), username:'new.person' }, token)
   expect(finish.status).toBe(200)
   expect(jar.has('ovelle_local_password_signup')).toBe(false)
   const session = jar.get('ovelle_local_session')!
@@ -63,7 +63,7 @@ it('performs browser-bound signup, login and reset without putting selectors in 
   await f.execute("INSERT INTO identity_connections(id,organization_id,protocol,provider,issuer,created_at) VALUES('fixture-sso','org-a','saml','enterprise_saml','https://idp.example.test',?)", f.ctx.clock.now()).run()
   await f.execute("UPDATE organizations SET required_connection_id='fixture-sso' WHERE id='org-a'").run()
   await expect(getOrganization(f.ctx, principal, 'org-a')).rejects.toMatchObject({ code: 'not_found' })
-  const login = await start('login', { email: 'new@example.test', request: 'Q'.repeat(128) })
+  const login = await start('login', { email: 'new.person', request: 'Q'.repeat(128) })
   expect((await call('login', 'finish', { ticket: login.ticket, request: 'F'.repeat(86) }, login.csrfToken)).status).toBe(200)
   const reset = await start('reset', { email: 'new@example.test' })
   expect((await call('reset', 'confirm', { contact: contact() }, reset.csrfToken)).status).toBe(204)

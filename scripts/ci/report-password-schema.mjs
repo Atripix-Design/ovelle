@@ -5,8 +5,8 @@ import { pathToFileURL } from 'node:url'
 
 const account = '83952a1be987e4a12647732861a60925'
 const database = 'd5d4e909-cac1-4ce4-ad56-888cdb24a05a'
-const migrations = ['0020_password_credential_records.sql', '0021_password_registration_transactions.sql', '0022_password_login_transactions.sql', '0023_password_signup_transactions.sql', '0024_password_reset_transactions.sql']
-const tables = ['password_credential_records', 'password_credential_active', 'password_credential_events', 'password_registration_transactions', 'password_login_transactions', 'password_signup_transactions', 'password_reset_transactions', 'password_reset_events']
+const migrations = ['0020_password_credential_records.sql', '0021_password_registration_transactions.sql', '0022_password_login_transactions.sql', '0023_password_signup_transactions.sql', '0024_password_reset_transactions.sql', '0027_account_usernames.sql']
+const tables = ['password_credential_records', 'password_credential_active', 'password_credential_events', 'password_registration_transactions', 'password_login_transactions', 'password_signup_transactions', 'password_reset_transactions', 'password_reset_events', 'account_usernames']
 const quoted = names => names.map(name => `'${name}'`).join(',')
 export const query = `SELECT 'migration:' || name AS name FROM d1_migrations WHERE name IN (${quoted(migrations)}) UNION ALL SELECT 'table:' || name AS name FROM sqlite_master WHERE type='table' AND name IN (${quoted(tables)})`
 

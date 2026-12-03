@@ -15,7 +15,11 @@ const volunteers = [
   'Mila King', 'Owen Wright', 'Elena Scott', 'Sebastian Green', 'Hannah Baker', 'David Nelson',
   'Camila Hill', 'Nathan Perez', 'Naomi Mitchell', 'Aaron Roberts', 'Lily Turner', 'Adrian Phillips',
   'Ivy Campbell', 'Christopher Parker', 'Ruby Evans', 'Miles Edwards', 'Alice Collins', 'Leo Stewart',
-  'Miriam Morris', 'Evan Reed',
+  'Miriam Morris', 'Evan Reed', 'Talia Foster', 'Jonah Bennett', 'Riley Cooper', 'Amir Hassan',
+  'Clara Mitchell', 'Nolan Hayes', 'Serena Bell', 'Theo Price', 'Maya Ross', 'Isaiah Ward',
+  'Lena Murphy', 'Carter James', 'Farah Ali', 'Jasper Collins', 'Alina Cruz', 'Micah Stewart',
+  'Vivian Parker', 'Omar Reid', 'Sadie Coleman', 'Elliot Brooks', 'Kiara Long', 'Felix Rivera',
+  'Hazel Morgan',
 ]
 
 /** Replay ordinary workflow commands against the demo's private in-memory SQLite.
@@ -37,52 +41,71 @@ export async function seedDemoWorkspace(request: Request, details: Record<string
   const now = Date.now()
   const today = new Date(now)
   const localDay = (offset: number, hours: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset, hours).getTime()
-  const nextStart = Math.max(localDay(0, 9), Math.ceil(now / hour) * hour)
-  const shifts = [
-    { title: event.title, startsAt: nextStart, capacity: 8, onboardingEventId: event.id, team: people.slice(0, 3) },
-    { title: 'Fresh Produce Sort', startsAt: localDay(1, 12), capacity: 6, team: people.slice(3, 5) },
-    { title: 'Neighborhood Delivery', startsAt: localDay(2, 13), capacity: 4, team: people.slice(4, 6) },
-    { title: 'Pantry Packing', startsAt: localDay(-2, 10), capacity: 6, team: people.slice(0, 3) },
-  ]
-  const gridMonth = today.getMonth()
-  const inMonth = (value: number) => new Date(value).getMonth() === gridMonth
-  const dayNumber = (value: number) => new Date(value).getDate()
-  const scheduledDays = new Set(shifts.map(s => s.startsAt).filter(inMonth).map(dayNumber))
-  const daysInMonth = new Date(today.getFullYear(), gridMonth + 1, 0).getDate()
-  // Fill alternating days first so the demo illustrates the whole month, even
-  // when opened near its end. Teams taper as the month progresses.
-  const dayOrder = Array.from({ length: daysInMonth }, (_, index) => index + 1)
-    .sort((a, b) => (b % 2) - (a % 2) || a - b)
-  for (const number of dayOrder) {
-    if (scheduledDays.size >= Math.ceil(daysInMonth / 2) + 1) break
-    if (scheduledDays.has(number)) continue
-    const start = new Date(today.getFullYear(), gridMonth, number, 9 + number % 5).getTime()
+  // Assign names to calendar dates, so reopening tomorrow advances to tomorrow's
+  // event instead of moving the onboarding event along with the clock.
+  const dateIndex = (date: Date) => Math.round((Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) - Date.UTC(2026, 11, 1)) / day)
+  const nameForDate = (date: Date) => demoShiftNames[((dateIndex(date) + 4) % demoShiftNames.length + demoShiftNames.length) % demoShiftNames.length]
+  const daysInMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate()
+  const onboardingDay = Array.from({ length: daysInMonth }, (_, index) => index + 1)
+    .find(number => nameForDate(new Date(today.getFullYear(), today.getMonth(), number)) === 'Community Pantry Distribution')!
+  const previousMonthDays = new Date(today.getFullYear(), today.getMonth(), 0).getDate()
+  const nextMonthDays = new Date(today.getFullYear(), today.getMonth() + 2, 0).getDate()
+  const todayIndex = dateIndex(today)
+  const shifts = Array.from({ length: previousMonthDays + daysInMonth + nextMonthDays }, (_, index) => {
+    const date = new Date(today.getFullYear(), today.getMonth(), index + 1 - previousMonthDays, 9)
+    const number = date.getDate()
+    date.setHours(9 + number % 5)
+    const dayIndex = dateIndex(date)
+    const isOnboarding = date.getMonth() === today.getMonth() && number === onboardingDay
     const teamSize = Math.max(1, 5 - Math.floor((number - 1) / 7))
-    const team = Array.from({ length: teamSize }, (_, index) => people[(number * 3 + index) % people.length])
-    shifts.push({ title: demoShiftNames[number % demoShiftNames.length], startsAt: start, capacity: 6 + number % 5, team })
-    scheduledDays.add(number)
-  }
-  for (const [shiftIndex, { team, ...shift }] of shifts.entries()) {
+    return {
+      title: isOnboarding ? event.title : nameForDate(date),
+      startsAt: dayIndex === todayIndex ? Math.max(date.getTime(), Math.min(Math.ceil((now + 1) / hour) * hour, localDay(1, 0) - 1_000)) : date.getTime(),
+      capacity: 6 + number % 5,
+      team: Array.from({ length: teamSize }, (_, member) => people[((dayIndex * 3 + member) % people.length + people.length) % people.length]),
+      ...(isOnboarding ? { onboardingEventId: event.id } : {}),
+      dayIndex,
+    }
+  }).filter(shift => new Date(shift.startsAt).getDate() % 2 === 1 || (shift.dayIndex >= todayIndex && shift.dayIndex <= todayIndex + 2) || 'onboardingEventId' in shift)
+    .map(({ dayIndex: _dayIndex, ...shift }) => shift)
+  // Give every person approved history, plus separate examples in the review queues.
+  // These are real assignments and decisions in the demo's isolated database.
+  const roles = ['Food sorting', 'Pantry packing', 'Delivery support', 'Guest welcome', 'Inventory support']
+  const history = Array.from({ length: Math.ceil(people.length / 5) }, (_, index) => ({
+    title: demoShiftNames[index % demoShiftNames.length], startsAt: localDay(-7 - index * 3, 9 + index % 4),
+    capacity: 6, team: people.slice(index * 5, index * 5 + 5), role: roles[index % roles.length], outcome: 'approve' as const,
+  }))
+  const reviewExamples = (['pending', 'clarify', 'reject', 'adjust'] as const).map((outcome, index) => ({
+    title: demoShiftNames[(index + 2) % demoShiftNames.length], startsAt: localDay(-3 - index, 10 + index),
+    capacity: 6, team: people.slice(6 + index * 5, 11 + index * 5), role: roles[(index + 1) % roles.length], outcome,
+  }))
+  for (const { team, role, outcome, ...shift } of [...shifts.map(item => ({ ...item, role: 'Pantry volunteer', outcome: undefined })), ...history, ...reviewExamples]) {
     const endsAt = shift.startsAt + 3 * hour
     const { id: occurrenceId } = await write<{ id: string }>('createOccurrence', { ...scope, ...shift, endsAt })
     const occurrence = { ...scope, occurrenceId }
-    const { id: roleId } = await write<{ id: string }>('createRole', { ...occurrence, name: 'Pantry volunteer', capacity: shift.capacity })
+    const { id: roleId } = await write<{ id: string }>('createRole', { ...occurrence, name: role, capacity: shift.capacity })
     await write('publishOccurrence', occurrence)
     for (const [index, person] of team.entries()) {
       const identity = { ...occurrence, roleId, personId: person.id }
       await write('openReadiness', identity)
       await write('decideReadiness', { ...identity, state: 'ready', evidenceNote: 'Volunteer orientation completed.' })
       const { id: assignmentId } = await write<{ id: string }>('assign', identity)
-      if (endsAt < now && shiftIndex < 4) {
+      if (endsAt < now && outcome) {
         const assignment = { ...scope, assignmentId }
         await write('checkIn', assignment)
         await write('checkOut', assignment)
         const { id: submissionId } = await write<{ id: string }>('submitHours', { ...assignment, startAt: shift.startsAt, endAt: endsAt, breakMinutes: 15 })
-        if (index === 0) await write('reviewHours', { ...scope, submissionId, decision: 'approve', approvedMinutes: 165, reason: null })
+        const decision = outcome ?? (index === 0 ? 'approve' : 'pending')
+        if (decision !== 'pending') await write('reviewHours', {
+          ...scope, submissionId, decision, approvedMinutes: decision === 'approve' ? 165 : decision === 'adjust' ? 150 : null,
+          reason: decision === 'clarify' ? 'Please confirm the break taken during this shift.'
+            : decision === 'reject' ? 'This submission duplicates another record.'
+              : decision === 'adjust' ? 'Adjusted for an additional break.' : null,
+        })
       }
     }
-    if (shift.onboardingEventId) {
-      await write('joinWaitlist', { ...occurrence, roleId, personId: people[5].id })
+    if ('onboardingEventId' in shift && shift.onboardingEventId) {
+      await write('joinWaitlist', { ...occurrence, roleId, personId: people.find(person => !team.includes(person))!.id })
     }
   }
   const isoDate = (offset: number) => new Date(now + offset * day).toISOString().slice(0, 10)

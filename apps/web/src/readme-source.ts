@@ -40,3 +40,10 @@ export function isGitHubVideoAttachment(href: string): boolean {
     return url.protocol === 'https:' && url.hostname === 'github.com' && /^\/user-attachments\/assets\/[a-f\d-]+\/?$/i.test(url.pathname) && !url.username && !url.password;
   } catch { return false; }
 }
+
+// GitHub's attachment URL needs a GitHub page to mint a signed video URL.
+// Serve the identical public recording locally so anonymous visitors can play it.
+export function readmeVideoSource(href: string): string | undefined {
+  if (href === 'https://github.com/user-attachments/assets/084694bb-5ced-4bd9-ba7b-44d93e2df2c9') return '/media/ovelle-walkthrough.mp4';
+  return undefined;
+}

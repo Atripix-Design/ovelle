@@ -5,7 +5,7 @@ import { registerWalkIn } from '../../../src/cloudflare/stage0/volunteer/walk-in
 
 it('atomically assigns and checks in a ready walk-in with both permissions and capacity',async()=>{
  const f=await databaseFixture()
- const principal=(await issueSession(f.ctx,{accountId:'d',method:'password'},'browser')).principal
+ const principal=(await issueSession(f.ctx,{accountId:'d',method:'passkey'},'browser')).principal
  const ctx={...f.ctx,principal,idempotencyKey:'walk-in-command-0001'}
  await f.execute("INSERT INTO volunteer_people VALUES('p','org-a','Volunteer',1),('q','org-a','Second',1)").run()
  await f.execute("INSERT INTO volunteer_occurrences VALUES('s','org-a','a1','ax','Shift',100,200,1,'published')").run()

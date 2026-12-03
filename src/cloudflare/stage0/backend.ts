@@ -169,6 +169,7 @@ export function createStage0Backend(bindings: Record<string, unknown>, resources
     const required = [
       'table:password_credential_records', 'table:password_credential_active', 'table:password_credential_events', 'table:password_registration_transactions',
       'table:password_login_transactions', 'table:password_signup_transactions', 'table:password_reset_transactions', 'table:password_reset_events',
+      'table:account_usernames', 'trigger:account_username_no_update', 'trigger:account_username_no_delete',
       'trigger:password_credential_record_no_update', 'trigger:password_credential_record_no_delete', 'trigger:password_credential_active_initial',
       'trigger:password_credential_active_version', 'trigger:password_credential_active_no_delete', 'trigger:password_credential_event_no_update',
       'trigger:password_credential_event_no_delete', 'trigger:password_registration_immutable', 'trigger:password_login_immutable', 'trigger:password_signup_immutable',

@@ -13,5 +13,8 @@ export async function fillOvelleDateTime(page, label, value) {
     await picker.getByRole('button', { name: shown > targetMonth ? 'Previous month' : 'Next month' }).click()
   }
   await picker.locator(`button[data-date="${date}"]`).click()
-  await page.getByLabel(`${label} time`, { exact: true }).fill(time)
+  const clock = page.getByLabel(`${label} time`, { exact: true })
+  const twelveHour = await clock.evaluate(node => node.closest('[data-hour-cycle]')?.getAttribute('data-hour-cycle') === 'h12')
+  const hours = Number(time.slice(0, 2))
+  await clock.fill(twelveHour ? `${hours % 12 || 12}:${time.slice(3)} ${hours < 12 ? 'AM' : 'PM'}` : time)
 }

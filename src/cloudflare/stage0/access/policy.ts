@@ -36,7 +36,7 @@ export function accessPredicate(b: Bindings, principal: Principal, organizationI
       AND (o.required_connection_id IS NULL OR (s.method='saml' AND s.connection_id=o.required_connection_id))
       AND (${program} IS NULL OR EXISTS(SELECT 1 FROM programs sp WHERE sp.id=${program} AND sp.organization_id=o.id ${allowArchived ? '' : 'AND sp.archived_at IS NULL'}))
       AND (${location} IS NULL OR EXISTS(SELECT 1 FROM locations sl WHERE sl.id=${location} AND sl.organization_id=o.id ${allowArchived ? '' : 'AND sl.archived_at IS NULL'}))
-      AND (${write ? "m.preset!='admin' OR s.assurance='passkey'" : '1'})
+      AND (${write ? "s.assurance='passkey'" : action !== 'organization.read' && classification.grant === 'admin' ? "m.preset!='admin' OR s.assurance='passkey'" : '1'})
       AND (${reserved ? `o.owner_account_id=s.account_id AND s.assurance='passkey' AND s.passkey_verified_at>=${b.add(now - 300_000)} AND s.passkey_verified_at<=${time}` : action === 'organization.read' ? '1' : `(o.owner_account_id=s.account_id OR (m.preset='admin' AND ${grant}) OR (${coordinatorAction ? '1' : '0'} AND m.preset='coordinator' AND ${grant}))`})
   )`
 }

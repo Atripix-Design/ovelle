@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
-import { access, mkdtemp, rm } from 'node:fs/promises'
+import { access, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -8,6 +9,14 @@ import { _electron } from 'playwright'
 import { assertWorkspaceRail } from './assert-workspace-rail.mjs'
 
 const require = createRequire(import.meta.url)
+const digest = bytes => createHash('sha256').update(bytes).digest('hex')
+const coverDigest = digest(await readFile(new URL('../apps/desktop/src/renderer/src/assets/demo-pantry-cover.jpg', import.meta.url)))
+async function assertSampleCover(image) {
+  await image.waitFor()
+  const source = await image.evaluate(async element => { await element.decode(); return element.currentSrc })
+  assert.ok(source.startsWith('data:image/jpeg;base64,'), 'The photo is loaded offline from the dropped file')
+  assert.equal(digest(Buffer.from(source.split(',')[1], 'base64')), coverDigest)
+}
 const userData = await mkdtemp(join(tmpdir(), 'ovelle-fbla-e2e-'))
 const app = await _electron.launch({
   executablePath: require('electron'),
@@ -16,10 +25,10 @@ const app = await _electron.launch({
 })
 try {
   const page = await app.firstWindow()
-  const toggle = page.getByRole('button', { name: 'FBLA Demo', exact: true })
+  const toggle = page.getByRole('button', { name: 'Sample workspace', exact: true })
   const account = page.getByRole('button', { name: 'Account menu', exact: true })
   const setup = page.locator('.fbla-setup')
-  await app.evaluate(() => { globalThis.fetch = async () => { throw new Error('FBLA demo must run offline') } })
+  await app.evaluate(() => { globalThis.fetch = async () => { throw new Error('sample workspace must run offline') } })
   await page.getByRole('heading', { name: 'Create your organization' }).waitFor()
   await page.getByLabel('Organization name').fill('Keep this draft')
   assert.equal(await account.count(), 0)
@@ -35,8 +44,8 @@ try {
   const pointer = setup.locator('.ov-demo-pointer')
   const name = setup.getByLabel('Organization name')
   await pointer.waitFor()
-  assert.equal(await setup.locator('header').getByText('FBLA demo', { exact: true }).count(), 0)
-  const cursor = pointer.locator('img')
+  assert.equal(await setup.locator('header').getByText('sample workspace', { exact: true }).count(), 0)
+  const cursor = pointer.locator('.ov-demo-pointer__art')
   assert.deepEqual(await cursor.evaluate(async image => {
     await image.decode()
     const bounds = image.getBoundingClientRect()
@@ -78,20 +87,57 @@ try {
   await toggle.waitFor()
   await page.emulateMedia({ reducedMotion: 'no-preference' })
 
-  const authOpened = app.waitForEvent('window', { timeout: 25_000 })
+  await page.setViewportSize({ width: 640, height: 480 })
+  await page.evaluate(() => {
+    window.demoCoverDropCount = 0
+    window.demoCoverHighlightedWithPreview = false
+    window.addEventListener('drop', () => { window.demoCoverDropCount++ }, { once: true })
+    const observeHover = new MutationObserver(records => {
+      if (records.some(({ target }) => target.matches('[data-demo-cover] .ov-file-upload[data-dragging]')) &&
+          document.querySelector('.fbla-setup .ov-demo-pointer__drag')) {
+        window.demoCoverHighlightedWithPreview = true
+        observeHover.disconnect()
+      }
+    })
+    observeHover.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-dragging'] })
+  })
+  await toggle.click()
+  const dragged = pointer.locator('.ov-demo-pointer__drag')
+  // Capture dimensions and paint state together while the short drag is in flight.
+  const carrying = await (await page.waitForFunction(() => {
+    const tip = document.querySelector('.ov-demo-pointer:has(.ov-demo-pointer__drag)')
+    if (!tip?.getAnimations().some(animation => animation.playState === 'running')) return false
+    const size = node => { const { width, height } = node.getBoundingClientRect(); return [Math.round(width), Math.round(height)] }
+    return { thumbnail: size(tip.querySelector('.ov-demo-pointer__drag img')), badge: size(tip.querySelector('svg')),
+      outline: tip.querySelector('svg circle').getAttribute('stroke'), mark: tip.querySelector('svg path').getAttribute('stroke') }
+  })).jsonValue()
+  await page.mouse.click(26, 22)
+  assert.deepEqual(carrying, { thumbnail: [52, 34], badge: [16, 16], outline: 'white', mark: 'white' })
+  await setup.waitFor({ state: 'detached' })
+  await toggle.waitFor()
+  assert.equal(await page.evaluate(() => window.demoCoverDropCount), 0, 'A real click mid-drag prevents the drop')
+  assert.equal(await page.getByLabel('Organization name').inputValue(), 'Keep this draft')
+
+  await page.setViewportSize({ width: 1100, height: 760 })
+  const authOpened = app.waitForEvent('window', { timeout: 30_000 })
   await toggle.click()
   await setup.getByText('Step 2 of 3 / Event').waitFor()
   assert.equal(await setup.getByLabel('Organization name').count(), 0)
+  await page.waitForFunction(() => window.demoCoverHighlightedWithPreview)
+  await setup.getByText('Pantry volunteers.jpg', { exact: true }).waitFor()
+  assert.equal(await page.evaluate(() => window.demoCoverDropCount), 1, 'The real upload surface received a drop event')
+  await assertSampleCover(setup.locator('.organization-setup__preview-image img'))
+  await dragged.waitFor({ state: 'detached' })
   await setup.getByText('Step 3 of 3 / Account').waitFor()
   const auth = await authOpened
-  await auth.getByRole('heading', { name: 'Sign in to the FBLA demo' }).waitFor()
+  await auth.getByRole('heading', { name: 'Sign in to the sample workspace' }).waitFor()
   const nativeWindow = await app.browserWindow(auth)
   const layout = await nativeWindow.evaluate(win => ({ bounds: win.getBounds(), parent: win.getParentWindow().getBounds(), modal: win.isModal() }))
   assert.ok(layout.modal && layout.bounds.height > layout.bounds.width && layout.bounds.width <= 460)
   assert.ok(Math.abs(layout.bounds.x + layout.bounds.width / 2 - (layout.parent.x + layout.parent.width / 2)) < 3)
   assert.equal(await auth.evaluate(() => typeof window.ovelleWorkflow), 'undefined')
   assert.equal(await auth.evaluate(() => window.ovelleDemoAuth.authorize('somebody-else')), false)
-  const username = auth.getByLabel('Demo username')
+  const username = auth.getByLabel('Sample username')
   const authClosed = auth.waitForEvent('close')
   await username.click().catch(error => { if (!auth.isClosed()) throw error })
   await authClosed
@@ -99,19 +145,51 @@ try {
   await toggle.waitFor()
   assert.equal(await page.getByLabel('Organization name').inputValue(), 'Keep this draft')
 
-  const resumed = app.waitForEvent('window', { timeout: 25_000 })
+  const resumed = app.waitForEvent('window', { timeout: 30_000 })
   await toggle.click()
   const newAuth = await resumed
-  await newAuth.getByRole('heading', { name: 'Sign in to the FBLA demo' }).waitFor()
+  await newAuth.getByRole('heading', { name: 'Sign in to the sample workspace' }).waitFor()
   const workspace = page.locator('[data-fbla-demo]')
   await workspace.getByRole('heading', { name: 'Today' }).waitFor()
   await assertWorkspaceRail(page, workspace)
-  assert.equal(await workspace.getByText('FBLA demo · Sample data', { exact: true }).count(), 0)
+  assert.equal(await workspace.getByText('sample workspace · Sample data', { exact: true }).count(), 0)
   assert.equal(await account.count(), 0)
-  await workspace.getByRole('heading', { name: 'Community Pantry Distribution', exact: true }).waitFor()
-  await workspace.getByRole('button', { name: 'Fresh Produce Sort' }).waitFor()
-  await workspace.getByRole('button', { name: 'Neighborhood Delivery' }).waitFor()
-  await workspace.getByRole('button', { name: 'Review 2 submissions' }).waitFor()
+  await workspace.locator('.workspace-event-feature h2').waitFor()
+  const eventCover = workspace.locator('.workspace-event-feature img')
+  await eventCover.waitFor()
+  assert.ok(await workspace.getByRole('list', { name: 'Scheduled shifts' }).getByRole('button').count() >= 2)
+  await workspace.getByRole('button', { name: /Review [5-9] submissions/ }).waitFor()
+  const seeded = await page.evaluate(async () => {
+    const request = window.ovelleDemo.request
+    const { organizations } = await request({ operation: 'organizations' })
+    const organizationId = organizations[0].id
+    const { programs } = await request({ operation: 'programs', organizationId })
+    const programId = programs[0].id
+    const { locations } = await request({ operation: 'locations', organizationId, programId })
+    const scope = { organizationId, programId, locationId: locations[0].id }
+    const { volunteers } = await request({ operation: 'volunteers', ...scope })
+    const { submissions } = await request({ operation: 'hours', ...scope })
+    const histories = await Promise.all(volunteers.map(person => request({ operation: 'serviceHistory', ...scope, personId: person.id })))
+    const now = new Date()
+    const from = new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime()
+    const until = new Date(now.getFullYear(), now.getMonth() + 2, 1).getTime()
+    const { occurrences } = await request({ operation: 'schedule', ...scope, from, until })
+    const onboarding = occurrences.find(item => item.title === 'Community Pantry Distribution' && new Date(item.startsAt).getMonth() === now.getMonth())
+    const details = onboarding ? await request({ operation: 'occurrence', ...scope, occurrenceId: onboarding.id }) : null
+    return { volunteers, submissions, histories, occurrences, onboardingId: onboarding?.id, nextId: occurrences.find(item => item.status === 'published' && item.endsAt >= Date.now())?.id, onboardingBanner: details?.occurrence?.eventBanner }
+  })
+  assert.ok(seeded.onboardingBanner?.startsWith('data:image/jpeg;base64,'), 'Onboarding event retains its uploaded photo')
+  assert.equal(digest(Buffer.from(seeded.onboardingBanner.split(',')[1], 'base64')), coverDigest)
+  if (seeded.nextId === seeded.onboardingId) await assertSampleCover(eventCover)
+  assert.equal(seeded.volunteers.length, 73)
+  assert.ok(seeded.occurrences.length > 0 && seeded.occurrences.every(item => item.assigned > 0), 'Every seeded shift has assigned volunteers')
+  for (const [index, person] of seeded.volunteers.entries()) {
+    assert.ok(seeded.histories[index].records.some(record => record.personId === person.id), `${person.displayName} has linked approved service`)
+  }
+  for (const state of ['pending', 'approved', 'clarification', 'rejected']) {
+    assert.ok(seeded.submissions.filter(record => record.state === state).length >= 5, `Multiple ${state} submissions`)
+  }
+  assert.ok(seeded.submissions.every(record => seeded.volunteers.some(person => person.id === record.personId) && record.occurrenceId), 'All hours link to a seeded volunteer and shift')
   const nav = workspace.getByRole('navigation', { name: 'Workspace' })
   await nav.getByRole('button', { name: 'Schedule', exact: true }).click()
   const grid = workspace.getByRole('region', { name: 'Monthly schedule' })
@@ -127,6 +205,12 @@ try {
   const next = new Date(today.getFullYear(), today.getMonth() + 1, 1)
   const format = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' })
   await grid.getByRole('table', { name: format.format(next) }).waitFor()
+  await page.waitForFunction(() => document.querySelectorAll('[aria-label="Monthly schedule"] td:not([data-outside]):has(.schedule-entry)').length >= 14)
+  await workspace.getByRole('button', { name: 'Previous month', exact: true }).click()
+  await workspace.getByRole('button', { name: 'Previous month', exact: true }).click()
+  const previous = new Date(today.getFullYear(), today.getMonth() - 1, 1)
+  await grid.getByRole('table', { name: format.format(previous) }).waitFor()
+  await page.waitForFunction(() => document.querySelectorAll('[aria-label="Monthly schedule"] td:not([data-outside]):has(.schedule-entry)').length >= 14)
   await workspace.locator('.schedule-month-toolbar').getByRole('button', { name: 'Today', exact: true }).click()
   await grid.getByRole('table', { name: format.format(today) }).waitFor()
 
@@ -217,6 +301,59 @@ try {
   await grid.getByRole('button', { name: new RegExp(savedTitle) }).waitFor()
   await page.getByText('Shift updated', { exact: true }).waitFor()
 
+  const newEditor = page.getByRole('dialog', { name: 'New shift', exact: true })
+  const newTitle = newEditor.getByLabel('Shift title')
+  const create = newEditor.getByRole('button', { name: 'Create draft', exact: true })
+  const emptyDay = grid.locator('td:not([data-outside]):not(:has(.schedule-entry))').first()
+  const emptyDayAdd = emptyDay.getByRole('button', { name: /^Add shift on / })
+  await emptyDayAdd.click()
+  await newTitle.waitFor()
+  assert.equal(await newTitle.evaluate(node => node === document.activeElement), true)
+  assert.equal(await create.isDisabled(), true)
+  await newTitle.fill('Cancelled calendar draft')
+  await page.keyboard.press('Escape')
+  await newEditor.waitFor({ state: 'detached' })
+  assert.equal(await emptyDayAdd.evaluate(node => node === document.activeElement), true)
+  assert.equal(await grid.getByRole('button', { name: /Cancelled calendar draft/ }).count(), 0)
+
+  // Use fixed dates for lookup after the previously empty cell gets its first chip.
+  const emptyDate = await emptyDay.locator('time').getAttribute('datetime')
+  const filledDate = await grid.locator('td:has(.schedule-entry)').filter({
+    has: page.getByRole('button', { name: new RegExp(savedTitle) }),
+  }).locator('time').getAttribute('datetime')
+  const localDateLabel = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' })
+  for (const [date, newName, expectedOriginal] of [
+    [emptyDate, 'Draft from empty day', false],
+    [filledDate, 'Draft from filled day', true],
+  ]) {
+    const cell = grid.locator(`td:has(time[datetime="${date}"])`)
+    const add = cell.getByRole('button', { name: /^Add shift on / })
+    await add.click({ position: { x: 12, y: 12 } })
+    await newTitle.waitFor()
+    assert.equal(await newTitle.inputValue(), '')
+    const label = localDateLabel.format(new Date(`${date}T12:00`))
+    for (const field of ['Starts', 'Ends']) {
+      const trigger = newEditor.getByRole('button', { name: new RegExp(`^${field} date `) })
+      assert.ok((await trigger.textContent()).includes(label), `Prefilled ${field.toLowerCase()} on the selected date`)
+    }
+    assert.equal(await newEditor.getByLabel('Starts time', { exact: true }).inputValue(), '09:00')
+    assert.equal(await newEditor.getByLabel('Ends time', { exact: true }).inputValue(), '10:00')
+    assert.equal(await newEditor.getByLabel('Volunteer capacity').inputValue(), '1')
+    if (captures) await page.screenshot({ path: join(captures, expectedOriginal ? 'new-shift-filled-electron.png' : 'new-shift-empty-electron.png'), animations: 'disabled' })
+    await newTitle.fill(newName)
+    await create.click()
+    await newEditor.waitFor({ state: 'detached' })
+    const draftChip = cell.getByRole('button', { name: new RegExp(newName) })
+    await draftChip.waitFor()
+    assert.equal(await draftChip.getAttribute('data-status'), 'draft')
+    assert.equal(await cell.getByRole('button', { name: new RegExp(savedTitle) }).count(), expectedOriginal ? 1 : 0)
+    await page.getByText('Shift draft created', { exact: true }).waitFor()
+    await draftChip.click()
+    await editor.getByRole('button', { name: 'Roles', exact: true }).waitFor()
+    await page.keyboard.press('Escape')
+    await editor.waitFor({ state: 'detached' })
+  }
+
   await page.setViewportSize({ width: 360, height: 640 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await workspace.getByRole('button', { name: 'Agenda', exact: true }).click()
@@ -287,14 +424,15 @@ try {
   await gifts.getByText('Monthly donor', { exact: true }).waitFor()
   await giftFilters.getByRole('button', { name: 'All', exact: true }).click()
   await workspace.getByRole('button', { name: 'External connections', exact: true }).click()
-  for (const provider of ['Square (test authenticated)', 'Stripe']) await workspace.getByText(provider, { exact: true }).waitFor()
+  await workspace.getByText('Square (test authenticated)', { exact: true }).waitFor()
+  await workspace.getByText('Stripe', { exact: true }).waitFor()
   assert.equal(await workspace.getByText('JustGiving', { exact: true }).count(), 0)
   if (captures) await page.screenshot({ path: join(captures, 'giving-sources-electron.png'), animations: 'disabled' })
   await workspace.getByRole('listitem').filter({ hasText: 'Square' }).getByRole('button', { name: 'Review connection' }).click()
   const connection = page.getByRole('dialog', { name: 'Connect Square' })
   if (captures) await page.screenshot({ path: join(captures, 'giving-connections-electron.png'), animations: 'disabled' })
   await connection.getByText('Information requested').waitFor()
-  await connection.getByText('This is a demo connection. No Square account is connected.').waitFor()
+  await connection.getByText('This is a sample connection. No Square account is connected.').waitFor()
   assert.equal(await connection.getByRole('button', { name: 'Connect', exact: true }).count(), 0)
   await connection.getByRole('button', { name: 'Close', exact: true }).last().click()
   await workspace.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Volunteers', exact: true }).click()
@@ -302,23 +440,24 @@ try {
   for (const person of ['Amara Brooks', 'Mateo Rivera', 'Priya Shah', 'Jordan Ellis', 'Sofia Nguyen', 'Noah Williams']) {
     await directory.getByText(person, { exact: true }).waitFor()
   }
-  assert.equal(await directory.getByRole('listitem').count(), 50, 'Demo directory has 50 volunteers')
+  assert.equal(await directory.getByRole('listitem').count(), 73, 'Demo directory has 73 volunteers')
   assert.equal(await workspace.getByRole('navigation', { name: 'Volunteers views' }).count(), 0)
   assert.equal(await workspace.getByRole('button', { name: /Readiness for/ }).count(), 0)
   await workspace.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Service hours' }).click()
   await workspace.getByRole('button', { name: 'Follow-up', exact: true }).click()
-  await workspace.getByRole('heading', { name: 'Nothing needs clarification' }).waitFor()
+  await workspace.getByRole('heading', { name: 'Awaiting clarification' }).waitFor()
+  assert.ok(await workspace.getByRole('listitem').count() >= 5)
   await workspace.getByRole('button', { name: 'Pending', exact: true }).click()
-  await workspace.getByRole('button', { name: 'Mateo Rivera', exact: true }).first().click()
+  await workspace.getByRole('button', { name: 'Aaliyah Carter', exact: true }).first().click()
   await workspace.getByRole('button', { name: 'Pantry Packing', exact: true }).waitFor()
-  await page.getByRole('button', { name: 'Exit FBLA Demo' }).click()
+  await page.getByRole('button', { name: 'Exit sample workspace' }).click()
   assert.equal(await page.getByLabel('Organization name').inputValue(), 'Keep this draft')
-  await assert.rejects(page.evaluate(() => window.ovelleDemo.request({ operation: 'organizations' })), /FBLA demo is closed/)
+  await assert.rejects(page.evaluate(() => window.ovelleDemo.request({ operation: 'organizations' })), /Sample workspace is closed/)
   const realStatus = await page.evaluate(() => window.ovelleWorkflow.status())
   assert.equal(realStatus.signedIn, false)
   assert.equal(realStatus.guestAvailable, false)
   await assert.rejects(access(join(userData, 'guest-workspace.sqlite')), { code: 'ENOENT' })
-  console.log('FBLA demo passed in Electron: paced setup, click cancellation, centered username dialog, populated views, month navigation, keyboard quick-edit, saved shifts in Calendar and Agenda, and offline data isolation.')
+  console.log('sample workspace passed in Electron: paced setup, cancelable cover drag and saved image, click cancellation, centered username dialog, populated views, month navigation, keyboard quick-edit, saved shifts in Calendar and Agenda, draft creation on empty and filled days, and offline data isolation.')
 } finally {
   await app.close()
   await rm(userData, { recursive: true, force: true })

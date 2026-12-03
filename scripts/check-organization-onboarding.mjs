@@ -63,6 +63,7 @@ try {
   }
 
   await heading('Create your organization').waitFor()
+  assert.equal(await button('Account menu').count(), 0, 'Profile must stay hidden throughout setup')
   await page.getByText('Choose an address from the list or enter it manually.', { exact: true }).waitFor()
   assert.equal(await page.getByRole('navigation', { name: 'Workspace' }).count(), 0)
   assert.equal(await field('Time zone').count(), 0)
@@ -187,9 +188,7 @@ try {
   await button('Create organization').click()
   await button('Creating organization…').waitFor()
   assert.equal(await button('Creating organization…').isDisabled(), true)
-  await button('Account menu').click()
-  assert.equal(await button('Sign Out').isDisabled(), true)
-  await button('Account menu').click()
+  assert.equal(await button('Account menu').count(), 0, 'Profile must stay hidden while setup is saving')
   assert.equal((await attempts()).length, 1)
   await page.evaluate(() => window.releaseCreate())
   const alert = page.getByRole('alert')
@@ -199,6 +198,7 @@ try {
   await capture('implemented-retry')
   await button('Retry setup').click()
   await heading('Today').waitFor()
+  await button('Account menu').waitFor()
   const workspaceName = page.locator('.workspace-organization')
   assert.equal(await workspaceName.textContent(), 'Harbor Community Center')
   const sideRail = page.getByRole('navigation', { name: 'Workspace', exact: true })
@@ -246,7 +246,7 @@ try {
     await capture(`workspace-today-${width}`)
   }
   const subpages = {
-    Schedule: [['Opportunities', 'No opportunities yet'], ['Group bookings', 'No group bookings'], ['Day-of roster', 'Choose an occurrence from Schedule'], ['Coverage', 'Choose an occurrence from Schedule']],
+    Schedule: [['Opportunities', 'No opportunities yet'], ['Group bookings', 'No group bookings'], ['Day-of roster', 'Choose an occurrence from Schedule']],
     'Service hours': [['Follow-up', 'Nothing needs clarification'], ['Approved', 'No approved hours yet']],
     Giving: [['Payment issues', 'No payment issues'], ['Giving page', 'No giving page'], ['Donor portal', 'No donor records']],
     Administration: [['My access', 'No access changes to review'], ['Data operations', 'No imports or exports']],
@@ -256,7 +256,7 @@ try {
     for (const [tab, empty] of views) {
       const tabButton = page.getByRole('navigation', { name: `${name} views` }).getByRole('button', { name: tab, exact: true })
       await tabButton.click()
-      await page.getByText(empty, { exact: !['Coverage', 'Day-of roster'].includes(tab) }).waitFor()
+      await page.getByText(empty, { exact: tab !== 'Day-of roster' }).waitFor()
       assert.equal(await tabButton.getAttribute('aria-current'), 'page')
       assert.equal(await page.locator('.row-button,.table-row,.workspace-directory li').count(), 0)
     }
@@ -370,9 +370,11 @@ try {
   await freshButton('Create organization').waitFor()
   await fresh.getByRole('heading', { name: 'Finish setting up' }).waitFor()
   assert.deepEqual(await fresh.evaluate(() => window.earlyCalls), ['signIn', 'signIn', 'organizations'])
+  assert.equal(await freshButton('Account menu').count(), 0, 'Signing in must not expose Profile during setup')
   await freshButton('Create organization').click()
   await fresh.getByRole('heading', { name: 'Today', exact: true }).waitFor()
   assert.equal(await fresh.locator('.workspace-organization').textContent(), 'Maple Street Pantry')
+  await freshButton('Account menu').waitFor()
   await fresh.close()
   assert.deepEqual(pageErrors, [])
   console.log('Verified setup validation, focus order, centered progress, reduced motion, reflow, retained values, explicit creation, safe retry, the six empty workspace pages and responsive icon navigation.')

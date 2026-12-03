@@ -272,7 +272,7 @@ try {
   const accountButton = page.getByRole('button', { name: 'Account menu', exact: true })
   const actions = page.getByRole('group', { name: 'Account actions' })
   const signOut = actions.getByRole('button', { name: 'Sign Out', exact: true })
-  const demoLauncher = page.getByRole('button', { name: 'FBLA Demo', exact: true })
+  const demoLauncher = page.getByRole('button', { name: 'Sample workspace', exact: true })
   await accountButton.waitFor({ timeout: 15000 })
   assert.equal(await page.locator('.workflow-topbar').getByRole('button', { name: 'Account menu' }).count(), 0)
   assert.equal(await page.getByRole('button', { name: 'Preview onboarding' }).count(), 0)
@@ -367,12 +367,6 @@ try {
     const schedule = await api.request({ operation: 'schedule', ...scope, from: Date.now(), until: Date.now() + 86400000 })
     const occurrenceId = schedule.occurrences[0].id
     const result = await api.request({ operation: 'occurrence', ...scope, occurrenceId })
-    const people = (await api.request({ operation: 'volunteers', ...scope })).volunteers
-    const person = people.find(item => item.displayName === 'Local Volunteer Updated')
-    const identity = { ...scope, occurrenceId, roleId: result.roles[0].id, personId: person.id }
-    for (const [operation, fields] of [['openReadiness', {}], ['decideReadiness', { state: 'ready', evidenceNote: 'Confirmed locally' }], ['assign', {}]]) {
-      await api.request({ operation, ...identity, ...fields, idempotencyKey: crypto.randomUUID() })
-    }
     return result
   })
   assert.equal(savedEvent.occurrence.title, 'Updated Local Shift')
@@ -382,6 +376,18 @@ try {
   const workspace = page.getByRole('navigation', { name: 'Workspace', exact: true })
   await workspace.getByRole('button', { name: 'Today', exact: true }).click()
   await page.getByRole('button', { name: 'Open roster', exact: true }).click()
+  await page.getByRole('heading', { name: 'Volunteers', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Add volunteer', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Volunteer', exact: true }).click()
+  await page.getByRole('option', { name: 'Local Volunteer Updated', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Role', exact: true }).click()
+  await page.getByRole('option', { name: 'Pantry volunteer', exact: true }).click()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.getByLabel('Review note').fill('Confirmed locally')
+  await page.getByRole('button', { name: 'Review ready decision' }).click()
+  await page.getByRole('button', { name: 'Confirm decision' }).click()
+  await page.getByRole('button', { name: 'Review assignment' }).click()
+  await page.getByRole('button', { name: 'Confirm assignment' }).click()
   await page.getByRole('button', { name: 'Local Volunteer Updated', exact: true }).click()
   await page.getByRole('heading', { name: 'Local Volunteer Updated', exact: true }).waitFor()
   await page.getByRole('button', { name: 'Back', exact: true }).click()
@@ -392,7 +398,7 @@ try {
   await fillOvelleDateTime(page, 'Hours start', localDate(new Date(Date.now() - 2 * 3_600_000)))
   await fillOvelleDateTime(page, 'Hours end', localDate(new Date(Date.now() - 3_600_000)))
   await submitHours.getByRole('button', { name: 'Review submission' }).click()
-  await submitHours.getByRole('button', { name: 'Confirm submission' }).click()
+  await page.getByRole('dialog', { name: 'Confirm hours submission' }).getByRole('button', { name: 'Confirm submission' }).click()
   await page.getByRole('button', { name: 'Approve hours' }).click()
   await page.getByRole('button', { name: 'Confirm approval' }).click()
   await page.getByRole('heading', { name: 'Approved submissions' }).waitFor()
