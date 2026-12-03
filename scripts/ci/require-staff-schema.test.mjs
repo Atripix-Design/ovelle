@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import {assertStaffSchema,query,requiresStaffSchema} from './require-staff-schema.mjs'
 
 test('requires all staff and username schema before development delivery',()=>{
@@ -11,7 +12,7 @@ test('requires all staff and username schema before development delivery',()=>{
  assert.doesNotMatch(query,/\b(?:INSERT|UPDATE|DELETE|DROP|ALTER)\b/i)
 })
 test('limits the schema check to the reviewed Worker environments',()=>{
- const config={main:'src/cloudflare/worker.ts',env:{development:{main:'src/cloudflare/worker-development.ts',vars:{APP_ENV:'development'}},production:{vars:{APP_ENV:'production'}}}}
+ const config=JSON.parse(readFileSync(new URL('../../wrangler.jsonc',import.meta.url),'utf8'))
  assert.equal(requiresStaffSchema('development',config),true)
  assert.equal(requiresStaffSchema('production',config),false)
  assert.throws(()=>requiresStaffSchema('other',config))

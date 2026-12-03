@@ -45,9 +45,10 @@ test('packaging stays secret-free while delivery and cleanup require a separate 
     assert.equal(jobs.build.steps.find(step => step.name === name).if, "steps.prepare_desktop_packaging.outcome == 'success'")
   }
   const packaging = jobs.build.steps.find(step => step.name === 'Package desktop applications')
-  assert.equal(packaging.run, 'npm run package:all -w @ovelle/desktop')
+  assert.match(packaging.run.trimEnd(), /\nnpm run package:all -w @ovelle\/desktop$/)
   assert.equal(packaging.env.ELECTRON_BUILDER_COMPRESSION_LEVEL, '1')
-  assert.equal(packaging.env.OVELLE_STAGE0_ORIGIN, "${{ github.ref == 'refs/heads/development' && 'https://dev.ovelle.org' || '' }}")
+  assert.equal(packaging.env.OVELLE_STAGE0_ORIGIN, undefined)
+  assert.match(packaging.run, /node scripts\/ci\/hosted-worker-target\.mjs "\$OVELLE_DOWNLOAD_ENV"/)
   assert.equal(packaging.env.OVELLE_DOWNLOAD_ENV, "${{ github.ref == 'refs/heads/main' && 'production' || 'development' }}")
   assert.ok(!JSON.stringify(jobs.build).includes('secrets.'))
   const transfer = jobs.build.steps.find(step => step.id === 'packages')
