@@ -108,8 +108,47 @@ test('production promotions retain real exact-SHA checks from trusted branch pus
     assert.equal(job['runs-on'].group, 'atripix-private-builders')
     assert.match(job.steps.find(step => step.uses?.startsWith('actions/checkout@')).with.ref, /github\.sha/)
   }
-  assert.deepEqual(new Set(workflow.jobs.deploy.needs), new Set(Object.keys(predecessors)))
-  assert.equal(workflow.jobs.deploy.if.replace(/\s+/g, ' '), "${{ github.actor != 'dependabot[bot]' && github.event_name == 'push' && (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/main') }}")
+  assert.deepEqual(new Set(workflow.jobs.deploy.needs), new Set([...Object.keys(predecessors), 'sign-mac']))
+  assert.equal(workflow.jobs.deploy.if.replace(/\s+/g, ' '), [
+    "${{ !cancelled() && github.actor != 'dependabot[bot]' && github.event_name == 'push'",
+    "&& (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/main')",
+    "&& needs.build.result == 'success' && needs.typecheck.result == 'success'",
+    "&& needs.lint.result == 'success' && needs.saml-browser.result == 'success'",
+    "&& ((github.ref == 'refs/heads/main' && vars.OVELLE_MAC_SIGNING_ENABLED == 'true' && needs.sign-mac.result == 'success')",
+    "|| ((github.ref != 'refs/heads/main' || vars.OVELLE_MAC_SIGNING_ENABLED != 'true') && needs.sign-mac.result == 'skipped')) }}",
+  ].join(' '))
+})
+
+test('Mac signing is authorized only on the isolated hosted production artifact path', async () => {
+  const { load } = await import('js-yaml')
+  const { jobs } = load(readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8'))
+  const job = jobs['sign-mac']
+  assert.equal(job.if.replace(/\s+/g, ' '),
+    "${{ github.actor != 'dependabot[bot]' && github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.OVELLE_MAC_SIGNING_ENABLED == 'true' }}")
+  assert.equal(job.environment, 'production-mac-signing')
+  assert.deepEqual(job.permissions, { contents: 'read' })
+  assert.deepEqual(job['runs-on'], { group: 'atripix-ovelle-publishers', labels: ['self-hosted', 'macOS', 'ovelle-mac-signing', 'atripix-ephemeral'] })
+  assert.deepEqual(job.needs, ['build', 'typecheck', 'lint', 'saml-browser'])
+  assert.equal(job.steps.find(step => step.uses?.startsWith('actions/checkout@')).with['persist-credentials'], false)
+  const secretSteps = job.steps.filter(step => JSON.stringify(step).includes('secrets.'))
+  assert.equal(secretSteps.length, 1)
+  assert.match(secretSteps[0].run, /sign-mac-release\.mjs/)
+  const unsigned = job.steps.find(step => step.uses?.startsWith('actions/download-artifact@'))
+  assert.equal(unsigned.with['artifact-ids'], '${{ needs.build.outputs.package_artifact_id }}')
+  assert.ok(job.steps.findIndex(step => step.run === 'node scripts/ci/verify-delivery-source.mjs') < job.steps.indexOf(secretSteps[0]))
+  const signed = job.steps.find(step => step.id === 'signed')
+  assert.equal(signed.with['if-no-files-found'], 'error')
+  assert.match(signed.with.path, /verified-mac-distribution\.json/)
+  assert.ok(job.steps.indexOf(signed) > job.steps.indexOf(secretSteps[0]))
+  const fetchSigned = jobs.deploy.steps.find(step => step.name === 'Receive verified Mac packages from the signing job')
+  assert.equal(fetchSigned.with['artifact-ids'], '${{ needs.sign-mac.outputs.package_artifact_id }}')
+  assert.equal(fetchSigned.if, "needs.sign-mac.result == 'success'")
+  const stageSigned = jobs.deploy.steps.find(step => step.name === 'Replace unsigned Mac archives before publication')
+  const publish = jobs.deploy.steps.find(step => step.name === 'Publish verified GitHub Release')
+  assert.equal(stageSigned.if, "needs.sign-mac.result == 'success'")
+  assert.ok(jobs.deploy.steps.indexOf(stageSigned) < jobs.deploy.steps.indexOf(publish))
+  assert.match(publish.env.OVELLE_MAC_SIGNED_RECEIPT, /needs\.sign-mac\.result == 'success'/)
+  assert.match(publish.env.OVELLE_MAC_SIGNED_RECEIPT, /verified-mac-distribution\.json/)
 })
 
 test('identity deployment gate requires protocol matrices and the existing passkey ceremony', async () => {

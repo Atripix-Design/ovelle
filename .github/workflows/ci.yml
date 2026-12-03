@@ -197,15 +197,87 @@ jobs:
       - name: Verify volunteer signup and service hours in the browser
         run: node scripts/check-volunteer-portal-browser.mjs
 
+  sign-mac:
+    name: Sign and notarize production Mac packages
+    needs: [build, typecheck, lint, saml-browser]
+    if: >-
+      ${{ github.actor != 'dependabot[bot]' && github.event_name == 'push' &&
+        github.ref == 'refs/heads/main' && vars.OVELLE_MAC_SIGNING_ENABLED == 'true' }}
+    runs-on:
+      group: atripix-ovelle-publishers
+      labels: [self-hosted, macOS, ovelle-mac-signing, atripix-ephemeral]
+    environment: production-mac-signing
+    permissions:
+      contents: read
+    timeout-minutes: 90
+    outputs:
+      package_artifact_id: ${{ steps.signed.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-node-adaptive
+        with:
+          node-version: 22
+      - name: Require native signing tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -s)" = Darwin
+          command -v gh
+          xcrun --find notarytool
+          xcrun --find stapler
+          xcrun --find lipo
+      - run: npm ci --ignore-scripts
+      - name: Receive unsigned packages from the build job
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.build.outputs.package_artifact_id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/ovelle-unsigned-desktop
+      - name: Verify current production source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DELIVERY_SOURCE_EVENT: ${{ github.event_name }}
+          DELIVERY_SOURCE_SHA: ${{ github.sha }}
+          DELIVERY_SOURCE_REF: ${{ github.ref }}
+        run: node scripts/ci/verify-delivery-source.mjs
+      - name: Sign, notarize and verify both Mac disk images
+        env:
+          OVELLE_MAC_TEAM_ID: ${{ vars.OVELLE_MAC_TEAM_ID }}
+          OVELLE_MAC_CERTIFICATE_P12: ${{ secrets.OVELLE_MAC_CERTIFICATE_P12 }}
+          OVELLE_MAC_CERTIFICATE_PASSWORD: ${{ secrets.OVELLE_MAC_CERTIFICATE_PASSWORD }}
+          OVELLE_MAC_NOTARY_KEY: ${{ secrets.OVELLE_MAC_NOTARY_KEY }}
+          OVELLE_MAC_NOTARY_KEY_ID: ${{ secrets.OVELLE_MAC_NOTARY_KEY_ID }}
+          OVELLE_MAC_NOTARY_ISSUER_ID: ${{ secrets.OVELLE_MAC_NOTARY_ISSUER_ID }}
+        run: node scripts/ci/sign-mac-release.mjs "$RUNNER_TEMP/ovelle-unsigned-desktop" "$RUNNER_TEMP/ovelle-signed-desktop"
+      - name: Transfer signed packages to isolated delivery
+        id: signed
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signed-mac-packages-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/ovelle-signed-desktop/Ovelle-*-mac-arm64.dmg
+            ${{ runner.temp }}/ovelle-signed-desktop/Ovelle-*-mac-x64.dmg
+            ${{ runner.temp }}/ovelle-signed-desktop/verified-mac-distribution.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
   # Dedicated secret-bearing capacity is required; missing capacity blocks delivery.
   deploy:
     name: Deploy application
-    needs: [build, typecheck, lint, saml-browser]
+    needs: [build, typecheck, lint, saml-browser, sign-mac]
     if: >-
-      ${{ github.actor != 'dependabot[bot]' &&
+      ${{ !cancelled() && github.actor != 'dependabot[bot]' &&
         github.event_name == 'push' &&
         (github.ref == 'refs/heads/development' ||
-         github.ref == 'refs/heads/main') }}
+         github.ref == 'refs/heads/main') &&
+        needs.build.result == 'success' && needs.typecheck.result == 'success' &&
+        needs.lint.result == 'success' && needs.saml-browser.result == 'success' &&
+        ((github.ref == 'refs/heads/main' && vars.OVELLE_MAC_SIGNING_ENABLED == 'true' && needs.sign-mac.result == 'success') ||
+         ((github.ref != 'refs/heads/main' || vars.OVELLE_MAC_SIGNING_ENABLED != 'true') && needs.sign-mac.result == 'skipped')) }}
     runs-on:
       group: atripix-ovelle-publishers
       labels: [self-hosted, linux, x64, ovelle-publish, atripix-ephemeral]
@@ -241,6 +313,24 @@ jobs:
           artifact-ids: ${{ needs.build.outputs.package_artifact_id }}
           merge-multiple: true
           path: release/desktop
+      - name: Receive verified Mac packages from the signing job
+        if: needs.sign-mac.result == 'success'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.sign-mac.outputs.package_artifact_id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/ovelle-signed-desktop
+      - name: Replace unsigned Mac archives before publication
+        if: needs.sign-mac.result == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$RUNNER_TEMP/ovelle-signed-desktop/verified-mac-distribution.json"
+          version="$(node -p 'require("./apps/desktop/package.json").version')"
+          for architecture in arm64 x64; do
+            filename="Ovelle-${version}-mac-${architecture}.dmg"
+            cp -- "$RUNNER_TEMP/ovelle-signed-desktop/$filename" "release/desktop/$filename"
+          done
       - name: Verify local packages
         env:
           OVELLE_RELEASE_DIR: release/desktop
@@ -302,6 +392,7 @@ jobs:
           DELIVERY_SOURCE_SHA: ${{ github.sha }}
           DELIVERY_SOURCE_REF: ${{ github.ref }}
           APP_ENV: ${{ steps.source.outputs.environment }}
+          OVELLE_MAC_SIGNED_RECEIPT: ${{ needs.sign-mac.result == 'success' && format('{0}/ovelle-signed-desktop/verified-mac-distribution.json', runner.temp) || '' }}
         run: node scripts/ci/publish-github-release.mjs "$APP_ENV"
       - name: Sign the verified development Mac update
         if: github.ref == 'refs/heads/development'
@@ -334,7 +425,7 @@ jobs:
   # Keep a verified build available for failed-job retries. Upload retention
   # expires unused packages after one day, including canceled runs.
   cleanup-packages:
-    needs: [build, typecheck, lint, deploy]
+    needs: [build, typecheck, lint, sign-mac, deploy]
     if: ${{ always() && needs.deploy.result == 'success' && needs.build.outputs.package_artifact_id != '' }}
     runs-on:
       group: atripix-ovelle-publishers
@@ -352,4 +443,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT_ID: ${{ needs.build.outputs.package_artifact_id }}
+        run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID"
+      - name: Delete temporary signed package transfer
+        if: needs.sign-mac.outputs.package_artifact_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.sign-mac.outputs.package_artifact_id }}
         run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID"

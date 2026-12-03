@@ -63,6 +63,7 @@ else process.exit(1)
       assert.equal(success.status, 0, success.stderr)
       assert.match(calls(), /draft=true/)
       assert.match(calls(), /release","upload/)
+      assert.match(calls(), /DMG disk images containing unsigned applications/)
       assert.ok(calls().includes(`make_latest=${environment === 'production'}`))
       writeFileSync(join(dir, 'calls'), '')
       const wrongDigest = run({ WRONG_DIGEST: '1' })
@@ -76,6 +77,30 @@ else process.exit(1)
       writeFileSync(join(dir, 'calls'), '')
       assert.notEqual(run({ REMOTE_SHA: 'b'.repeat(40) }).status, 0)
       assert.doesNotMatch(calls(), /POST|PATCH|upload/)
+
+      const receiptPath = join(dir, 'verified-mac-distribution.json')
+      const macReceipt = assets.filter(asset => asset.name.endsWith('.dmg')).map(({ name, digest }) => ({ name, digest }))
+      writeFileSync(receiptPath, JSON.stringify({ sha, artifacts: macReceipt }))
+      writeFileSync(join(dir, 'calls'), '')
+      const notarized = run({ OVELLE_MAC_SIGNED_RECEIPT: receiptPath })
+      if (environment === 'production') {
+        assert.equal(notarized.status, 0, notarized.stderr)
+        assert.match(calls(), /Developer ID signed DMG disk images with stapled Apple notarization tickets/)
+        for (const badReceipt of [
+          { sha: 'b'.repeat(40), artifacts: macReceipt },
+          { sha, artifacts: [...macReceipt.slice(0, 1), { ...macReceipt[1], digest: 'sha256:wrong' }] },
+          { sha, artifacts: macReceipt.slice(0, 1) },
+        ]) {
+          writeFileSync(join(dir, 'calls'), '')
+          writeFileSync(receiptPath, JSON.stringify(badReceipt))
+          assert.notEqual(run({ OVELLE_MAC_SIGNED_RECEIPT: receiptPath }).status, 0)
+          assert.doesNotMatch(calls(), /POST|PATCH|upload/)
+        }
+      } else {
+        assert.notEqual(notarized.status, 0)
+        assert.match(notarized.stderr, /Mac distribution signing is for production releases/)
+        assert.doesNotMatch(calls(), /POST|PATCH|upload/)
+      }
     } finally { rmSync(dir, { recursive: true, force: true }) }
   })
 }
