@@ -205,6 +205,8 @@ it('retries a definite rate rejection and preserves uncertain claims and opt-out
 })
 
 it('confirms one placement, permits only its volunteer to submit hours, and shows the staff approval', async () => {
+  const privateNote = 'Fictional coordinator-only readiness note'
+  await f.execute("INSERT INTO volunteer_readiness_decisions VALUES('ready-1','org-a','shift','pack','p1','ready',?,'a',?)", privateNote, f.ctx.clock.now()).run()
   const token = await invite('p1', 'b@example.test')
   const preview = await call(`${portal}/invitation/preview`, volunteer, { token })
   expect(preview.status).toBe(200)
@@ -244,8 +246,9 @@ it('confirms one placement, permits only its volunteer to submit hours, and show
     ...scope, decision: 'approve', approvedMinutes: 50, reason: null,
   })
   expect((await backend.fetch(approval, '192.0.2.1')).status).toBe(200)
-  const result = await (await call(`${portal}/placements`, volunteer)).json()
-  expect(result).toMatchObject({ placements: [{ id, hoursState: 'approved', approvedMinutes: 50 }] })
+  const placementBody = await (await call(`${portal}/placements`, volunteer)).text()
+  expect(placementBody).not.toContain(privateNote)
+  expect(JSON.parse(placementBody)).toMatchObject({ placements: [{ id, hoursState: 'approved', approvedMinutes: 50 }] })
 })
 
 it('keeps a private notice history and the same calendar identity across a change and cancellation', async () => {

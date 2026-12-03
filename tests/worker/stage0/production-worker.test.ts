@@ -95,3 +95,58 @@ it('routes recurring shifts through the hosted native scheduling boundary', asyn
   expect(data.occurrences.every(row => row.seriesId === result.seriesId)).toBe(true)
   expect(data.occurrences[0].id).toBe(result.id)
 })
+
+it('registers a ready walk-in through hosted native transport and protects the readiness note', async () => {
+  const f = await databaseFixture(), env = environment(f.db)
+  f.ctx.clock.now = Date.now
+  const coordinator = await issueSession(f.ctx, { accountId: 'd', method: 'passkey' }, 'desktop')
+  const now = Date.now()
+  const note = 'Fictional restricted intake note'
+  await f.db.batch([
+    f.execute("INSERT INTO volunteer_people VALUES('walk-in','org-a','Walk-in volunteer',?)", now),
+    f.execute("INSERT INTO volunteer_occurrences VALUES('walk-in-shift','org-a','a1','ax','Walk-in shift',?,?,2,'published')", now - 60_000, now + 60_000),
+    f.execute("INSERT INTO volunteer_role_requirements VALUES('org-a','walk-in-shift','role','Volunteer',2)"),
+    f.execute("INSERT INTO volunteer_readiness VALUES('org-a','walk-in-shift','role','walk-in','pending',NULL,NULL)"),
+    f.execute("INSERT INTO membership_grants(id,membership_id,organization_id,action,scope_kind,program_id,location_id) VALUES('read','md-a','org-a','program.read','program_location','a1','ax')"),
+    f.execute("INSERT INTO volunteer_grants VALUES('md-a','org-a','assignment.manage','a1','ax')"),
+  ])
+  const root = '/api/v1/native/organizations/org-a'
+  const scope = { programId: 'a1', locationId: 'ax' }
+  const identity = { ...scope, occurrenceId: 'walk-in-shift', personId: 'walk-in', roleId: 'role' }
+  const auth = { edge: true, ip: '192.0.2.9', authorization: `Bearer ${coordinator.token}` }
+  const post = (path: string, input: object, key: string, options = auth) => {
+    const base = request(path, options)
+    const write = new Request(base, { method: 'POST', headers: {
+      ...Object.fromEntries(base.headers), 'Content-Type': 'application/json', 'Idempotency-Key': key,
+    }, body: JSON.stringify(input) })
+    Object.defineProperty(write, 'cf', { value: base.cf })
+    return worker.fetch(write as typeof base, env)
+  }
+  const checkIn = (input = identity) => post(root + '/volunteer-walk-ins', input, 'hosted-walk-in-0001')
+
+  expect((await post('/api/v1/organizations/org-a/volunteer-walk-ins', identity, 'browser-walk-in-0001')).status).toBe(404)
+  expect((await checkIn()).status).toBe(409)
+  await f.execute("INSERT INTO volunteer_grants VALUES('md-a','org-a','attendance.manage','a1','ax')").run()
+  expect((await checkIn()).status).toBe(409)
+  expect(await f.execute('SELECT count(*) AS total FROM volunteer_assignments').first('total')).toBe(0)
+
+  const owner = await issueSession(f.ctx, { accountId: 'a', method: 'passkey' }, 'desktop')
+  const reviews = { ...auth, authorization: `Bearer ${owner.token}` }
+  const decision = await post(root + '/volunteer-readiness/decision', { ...identity, state: 'ready', evidenceNote: note }, 'hosted-ready-0001', reviews)
+  expect(decision.status).toBe(200)
+  expect((await checkIn({ ...identity, locationId: 'ay' })).status).toBe(409)
+  const created = await checkIn()
+  expect(created.status).toBe(201)
+  const attendance = await created.json() as { id: string; checkedInAt: number }
+  expect(await (await checkIn()).json()).toEqual(attendance)
+  expect(await f.execute('SELECT count(*) AS total FROM volunteer_attendance').first('total')).toBe(1)
+  expect(await f.execute('SELECT evidence_note FROM volunteer_readiness_decisions').first('evidence_note')).toBe(note)
+
+  const roster = await worker.fetch(request(root + '/volunteer-occurrences/walk-in-shift/roster?programId=a1&locationId=ax', auth), env)
+  expect(roster.status).toBe(200)
+  const body = await roster.text()
+  expect(JSON.parse(body)).toMatchObject({ volunteers: [{ assignmentId: attendance.id, presence: 'on_site', readiness: 'ready' }] })
+  expect(body).not.toContain(note)
+  await f.execute("UPDATE organization_memberships SET state='revoked',version=version+1 WHERE id='md-a'").run()
+  expect((await checkIn()).status).toBe(404)
+})
