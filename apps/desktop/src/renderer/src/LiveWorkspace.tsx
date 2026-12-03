@@ -952,9 +952,9 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                     key={quickEdit.kind === "create" ? `new:${quickEdit.anchor.dataset.calendarDay}`
                       : quickEdit.anchor.dataset.calendarEntry ?? quickEdit.item.id}
                     selection={quickEdit} location={locationLabel} scope={scope} request={workflowRequest!}
-                    onDismiss={() => setQuickEdit(null)} onBusyChange={setMutating} onSaved={item => {
+                    onDismiss={() => setQuickEdit(null)} onBusyChange={setMutating} onSaved={(item, message) => {
                       setQuickEdit(null);
-                      setScheduleNotice(quickEdit.kind === "create" ? "Shift draft created" : "Shift updated");
+                      setScheduleNotice(message ?? (quickEdit.kind === "create" ? "Shift draft created" : "Shift updated"));
                       if (screen === "schedule" && (quickEdit.kind === "create" || item.startsAt !== quickEdit.item.startsAt || item.endsAt !== quickEdit.item.endsAt)) {
                         const savedMonth = startOfMonth(new Date(item.startsAt));
                         if (+savedMonth !== +month) setMonth(savedMonth);

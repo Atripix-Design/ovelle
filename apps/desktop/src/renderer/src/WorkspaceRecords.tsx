@@ -5,7 +5,7 @@ import pantryImage from './assets/pantry.jpg'
 import type { WorkspaceView } from './WorkspaceNavigation'
 
 export type Scope = { organizationId: string; programId: string; locationId: string }
-export type Shift = { id: string; title: string; startsAt: number; endsAt: number; assigned: number; capacity: number; held: number; status: string; canEdit?: number; canMove?: number }
+export type Shift = { id: string; title: string; startsAt: number; endsAt: number; assigned: number; capacity: number; held: number; status: string; seriesId?: string | null; canEdit?: number; canMove?: number }
 export type Volunteer = { id: string; displayName: string }
 export type EventDraft = { id: string; title: string; address: string; description: string; banner: string | null }
 export type ServiceRecord = { submissionId: string; personId: string; name: string; title: string; role: string; approvedMinutes: number; approvedAt: number }

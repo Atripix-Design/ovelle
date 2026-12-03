@@ -31,6 +31,8 @@ const specs:Record<string,Spec>={
   volunteer:{path:'/organizations/:organizationId/volunteers/:personId',method:'GET',query:scoped},
   updateVolunteer:{path:'/organizations/:organizationId/volunteers/:personId',method:'PATCH',body:[...scoped,'displayName','expectedName']},
   updateOccurrence:{path:'/organizations/:organizationId/volunteer-occurrences/:occurrenceId',method:'PATCH',body:[...scoped,'title','startsAt','endsAt','capacity','expectedTitle','expectedStartsAt','expectedEndsAt','expectedCapacity']},
+  createShiftSeries:{path:'/organizations/:organizationId/volunteer-series',method:'POST',body:[...scoped,'title','startsAt','endsAt','capacity','count']},
+  rescheduleShiftSeries:{path:'/organizations/:organizationId/volunteer-series/:seriesId/reschedule',method:'POST',body:[...scoped,'occurrenceId','startsAt','endsAt','expectedStartsAt','expectedEndsAt']},
   organizations:{path:'/me/organizations',method:'GET',optionalQuery:['limit','cursor']},
   createOrganization:{path:'/organizations',method:'POST',body:['name','contactEmail','timeZone','firstProgram','officeAddress'],optionalBody:['firstEventAddress','firstEventDescription','firstEventBanner']},
   eventDrafts:{path:'/organizations/:organizationId/event-drafts',method:'GET',query:scoped},

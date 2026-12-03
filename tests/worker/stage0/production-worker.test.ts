@@ -66,3 +66,32 @@ it('resolves production native access against current database authorization', a
   Object.defineProperty(ask, 'cf', { value: base.cf })
   expect(await (await worker.fetch(ask as typeof base, env)).json()).toEqual({ source: 'rules', priority: null })
 })
+
+it('routes recurring shifts through the hosted native scheduling boundary', async () => {
+  const f = await databaseFixture(), env = environment(f.db)
+  f.ctx.clock.now = Date.now
+  const session = await issueSession(f.ctx, { accountId: 'a', method: 'passkey' }, 'desktop')
+  const auth = { edge: true, ip: '192.0.2.9', authorization: `Bearer ${session.token}` }
+  const start = Date.now() + 86_400_000
+  const series = '/organizations/org-a/volunteer-series'
+  const submit = (path: string) => {
+    const base = request(path, auth)
+    const write = new Request(base, { method: 'POST', headers: {
+      ...Object.fromEntries(base.headers), 'Content-Type': 'application/json', 'Idempotency-Key': 'hosted-shift-series',
+    }, body: JSON.stringify({ programId: 'a1', locationId: 'ax', title: 'Weekly shift', startsAt: start,
+      endsAt: start + 3_600_000, capacity: 3, count: 3 }) })
+    Object.defineProperty(write, 'cf', { value: base.cf })
+    return worker.fetch(write as typeof base, env)
+  }
+  expect((await submit('/api/v1' + series)).status).toBe(404)
+  const response = await submit('/api/v1/native' + series)
+  expect(response.status).toBe(201)
+  const result = await response.json() as { seriesId: string; id: string; affected: number }
+  const query = new URLSearchParams({ programId: 'a1', locationId: 'ax', from: String(start - 1), until: String(start + 21 * 86_400_000) })
+  const schedule = await worker.fetch(request('/api/v1/native/organizations/org-a/volunteer-schedule?' + query, auth), env)
+  const data = await schedule.json() as { occurrences: { id: string; seriesId: string }[] }
+  expect(result.affected).toBe(3)
+  expect(data.occurrences).toHaveLength(3)
+  expect(data.occurrences.every(row => row.seriesId === result.seriesId)).toBe(true)
+  expect(data.occurrences[0].id).toBe(result.id)
+})

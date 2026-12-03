@@ -15,6 +15,7 @@ import {createVolunteer,listVolunteers} from '../volunteer/people'
 import {listReadiness,decideReadiness,openReadiness} from '../volunteer/readiness'
 import {readRoster} from '../volunteer/roster'
 import {listSchedule,getOccurrence,createOccurrence,createRole,publishOccurrence} from '../volunteer/schedule'
+import { createShiftSeries, rescheduleShiftSeries } from '../volunteer/shift-series'
 import {listOnboardingEvents} from '../volunteer/onboarding-events'
 import {createAssignment,cancelAssignment} from '../volunteer/assignment'
 import {checkIn,checkOut,recordPresence} from '../volunteer/attendance'
@@ -35,6 +36,8 @@ type Route = {kind:'giving';organizationId:string} | {kind:'giving-end';organiza
  | {kind:'criterion-evidence';organizationId:string}
  | {kind:'criterion-create';organizationId:string;occurrenceId:string;roleId:string}
  | {kind:'schedule';organizationId:string}
+ | {kind:'series-create';organizationId:string}
+ | {kind:'series-reschedule';organizationId:string;seriesId:string}
  | {kind:'occurrence';organizationId:string;occurrenceId:string}
  | {kind:'roster';organizationId:string;occurrenceId:string}
  | {kind:'role-create';organizationId:string;occurrenceId:string}
@@ -117,6 +120,9 @@ function route(path:string):Route|null{
  if(occurrence)return {kind:'occurrence',organizationId:segment(occurrence[1]),occurrenceId:segment(occurrence[2])}
  const schedule=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-schedule$/.exec(path)
  if(schedule)return {kind:'schedule',organizationId:segment(schedule[1])}
+ const series=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-series(?:\/([^/]+)\/reschedule)?$/.exec(path)
+ if(series)return series[2]?{kind:'series-reschedule',organizationId:segment(series[1]),seriesId:segment(series[2])}
+   :{kind:'series-create',organizationId:segment(series[1])}
  const submission=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-assignments\/([^/]+)\/hours$/.exec(path)
  if(submission)return {kind:'hours-submit',organizationId:segment(submission[1]),assignmentId:segment(submission[2])}
  const correctionRequest=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-assignments\/([^/]+)\/corrections$/.exec(path)
@@ -158,6 +164,21 @@ export async function handleOrganizationRequest(ctx:RequestContext,request:Reque
  try{
   const url=new URL(request.url),matched=route(url.pathname)
   if(!matched || ((matched.kind==='participation-report' || matched.kind==='participation-explanation') && transport!=='desktop'))return authResponse(ctx,{error:'not_found'},404)
+  if (matched.kind === 'series-create' || matched.kind === 'series-reschedule') {
+   if (transport !== 'desktop') return authResponse(ctx,{error:'not_found'},404)
+   if (request.method !== 'POST') return authResponse(ctx,{error:'method_not_allowed'},405,{Allow:'POST'})
+   query(url, [])
+   const principal = await authenticateRequest(ctx, request, transport)
+   const command = { ...ctx, principal, idempotencyKey: request.headers.get('Idempotency-Key') ?? '' }
+   const scope = ['programId', 'locationId', 'startsAt', 'endsAt']
+   const input = exactObject(await boundedJsonBody(request, 4096), matched.kind === 'series-create'
+     ? [...scope, 'title', 'capacity', 'count']
+     : [...scope, 'occurrenceId', 'expectedStartsAt', 'expectedEndsAt'], true)
+   const values = { ...input, organizationId: matched.organizationId }
+   return matched.kind === 'series-create'
+     ? authResponse(ctx, await createShiftSeries(command, values), 201)
+     : authResponse(ctx, await rescheduleShiftSeries(command, { ...values, seriesId: matched.seriesId }))
+  }
   if(matched.kind==='participation-explanation'){
    if(request.method!=='POST')return authResponse(ctx,{error:'method_not_allowed'},405,{Allow:'POST'})
    query(url,[])
