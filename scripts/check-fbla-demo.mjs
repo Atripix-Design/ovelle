@@ -24,11 +24,27 @@ const app = await _electron.launch({
     `--user-data-dir=${userData}`, '--disable-dev-shm-usage'],
 })
 try {
+  await app.evaluate(async ({ app, session }) => {
+    await app.whenReady()
+    const attempts = []
+    globalThis.sampleNetworkAttempts = attempts
+    // The sample sign-in window opens a new partition. Observe it as well as
+    // the primary window, and intercept Node's fetch separately from Electron's.
+    const denyRequests = current => current.webRequest.onBeforeRequest(
+      { urls: ['http://*/*', 'https://*/*'] },
+      ({ url }, respond) => { attempts.push(new URL(url).origin); respond({ cancel: true }) },
+    )
+    denyRequests(session.defaultSession)
+    app.on('session-created', denyRequests)
+    globalThis.fetch = async input => {
+      attempts.push(new URL(input instanceof Request ? input.url : String(input)).origin)
+      throw new Error('sample workspace must run offline')
+    }
+  })
   const page = await app.firstWindow()
   const toggle = page.getByRole('button', { name: 'Sample workspace', exact: true })
   const account = page.getByRole('button', { name: 'Account menu', exact: true })
   const setup = page.locator('.fbla-setup')
-  await app.evaluate(() => { globalThis.fetch = async () => { throw new Error('sample workspace must run offline') } })
   await page.getByRole('heading', { name: 'Create your organization' }).waitFor()
   await page.getByLabel('Organization name').fill('Keep this draft')
   assert.equal(await account.count(), 0)
@@ -457,7 +473,9 @@ try {
   assert.equal(realStatus.signedIn, false)
   assert.equal(realStatus.guestAvailable, false)
   await assert.rejects(access(join(userData, 'guest-workspace.sqlite')), { code: 'ENOENT' })
-  console.log('sample workspace passed in Electron: paced setup, cancelable cover drag and saved image, click cancellation, centered username dialog, populated views, month navigation, keyboard quick-edit, saved shifts in Calendar and Agenda, draft creation on empty and filled days, and offline data isolation.')
+  assert.deepEqual(await app.evaluate(() => globalThis.sampleNetworkAttempts), [],
+    'The sample journey, including the isolated sign-in window, attempts no HTTP(S) requests')
+  console.log('sample workspace passed in Electron: paced setup, cancelable cover drag and saved image, click cancellation, centered username dialog, populated views, month navigation, keyboard quick-edit, saved shifts in Calendar and Agenda, draft creation on empty and filled days, offline data isolation, and zero observed HTTP(S) attempts.')
 } finally {
   await app.close()
   await rm(userData, { recursive: true, force: true })
