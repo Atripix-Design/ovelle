@@ -142,3 +142,13 @@ development. These tests do not establish real mail delivery, Turnstile or provi
 configuration, protected key backup and rotation, hosted load, or production
 account recovery. Those checks and the production deployment gate remain necessary
 before binding or enabling the candidate.
+
+On December 3, 2026, a time-limited hosted rehearsal ran the production
+candidate against a separate migrated D1 database with synthetic keys and a
+disabled mail sender. Prelogin advertised password support, ten requests at
+concurrency five returned HTTP 200, and a request without the rehearsal key
+returned HTTP 404. Observed request durations ranged from 210 to 727 ms. The
+rehearsal route was then disabled and its absence verified; the separate database
+was retained. This checks hosted composition and prelogin only. It does not
+exercise signup, login, real Turnstile, email delivery, sustained load, or
+production data and is not evidence that production authentication is active.
