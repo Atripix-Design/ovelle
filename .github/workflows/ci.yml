@@ -192,7 +192,10 @@ jobs:
           npm run build -w @ovelle/web
           worker_bundle="$RUNNER_TEMP/ovelle-production-password-worker"
           ./node_modules/.bin/wrangler deploy src/cloudflare/worker-production.ts --env production --dry-run --compatibility-flags nodejs_compat --outdir "$worker_bundle"
-          node scripts/verify-stage0-password-worker.mjs "$worker_bundle" production
+          OVELLE_DOWNLOAD_ENV=production OVELLE_STAGE0_ORIGIN=https://ovelle.org npm run build -w @ovelle/desktop
+          xvfb-run -a node scripts/verify-stage0-password-worker.mjs "$worker_bundle" production
+      - name: Verify volunteer signup and service hours in the browser
+        run: node scripts/check-volunteer-portal-browser.mjs
 
   # Dedicated secret-bearing capacity is required; missing capacity blocks delivery.
   deploy:
@@ -279,6 +282,12 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/ci/require-staff-schema.mjs
+      - name: Verify target volunteer portal schema
+        env:
+          APP_ENV: ${{ steps.source.outputs.environment }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/ci/require-volunteer-portal-schema.mjs
       - name: Report development password schema
         if: github.ref == 'refs/heads/development'
         env:
@@ -308,6 +317,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           APP_ENV: ${{ steps.source.outputs.environment }}
+          OVELLE_PRODUCTION_AUTH_SECRETS: ${{ github.ref == 'refs/heads/main' && secrets.OVELLE_PRODUCTION_AUTH_SECRETS || '' }}
         run: node scripts/ci/deliver.mjs "$APP_ENV"
       - name: Verify deployed downloads
         env:

@@ -1,3 +1,4 @@
+import { handleVolunteerPortal } from './volunteer/portal-routes'
 import type { D1Database, SendEmail } from '@cloudflare/workers-types'
 import type { CustomFetch } from 'openid-client'
 import { loadStage0Config } from './config'
@@ -32,7 +33,10 @@ import { handleJustGivingRequest } from './giving/justgiving-routes'
 import { justGivingAuthorizationUrl } from './giving/justgiving'
 import type { JustGivingConnectionConfig } from './giving/justgiving-connection'
 
+import type { ReportExplanationProvider } from './volunteer/participation-explanation'
+
 export interface Stage0BackendResources {
+  reportExplanation?: ReportExplanationProvider
   db: D1Database
   email: Pick<SendEmail, 'send'>
   clock?: Clock
@@ -55,13 +59,15 @@ export interface Stage0Backend {
   browser(request: Request, trustedIp: string): Promise<Response>
   desktop(request: Request, trustedIp: string): Promise<Response>
 }
-type Kind = 'oidc' | 'saml' | 'passkey' | 'password' | 'recovery_codes' | 'recovery' | 'handoff' | 'session' | 'organization' | 'invitation' | 'staff' | 'square' | 'stripe' | 'justgiving'
+type Kind = 'oidc' | 'saml' | 'passkey' | 'password' | 'recovery_codes' | 'recovery' | 'handoff' | 'session' | 'organization' | 'invitation' | 'staff' | 'square' | 'stripe' | 'justgiving' | 'volunteer-portal'
 
 function route(path: string, transport: Principal['transport']): Kind | null {
   if ((transport === 'browser' && path === '/api/v1/giving/connections/square/callback') || /^\/api\/v1\/organizations\/[^/]+\/giving\/connections\/square\/(status|preview|start|revoke|link|unlink)$/.test(path)) return 'square'
   if ((transport === 'browser' && path === '/api/v1/giving/connections/stripe/callback') || /^\/api\/v1\/organizations\/[^/]+\/giving\/connections\/stripe\/(status|preview|start|retire|link|unlink)$/.test(path)) return 'stripe'
   if ((transport === 'browser' && path === '/api/v1/giving/connections/justgiving/callback') || /^\/api\/v1\/organizations\/[^/]+\/giving\/connections\/justgiving\/(status|preview|start|retire)$/.test(path)) return 'justgiving'
   if (transport === 'browser') {
+    if (/^\/api\/v1\/volunteer\/(?:invitation\/(?:preview|accept)|placements(?:\/[^/]+\/hours)?|opportunities(?:\/[^/]+\/apply)?|applications)$/.test(path)) return 'volunteer-portal'
+    if (/^\/api\/v1\/volunteer\/(?:updates|placements\/[^/]+\/calendar)$/.test(path)) return 'volunteer-portal'
     if (/^\/api\/v1\/auth\/oidc\/(google|microsoft)\/(start|link|recovery|callback)$/.test(path)
       || /^\/api\/v1\/auth\/(prelogin|enrollment(?:\/(contact|confirm))?)$/.test(path)) return 'oidc'
     if (/^\/api\/v1\/auth\/saml\/(start|link|callback|enrollment(?:\/(contact|confirm))?)$/.test(path)) return 'saml'
@@ -72,6 +78,7 @@ function route(path: string, transport: Principal['transport']): Kind | null {
     if (path === '/api/v1/auth/desktop/approve') return 'handoff'
     if (path === '/api/v1/auth/session/rotate') return 'session'
   } else if (/^\/api\/v1\/auth\/desktop\/(requests|exchange)$/.test(path)) return 'handoff'
+  if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/(?:volunteer-invitations|volunteer-recruitment\/[^/]+\/(?:overview|listing))$/.test(path)) return 'volunteer-portal'
   if (path === '/api/v1/me' || /^\/api\/v1\/auth\/(logout|logout-all)$/.test(path)) return 'session'
   if (/^\/api\/v1\/invitations\/(preview|accept)$/.test(path)
     || /^\/api\/v1\/organizations\/[^/]+\/invitations(?:\/[^/]+(?:\/(resend|revoke))?)?$/.test(path)) return 'invitation'
@@ -81,7 +88,7 @@ function route(path: string, transport: Principal['transport']): Kind | null {
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteers(?:\/[^/]+)?$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-readiness(?:\/(?:decision|evidence))?$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-hours(?:\/[^/]+\/(?:review|history|clarification))?$/.test(path)) return 'organization'
-  if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-service-history$/.test(path)) return 'organization'
+  if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-(?:service-history|participation-report(?:\/explain)?)$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-corrections(?:\/[^/]+\/resolve)?$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-occurrences\/[^/]+(?:\/(?:roster|roles|publish))?$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-occurrences\/[^/]+\/roles\/[^/]+\/criteria$/.test(path)) return 'organization'
@@ -207,7 +214,8 @@ export function createStage0Backend(bindings: Record<string, unknown>, resources
         case 'recovery': response = await handleRecoveryRequest(ctx, request, admission); break
         case 'handoff': response = await handleDesktopAuthRequest(ctx, request, trustedIp, budgetKey); break
         case 'session': response = await handleSessionRequest(ctx, request, transport); break
-        case 'organization': response = await handleOrganizationRequest(ctx, request, transport); break
+        case 'volunteer-portal': response = await handleVolunteerPortal(ctx, request, transport); break
+        case 'organization': response = await handleOrganizationRequest(ctx, request, transport, resources.reportExplanation); break
         case 'invitation': response = await handleStaffInvitationRequest(ctx, request, transport, admission); break
         case 'staff': response = await handleStaffAccessRequest(ctx, request, transport); break
         case 'square':

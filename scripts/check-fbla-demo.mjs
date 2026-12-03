@@ -18,9 +18,11 @@ async function assertSampleCover(image) {
   assert.equal(digest(Buffer.from(source.split(',')[1], 'base64')), coverDigest)
 }
 const userData = await mkdtemp(join(tmpdir(), 'ovelle-fbla-e2e-'))
+// Use the same fixture and scratch profile for both source and packaged apps.
+const packagedBinary = process.env.OVELLE_PACKAGED_DESKTOP_BINARY
 const app = await _electron.launch({
-  executablePath: require('electron'),
-  args: [fileURLToPath(new URL('../apps/desktop/out/main/index.js', import.meta.url)),
+  executablePath: packagedBinary || require('electron'),
+  args: [...(packagedBinary ? [] : [fileURLToPath(new URL('../apps/desktop/out/main/index.js', import.meta.url))]),
     `--user-data-dir=${userData}`, '--disable-dev-shm-usage'],
 })
 try {
@@ -206,6 +208,17 @@ try {
     assert.ok(seeded.submissions.filter(record => record.state === state).length >= 5, `Multiple ${state} submissions`)
   }
   assert.ok(seeded.submissions.every(record => seeded.volunteers.some(person => person.id === record.personId) && record.occurrenceId), 'All hours link to a seeded volunteer and shift')
+  for (const record of seeded.submissions) {
+    assert.equal(record.checkedInAt, record.occurrenceStart, `${record.name}'s attendance starts at the recorded shift`)
+    assert.equal(record.checkedOutAt - record.checkedInAt, 180 * 60_000, `${record.name}'s attendance spans three hours`)
+    assert.deepEqual([record.startAt, record.endAt], [record.checkedInAt, record.checkedOutAt], 'Reported hours use the historical attendance interval')
+  }
+  const historical = seeded.submissions.find(record => record.name === 'Amara Brooks' && record.title === 'Donation Intake' && record.state === 'approved')
+  assert.ok(historical && historical.checkedOutAt < Date.now(), 'Amara Brooks has an approved historical shift')
+  const approval = seeded.histories.flatMap(history => history.records).find(record => record.submissionId === historical.id)
+  assert.equal(approval?.approvedMinutes, 165)
+  assert.equal(approval.correctionPending, false)
+  assert.equal((historical.checkedOutAt - historical.checkedInAt) / 60_000 - historical.breakMinutes, approval.approvedMinutes)
   const nav = workspace.getByRole('navigation', { name: 'Workspace' })
   await nav.getByRole('button', { name: 'Schedule', exact: true }).click()
   const grid = workspace.getByRole('region', { name: 'Monthly schedule' })
@@ -460,12 +473,59 @@ try {
   assert.equal(await workspace.getByRole('navigation', { name: 'Volunteers views' }).count(), 0)
   assert.equal(await workspace.getByRole('button', { name: /Readiness for/ }).count(), 0)
   await workspace.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Service hours' }).click()
+  const reports = workspace.getByRole('button', { name: 'Reports', exact: true })
+  await reports.focus()
+  await reports.press('Enter')
+  await workspace.getByRole('heading', { name: 'Participation summary' }).waitFor()
+  const table = workspace.getByRole('table', { name: 'Participation by shift' })
+  assert.ok(await table.getByRole('row').count() > 1, 'The sample report displays saved shift totals')
+  const dayPicker = workspace.getByRole('button', { name: /^From/ })
+  await dayPicker.focus()
+  await dayPicker.press('Enter')
+  const calendar = workspace.getByRole('dialog', { name: 'From: choose a date' })
+  await calendar.waitFor()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Enter')
+  await calendar.waitFor({ state: 'detached' })
+  assert.equal(await dayPicker.evaluate(control => document.activeElement === control), true, 'Date selection returns focus')
+  const attention = workspace.getByRole('button', { name: 'Show shifts needing attention' })
+  await attention.focus()
+  await attention.press('Enter')
+  await workspace.getByRole('heading', { name: 'Shifts needing attention' }).waitFor()
+  for (const row of (await table.getByRole('row').all()).slice(1)) {
+    assert.notEqual(await row.getByRole('cell').last().textContent(), 'None', 'Follow-up rows have a recorded condition')
+  }
+  const reportCsv = join(userData, 'sample-participation.csv')
+  await app.evaluate(({ session }, path) => {
+    session.defaultSession.once('will-download', (_event, item) => {
+      item.setSavePath(path)
+      item.once('done', (_finished, state) => { globalThis.reportDownloadState = state })
+    })
+  }, reportCsv)
+  await workspace.getByRole('button', { name: 'Download CSV' }).press('Enter')
+  const deadline = Date.now() + 5_000
+  while (Date.now() < deadline && !await app.evaluate(() => globalThis.reportDownloadState)) {
+    await new Promise(resolve => setTimeout(resolve, 50))
+  }
+  assert.equal(await app.evaluate(() => globalThis.reportDownloadState), 'completed')
+  const csv = await readFile(reportCsv, 'utf8')
+  assert.match(csv, /"Needs attention"/)
+  assert.match(csv, /"Date range totals"/)
+  assert.doesNotMatch(csv, /Aaliyah Carter/, 'Exports contain shift totals without volunteer names')
   await workspace.getByRole('button', { name: 'Follow-up', exact: true }).click()
   await workspace.getByRole('heading', { name: 'Awaiting clarification' }).waitFor()
-  assert.ok(await workspace.getByRole('listitem').count() >= 5)
+  await workspace.getByRole('listitem').nth(4).waitFor()
   await workspace.getByRole('button', { name: 'Pending', exact: true }).click()
   await workspace.getByRole('button', { name: 'Aaliyah Carter', exact: true }).first().click()
   await workspace.getByRole('button', { name: 'Pantry Packing', exact: true }).waitFor()
+  await workspace.getByRole('button', { name: 'Approved', exact: true }).click()
+  await workspace.locator('.workspace-record-list').getByRole('button', { name: 'Amara Brooks', exact: true }).click()
+  const detail = workspace.locator('.workspace-hours-detail')
+  const attendance = await page.evaluate(({ startAt, endAt }) =>
+    `${new Date(startAt).toLocaleString()} – ${new Date(endAt).toLocaleString()}`, historical)
+  const fact = label => detail.locator('dl > div').filter({ has: page.getByText(label, { exact: true }) })
+  await fact('Recorded attendance').getByText(attendance, { exact: true }).waitFor()
+  await fact('Approved').getByText('2 h 45 min', { exact: true }).waitFor()
   await page.getByRole('button', { name: 'Exit sample workspace' }).click()
   assert.equal(await page.getByLabel('Organization name').inputValue(), 'Keep this draft')
   await assert.rejects(page.evaluate(() => window.ovelleDemo.request({ operation: 'organizations' })), /Sample workspace is closed/)

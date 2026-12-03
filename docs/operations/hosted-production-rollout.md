@@ -13,7 +13,8 @@ activate it. Keep the release source on the normal self-hosted pipeline.
 | Database | The production migration and restore receipt from the rollout records reports migrations 0001–0027. Recheck source and target before activation. |
 | Password signup, login and recovery | Passed in an isolated hosted rehearsal with synthetic identity, simulated Turnstile and captured mail. |
 | Coordinator workflow | A separate isolated rehearsal used a synthetic native session to create an organization, volunteer, shift and role, publish and assign the shift, record attendance, and approve hours. A second synthetic account could not read the first organization's data. |
-| Full account-to-installed-desktop journey | Not run. A pre-created native session is not a browser sign-in or handoff. |
+| Isolated account-to-desktop journey | The production Worker bundle and a production-configured Electron build passed with isolated D1. Chromium completed password signup and sign-in, stepped up with a virtual passkey, and approved the actual Electron loopback exchange. The native session read the same profile, kept a private fixture organization inaccessible, completed the volunteer and attendance lifecycle, approved 45 minutes, and signed out. |
+| Installed production account journey | Pending. The isolated run used captured mail, simulated Turnstile and a virtual passkey. |
 | Real production Turnstile | Widget provisioned, but no completed real user challenge recorded. |
 | Real production verification email | No inbox receipt recorded. Use one owner-approved synthetic test recipient. |
 | Production OPAQUE key backup and restore | No approved recoverable backup location and production-key restore receipt recorded. A synthetic backup exercise does not prove recovery of the production credential authority. |
@@ -29,9 +30,15 @@ are not part of this account/desktop switch.
    Verify the recorded migration ledger, required schema, and restore evidence
    for the deployment SHA. Do not rerun migrations already applied.
 2. Back up and rehearse recovery of the production OPAQUE setup and its ID using
-   the owner-approved protected destination. Keep the durable setup unchanged
-   across releases. Record a verification receipt separately from the secrets.
-   Confirm separately scoped production admission and ticket keys.
+   the owner-approved protected destination. Use the protected original as the
+   input to the backup. Cloudflare's Workers Secrets API returns binding metadata,
+   so it cannot supply the value for an initial backup. A Cloudflare Secrets
+   Store copy can be rebound to an authorized Worker and accessed in memory.
+   A recovery check can match the derived OPAQUE public key and confirm that the
+   restored setup authenticates an isolated test credential created with the
+   original setup. Keep the setup value out of responses and logs. Keep the
+   durable setup unchanged across releases, record the recovery receipt separately
+   from secrets, and confirm separate production admission and ticket keys.
 3. Verify the production sender `accounts@mail.ovelle.org`, the production
    Turnstile hostname and actions, and the production provider configuration.
    Complete a real challenge and verify a real delivery in the approved

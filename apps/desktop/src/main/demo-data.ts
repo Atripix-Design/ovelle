@@ -85,7 +85,7 @@ export async function seedDemoWorkspace(request: Request, details: Record<string
     const occurrence = { ...scope, occurrenceId }
     const { id: roleId } = await write<{ id: string }>('createRole', { ...occurrence, name: role, capacity: shift.capacity })
     await write('publishOccurrence', occurrence)
-    for (const [index, person] of team.entries()) {
+    for (const person of team) {
       const identity = { ...occurrence, roleId, personId: person.id }
       await write('openReadiness', identity)
       await write('decideReadiness', { ...identity, state: 'ready', evidenceNote: 'Volunteer orientation completed.' })
@@ -94,13 +94,21 @@ export async function seedDemoWorkspace(request: Request, details: Record<string
         const assignment = { ...scope, assignmentId }
         await write('checkIn', assignment)
         await write('checkOut', assignment)
+        // Check-in and check-out record the live clock. Apply the historical
+        // interval through the attendance correction workflow before review.
+        const { id: correctionId } = await write<{ id: string }>('requestCorrection', {
+          ...assignment, reason: 'Enter historical attendance for the sample shift.',
+        })
+        await write('resolveCorrection', {
+          ...scope, correctionId, expectedDecisionId: null, checkedInAt: shift.startsAt, checkedOutAt: endsAt,
+          approvedMinutes: null, reason: 'Recorded the actual interval for the sample shift.',
+        })
         const { id: submissionId } = await write<{ id: string }>('submitHours', { ...assignment, startAt: shift.startsAt, endAt: endsAt, breakMinutes: 15 })
-        const decision = outcome ?? (index === 0 ? 'approve' : 'pending')
-        if (decision !== 'pending') await write('reviewHours', {
-          ...scope, submissionId, decision, approvedMinutes: decision === 'approve' ? 165 : decision === 'adjust' ? 150 : null,
-          reason: decision === 'clarify' ? 'Please confirm the break taken during this shift.'
-            : decision === 'reject' ? 'This submission duplicates another record.'
-              : decision === 'adjust' ? 'Adjusted for an additional break.' : null,
+        if (outcome !== 'pending') await write('reviewHours', {
+          ...scope, submissionId, decision: outcome, approvedMinutes: outcome === 'approve' ? 165 : outcome === 'adjust' ? 150 : null,
+          reason: outcome === 'clarify' ? 'Please confirm the break taken during this shift.'
+            : outcome === 'reject' ? 'This submission duplicates another record.'
+              : outcome === 'adjust' ? 'Adjusted for an additional break.' : null,
         })
       }
     }

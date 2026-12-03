@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict'
+import { createBrowserHarness } from './stage0-browser-harness.mjs'
+
+const harness = await createBrowserHarness('chromium', { worker: 'tests/worker/stage0/volunteer-portal-browser-worker.ts' })
+const { origin, db, controlRequest, newContext } = harness
+const scoped = { programId: 'outreach', locationId: 'pantry' }
+const now = Date.now()
+const execute = (sql, ...values) => db.prepare(sql).bind(...values)
+try {
+  await db.batch([
+    execute("INSERT INTO accounts(id,email,display_name,email_verified_at,created_at) VALUES('owner','staff@example.test','Coordinator',?,?)", now, now),
+    execute("INSERT INTO accounts(id,email,display_name,email_verified_at,created_at) VALUES('participant','volunteer@example.test','Volunteer',?,?)", now, now),
+    execute("INSERT INTO organizations(id,name,owner_account_id,created_by_account_id,created_at) VALUES('food-bank','Community Food Bank','owner','owner',?)", now),
+    execute("INSERT INTO programs(id,organization_id,name) VALUES('outreach','food-bank','Outreach')"),
+    execute("INSERT INTO locations(id,organization_id,name) VALUES('pantry','food-bank','Pantry')"),
+    execute("INSERT INTO volunteer_occurrences VALUES('shift','food-bank','outreach','pantry','Food sorting',?,?,1,'published')", now + 15 * 60_000, now + 3_600_000),
+    execute("INSERT INTO volunteer_role_requirements VALUES('food-bank','shift','sorting','Sorter',1)"),
+  ])
+  const { secret } = await (await controlRequest('staff')).json()
+  const staff = async (route, data) => controlRequest('native', { route, secret, data })
+  assert.equal((await staff('volunteer-recruitment/shift/listing', { ...scoped, listed: true })).status, 200)
+  const bootstrap = await controlRequest('volunteer')
+  assert.equal(bootstrap.status, 204)
+  const cookie = /^__Host-ovelle_session=([^;]+)/.exec(bootstrap.headers.get('Set-Cookie'))
+  assert.ok(cookie)
+  const app = new URL('../apps/web/dist/', import.meta.url)
+  async function pageAt(viewport, authenticated = true) {
+    const context = await newContext()
+    async function signIn() { await context.addCookies([{
+      name: '__Host-ovelle_session', value: cookie[1], url: origin, httpOnly: true, secure: true, sameSite: 'Strict',
+    }]) }
+    if (authenticated) await signIn()
+    await context.route(url => url.origin === origin && ['/volunteer', '/volunteer/opportunities'].includes(url.pathname), route => route.fulfill({ path: new URL('index.html', app).pathname }))
+    await context.route(origin + '/assets/*', route => route.fulfill({
+      path: new URL(new URL(route.request().url()).pathname.slice(1), app).pathname,
+    }))
+    const page = await context.newPage()
+    await page.setViewportSize(viewport)
+    return { context, page, signIn }
+  }
+
+  // Mobile discovers an opted-in opportunity before it has a roster record.
+  const { context: mobile, page, signIn } = await pageAt({ width: 390, height: 844 }, false)
+  await page.goto(origin + '/volunteer/opportunities')
+  await page.getByRole('button', { name: 'Apply to volunteer' }).click()
+  await page.getByText('Your name and verified email', { exact: false }).waitFor()
+  await page.getByRole('link', { name: 'Sign in', exact: true }).waitFor()
+  await signIn()
+  await page.getByRole('button', { name: 'Check sign-in' }).click()
+  await page.getByRole('button', { name: 'Submit application' }).click()
+  await page.getByText('Awaiting coordinator review', { exact: false }).waitFor()
+  assert.equal(await execute("SELECT count(*) AS total FROM volunteer_people").first('total'), 0)
+  const review = await staff('volunteer-recruitment/shift/overview', scoped)
+  assert.equal(review.status, 200)
+  const { applicants } = await review.json()
+  assert.equal(applicants[0].email, 'volunteer@example.test')
+
+  // Staff uses the same normal workflow to create the person, review readiness and invite.
+  const person = await staff('volunteers', { ...scoped, displayName: applicants[0].name })
+  assert.equal(person.status, 201)
+  const { id: personId } = await person.json()
+  const slot = { ...scoped, occurrenceId: 'shift', personId, roleId: 'sorting' }
+  assert.equal((await staff('volunteer-readiness', slot)).status, 201)
+  assert.equal((await staff('volunteer-readiness/decision', { ...slot, state: 'ready', evidenceNote: 'Reviewed for this task' })).status, 200)
+  const invitation = await staff('volunteer-invitations', { ...slot, email: applicants[0].email })
+  assert.equal(invitation.status, 201)
+  const { hash } = new URL((await invitation.json()).url)
+  await page.goto(origin + '/volunteer' + hash)
+  const button = page.getByRole('button', { name: 'Confirm shift' })
+  await button.focus()
+  await page.keyboard.press('Enter')
+  await page.getByText('Shift confirmed.', { exact: true }).waitFor()
+  const updates = page.getByRole('region', { name: 'Shift updates' })
+  await updates.getByText('Shift confirmed', { exact: true }).waitFor()
+  const calendarDownload = page.waitForEvent('download')
+  await page.getByRole('link', { name: 'Download calendar event' }).click()
+  const calendarFile = await calendarDownload
+  assert.equal(calendarFile.suggestedFilename(), 'ovelle-shift.ics')
+  const stream = await calendarFile.createReadStream()
+  let calendar = ''
+  for await (const chunk of stream) calendar += chunk.toString()
+  assert.match(calendar, /BEGIN:VCALENDAR\r\n/)
+  assert.match(calendar, /STATUS:CONFIRMED\r\nSUMMARY:Food sorting\r\n/)
+  assert.equal(new URL(page.url()).hash, '')
+  const assignment = await execute("SELECT id FROM volunteer_assignments WHERE organization_id='food-bank'").first('id')
+  assert.equal((await controlRequest('advance', {})).status, 204)
+  assert.equal((await staff(`volunteer-assignments/${assignment}/check-in`, scoped)).status, 200)
+  assert.equal((await controlRequest('advance', {})).status, 204)
+  assert.equal((await staff(`volunteer-assignments/${assignment}/check-out`, scoped)).status, 200)
+  await page.getByRole('button', { name: 'Refresh shifts' }).click()
+  const breaks = page.getByRole('textbox', { name: 'Unpaid break minutes' })
+  await breaks.fill('80')
+  await page.getByRole('button', { name: 'Submit hours' }).click()
+  await page.getByRole('alert').filter({ hasText: 'Enter whole break minutes' }).waitFor()
+  await breaks.fill('10')
+  await page.getByRole('button', { name: 'Submit hours' }).click()
+  await page.getByText('Hours awaiting review').waitFor()
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await mobile.close()
+  const submission = await execute("SELECT id FROM volunteer_hours_submissions WHERE organization_id='food-bank'").first('id')
+  assert.equal((await staff(`volunteer-hours/${submission}/review`, {
+    ...scoped, decision: 'approve', approvedMinutes: 50, reason: null,
+  })).status, 200)
+
+  // A separate desktop context shows the same decision without the invite secret.
+  const { context: desktop, page: wide } = await pageAt({ width: 1280, height: 900 })
+  await wide.goto(origin + '/volunteer')
+  await wide.getByText('Hours approved · 50 minutes').waitFor()
+  assert.ok(await wide.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await desktop.close()
+  assert.equal(harness.urlContains(hash.slice(1)), false, 'Invitation secret never enters the request URL')
+  assert.equal(harness.workerNetwork(), 0)
+  assert.deepEqual(harness.failures, [])
+  console.log('Volunteer portal browser acceptance passed at 390 px and 1280 px.')
+} finally {
+  await harness.close()
+}

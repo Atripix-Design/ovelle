@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
+import { lstat, readFile } from 'node:fs/promises'
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 import { opaqueWorkerModules } from './stage0-opaque-module.mjs'
 
@@ -26,7 +27,20 @@ const require = createRequire(import.meta.url)
 const opaque = require('@serenity-kit/opaque')
 await opaque.ready
 const password = 'synthetic-fixture-password', userIdentifier = 'fixture-account'
-const serverSetup = opaque.server.createSetup()
+const recoveryPath = process.env.OVELLE_OPAQUE_RECOVERY_FILE
+async function loadRecoverySetup(path) {
+  const info = await lstat(path)
+  if (!info.isFile() || (info.mode & 0o777) !== 0o600 || info.uid !== process.getuid?.()) {
+    throw new Error('Use an owner-only regular file for local OPAQUE recovery')
+  }
+  let setup
+  try { ({ setup } = JSON.parse(await readFile(path, 'utf8'))) } catch {
+    throw new Error('Invalid local OPAQUE recovery file')
+  }
+  if (typeof setup !== 'string' || !/^[A-Za-z0-9_-]{171}$/.test(setup)) throw new Error('Invalid local OPAQUE setup')
+  return setup
+}
+const serverSetup = recoveryPath ? await loadRecoverySetup(recoveryPath) : opaque.server.createSetup()
 const keyStretching = { 'argon2id-custom': { memory: 19456, iterations: 2, parallelism: 1 } }
 const call = async (operation, input) => runtime.dispatchFetch('http://fixture.invalid/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ operation, input }) })
 try {
@@ -54,4 +68,5 @@ try {
   const malformed = await call('finish', { serverLoginState: start.serverLoginState, finishLoginRequest: 'malformed' })
   assert.equal(malformed.status, 400)
   console.log('OPAQUE_WORKER_FIXTURE_VERIFIED: synthetic registration, login, wrong password, unknown response length, malformed finish; no app or hosted integration')
+  if (recoveryPath) console.log('OPAQUE_PRIVATE_RECOVERY_VERIFIED: recovered setup works locally; no values exported or hosted state changed')
 } finally { await runtime.dispose() }

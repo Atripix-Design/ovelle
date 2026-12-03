@@ -4,6 +4,7 @@ import { exactObject } from '../domain/input'
 import { Stage0Error } from '../errors'
 import { loadLiveSession } from '../auth/sessions'
 import { secretDigest } from '../auth/secrets'
+import { recordPlacementChanges } from './placement-notices'
 import { volunteerWritePredicate } from './policy'
 
 function text(value: unknown): string {
@@ -131,6 +132,7 @@ export async function updateOccurrence(ctx: CommandContext, value: unknown) {
     await guardedBatch(ctx,guard,b.values,[
       ctx.db.prepare('UPDATE volunteer_occurrences SET title=?,starts_at=?,ends_at=?,capacity=? WHERE organization_id=? AND id=?')
         .bind(next.title,next.start,next.end,next.capacity,scope.org,id),
+      recordPlacementChanges(ctx, scope.org, id, now),
       ctx.db.prepare('INSERT INTO volunteer_occurrence_receipts VALUES(?,?,?,?,?)').bind(ctx.principal.accountId,scope.org,ctx.idempotencyKey,digest,id),
     ])
   }})

@@ -1,3 +1,4 @@
+import { personalAssignmentPredicate } from './portal-scope'
 import type { CommandContext, Principal, RequestContext } from '../contracts'
 import { Bindings, guardedBatch } from '../db'
 import { exactObject } from '../domain/input'
@@ -105,16 +106,29 @@ export async function listServiceHistory(ctx: RequestContext, principal: Princip
 }
 
 /** Staff-assisted entry requires recorded attendance and remains pending review. */
-export async function submitHours(ctx: CommandContext, value: unknown): Promise<{id:string}> {
+export function submitHours(ctx: CommandContext, value: unknown): Promise<{id:string}> {
+  return recordHours(ctx, value, 'staff')
+}
+
+export function submitPersonalHours(ctx: CommandContext, value: unknown): Promise<{id:string}> {
+  if (ctx.principal.transport !== 'browser') throw new Stage0Error('not_found')
+  return recordHours(ctx, value, 'volunteer')
+}
+
+async function recordHours(ctx: CommandContext, value: unknown, actor: 'staff'|'volunteer'): Promise<{id:string}> {
   const input = exactObject(value,['organizationId','assignmentId','programId','locationId','startAt','endAt','breakMinutes'],true)
   const {organizationId,assignmentId,programId,locationId,startAt,endAt,breakMinutes} = input
   if (![organizationId,assignmentId,programId,locationId].every(v=>typeof v==='string' && v.length>0 && v.length<=256 && !/\p{Cc}/u.test(v))) throw new Stage0Error('invalid_input')
   if (![startAt,endAt,breakMinutes].every(Number.isSafeInteger) || (startAt as number)<0 || (endAt as number)<=(startAt as number) || (breakMinutes as number)<0 || ((endAt as number)-(startAt as number))%60000!==0 || (breakMinutes as number)*60000 >= (endAt as number)-(startAt as number)) throw new Stage0Error('invalid_input')
   await loadLiveSession(ctx,ctx.principal)
+  if (actor === 'volunteer' && (endAt as number) > ctx.clock.now()) throw new Stage0Error('invalid_input')
   const org=organizationId as string, assignment=assignmentId as string, program=programId as string, location=locationId as string
+  const authorize = (b: Bindings) => actor === 'volunteer'
+    ? personalAssignmentPredicate(b, ctx.principal, org, assignment, ctx.clock.now())
+    : volunteerWritePredicate(b, ctx.principal, org, {kind:'program_location',programId:program,locationId:location}, 'attendance.manage', ctx.clock.now())
   const lookup=async():Promise<{id:string}|null>=>{
     const b=new Bindings()
-    const policy=volunteerWritePredicate(b,ctx.principal,org,{kind:'program_location',programId:program,locationId:location},'attendance.manage',ctx.clock.now())
+    const policy=authorize(b)
     const row=await ctx.db.prepare(`SELECT h.id,h.start_at,h.end_at,h.break_minutes FROM volunteer_hours_submissions h JOIN volunteer_assignments a ON a.organization_id=h.organization_id AND a.id=h.assignment_id JOIN volunteer_occurrences o ON o.organization_id=a.organization_id AND o.id=a.occurrence_id WHERE h.organization_id=${b.add(org)} AND h.assignment_id=${b.add(assignment)} AND o.program_id=${b.add(program)} AND o.location_id=${b.add(location)} AND (${policy})`).bind(...b.values).first<{id:string;start_at:number;end_at:number;break_minutes:number}>()
     if (!row) return null
     if (row.start_at!==startAt || row.end_at!==endAt || row.break_minutes!==breakMinutes) throw new Stage0Error('conflict')
@@ -122,7 +136,7 @@ export async function submitHours(ctx: CommandContext, value: unknown): Promise<
   }
   const existing=await lookup();if(existing)return existing
   const b=new Bindings()
-  const policy=volunteerWritePredicate(b,ctx.principal,org,{kind:'program_location',programId:program,locationId:location},'attendance.manage',ctx.clock.now())
+  const policy=authorize(b)
   const scope=`EXISTS(SELECT 1 FROM volunteer_assignments a JOIN volunteer_occurrences o ON o.organization_id=a.organization_id AND o.id=a.occurrence_id JOIN volunteer_effective_attendance t ON t.organization_id=a.organization_id AND t.assignment_id=a.id WHERE a.organization_id=${b.add(org)} AND a.id=${b.add(assignment)} AND o.program_id=${b.add(program)} AND o.location_id=${b.add(location)} AND t.checked_out_at IS NOT NULL)`
   const id=ctx.ids.next()
   try {

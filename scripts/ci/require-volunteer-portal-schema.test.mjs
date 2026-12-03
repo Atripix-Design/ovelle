@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
+import test from 'node:test'
+import { assertVolunteerPortalSchema, query } from './require-volunteer-portal-schema.mjs'
+
+test('hosted delivery checks invite, recruitment and notice migrations and placement constraints', () => {
+  const db = new DatabaseSync(':memory:')
+  try {
+    const migrationDir = new URL('../../migrations/', import.meta.url)
+    const migrate = name => db.exec(readFileSync(new URL(name, migrationDir), 'utf8'))
+    db.exec('CREATE TABLE d1_migrations(name TEXT PRIMARY KEY)')
+    for (const name of readdirSync(migrationDir).filter(name => /^00\d\d_.*\.sql$/.test(name) && name < '0028').sort()) migrate(name)
+    const result = () => [{ success: true, results: db.prepare(query).all() }]
+    assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
+    migrate('0028_volunteer_portal.sql')
+    assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
+    db.exec("INSERT INTO d1_migrations(name) VALUES ('0028_volunteer_portal.sql')")
+    assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
+    migrate('0029_volunteer_recruitment.sql')
+    assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
+    db.exec("INSERT INTO d1_migrations(name) VALUES ('0029_volunteer_recruitment.sql')")
+    assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
+    migrate('0030_volunteer_placement_notices.sql')
+    assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
+    db.exec("INSERT INTO d1_migrations(name) VALUES ('0030_volunteer_placement_notices.sql')")
+    assert.doesNotThrow(() => assertVolunteerPortalSchema(result()))
+    db.exec(`DROP INDEX volunteer_portal_account_placement;
+      CREATE INDEX volunteer_portal_account_placement ON volunteer_portal_invitations(organization_id, occurrence_id, account_id)
+        WHERE assignment_id IS NOT NULL`)
+    assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
+    db.exec(`DROP INDEX volunteer_portal_account_placement;
+      CREATE UNIQUE INDEX volunteer_portal_account_placement ON volunteer_portal_invitations(organization_id, occurrence_id, account_id)
+        WHERE assignment_id IS NOT NULL`)
+    assert.doesNotThrow(() => assertVolunteerPortalSchema(result()))
+    db.exec('DROP TRIGGER volunteer_placement_canceled')
+    assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
+    assert.throws(() => assertVolunteerPortalSchema([{ success: false }]), /Cannot verify/)
+  } finally {
+    db.close()
+  }
+})

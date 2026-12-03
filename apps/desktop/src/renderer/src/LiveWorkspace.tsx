@@ -6,6 +6,7 @@ import { Button, EmptyState, Field, LaunchView, LoadingBoundary, RecordRow, Sele
 import ScheduleEditor from "./ScheduleEditor";
 import ReadinessEvidence from "./ReadinessEvidence";
 import ReadinessIntake from "./ReadinessIntake";
+import RecruitmentPanel from "./RecruitmentPanel";
 import ReadinessAssignment from "./ReadinessAssignment";
 import HoursSubmission from "./HoursSubmission";
 import OrganizationSetup from "./OrganizationSetup";
@@ -24,6 +25,7 @@ import { WorkspaceAdministration } from "./WorkspaceAdministration";
 import { WorkspaceStaff } from "./WorkspaceStaff";
 import type { Structure } from "./WorkspaceAdministration";
 import { WorkspaceHours } from "./WorkspaceHours";
+import { WorkspaceReports } from "./WorkspaceReports";
 import { WorkspaceScopeField } from "./WorkspaceScopeField";
 import type { Hours } from "./WorkspaceHours";
 import { VolunteerProfile } from "./VolunteerProfile";
@@ -107,7 +109,6 @@ const emptyWorkspaceTitle: Partial<Record<WorkspaceView, string>> = {
   "form-templates": "No form templates",
   "role-requirements": "No role requirements",
   imports: "No import batches",
-  reports: "No reports",
 };
 
 /** Live data is always fetched through the fixed, main-process native bridge. */
@@ -614,7 +615,8 @@ export default function LiveWorkspace({ demo, demoToggle }: {
   const { page, config: { label, views }, tab, record, destinations } = workspaceRoute(screen);
   const organization = organizations.find(item => item.id === org);
   const hoursScreen = screen === "hours" || screen === "recognition" || screen === "follow-up";
-  const needsScope = hoursScreen || ["schedule", "opportunities", "directory", "person", "roster"].includes(screen);
+  const reportsScreen = screen === "reports";
+  const needsScope = hoursScreen || reportsScreen || ["schedule", "opportunities", "directory", "person", "roster"].includes(screen);
   const scope = { organizationId: org, programId: program, locationId: location };
   const locationLabel = locations.find(item => item.id === location)?.name ?? "";
   const scoped = Boolean(org && program && location);
@@ -872,7 +874,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                 New volunteer
               </Button>}
             </div>
-            {hoursScreen
+            {(hoursScreen || reportsScreen)
               ? <div className="workspace-hours-context">{tabs}{programAndLocation}</div>
               : tabs}
             {screen === "schedule" && scoped && <ScheduleMonthToolbar month={month} view={scheduleView} disabled={mutating}
@@ -900,6 +902,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
             {scoped && screen === "person" && personId && <VolunteerProfile key={`${org}:${program}:${location}:${personId}`} personId={personId}
               request={workflowRequest!} scope={scope} onBack={() => navigate(personReturn)} onSaved={() => setRevision(value => value + 1)}
               onShift={openShiftById} onHours={id => navigate("recognition", id)} />}
+            {scoped && reportsScreen && <WorkspaceReports key={JSON.stringify([org, program, location])} scope={scope} request={workflowRequest!} />}
             {scoped && hoursScreen && <WorkspaceHours records={hours} loading={loading} cursor={cursor} onMore={() => void loadMore()}
               selectedId={submissionId} select={setSubmissionId} scope={scope} request={workflowRequest!} locationName={locationLabel}
               onChanged={(view, id) => { navigate(view, id); setRevision(value => value + 1); }} view={screen}
@@ -916,7 +919,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                   : !program ? "Choose or add a program to continue."
                   : "Choose or add a service location to continue."}
               </EmptyState>
-            ) : !hoursScreen && screen !== "person" && screen !== "directory" && (
+            ) : !hoursScreen && !reportsScreen && screen !== "person" && screen !== "directory" && (
               <LoadingBoundary loading={loading} label="Loading workflow">
                 <section className="workflow-card workspace-record-panel">
                   {(screen === "schedule" || screen === "opportunities") && <>
@@ -975,6 +978,8 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                     <div><span>Places held</span><strong>{selectedShift.held}</strong></div>
                     <p>Counts reflect the last loaded shift details.</p>
                   </section>}
+                  {screen === "roster" && shift && selectedShift && !guest && !demoMode &&
+                    <RecruitmentPanel key={shift} request={workflowRequest!} scope={scope} occurrenceId={shift}/>}
                   {screen === "roster" && shift && <div className="roster-heading"><div><h2>Volunteers</h2><p>Manage assignments and attendance for this shift.</p></div><Button variant={addingToRoster ? "secondary" : "primary"} disabled={busy} aria-expanded={addingToRoster} aria-controls="volunteer-assignment-setup" onClick={() => { selectedCaseIdentity.current = null; setSelectedCase(null); setAddingToRoster(value => !value); }}>{addingToRoster ? "Done adding" : "Add volunteer"}</Button></div>}
                   {screen === "roster" &&
                     (!shift ? (
@@ -1038,7 +1043,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                               show.
                             </p>
                           )}
-                          {selectedCase.state === "ready" && <ReadinessAssignment key={`${selectedCase.occurrenceId}:${selectedCase.roleId}:${selectedCase.personId}`} request={workflowRequest!} identity={{organizationId: org, programId: program, locationId: location, occurrenceId: selectedCase.occurrenceId, roleId: selectedCase.roleId, personId: selectedCase.personId}} name={selectedCase.name} onAssigned={() => { selectedCaseIdentity.current = null; setAddingToRoster(false); setShift(selectedCase.occurrenceId); setSelectedShift(previous => previous?.id === selectedCase.occurrenceId ? previous : null); setScreen("roster"); setRevision(v => v + 1) }} onBusyChange={setMutating} />}
+                          {selectedCase.state === "ready" && <ReadinessAssignment key={`${selectedCase.occurrenceId}:${selectedCase.roleId}:${selectedCase.personId}`} request={workflowRequest!} identity={{organizationId: org, programId: program, locationId: location, occurrenceId: selectedCase.occurrenceId, roleId: selectedCase.roleId, personId: selectedCase.personId}} name={selectedCase.name} inviteEnabled={!guest && !demoMode} onAssigned={() => { selectedCaseIdentity.current = null; setAddingToRoster(false); setShift(selectedCase.occurrenceId); setSelectedShift(previous => previous?.id === selectedCase.occurrenceId ? previous : null); setScreen("roster"); setRevision(v => v + 1) }} onBusyChange={setMutating} />}
                           <p>
                             A ready decision does not override missing or
                             expired requirements.

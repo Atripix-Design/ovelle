@@ -530,3 +530,46 @@
 @media (max-width: 600px) {
   .staff-invite-fields, .staff-invite-permission-options { grid-template-columns: minmax(0, 1fr); }
 }
+
+.workspace-report-dates,
+.workspace-report-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 12px;
+}
+
+.workspace-report-heading {
+  margin-block-start: 20px;
+}
+
+.workspace-report-totals div {
+  min-width: 0;
+}
+
+.workspace-report-totals dd {
+  margin-inline-start: 0;
+  font-weight: 600;
+}
+
+.workspace-report-table {
+  overflow-x: auto;
+}
+
+.workspace-report-table table {
+  width: 100%;
+  min-width: 400px;
+  border-collapse: collapse;
+  text-align: start;
+}
+
+.workspace-report-table th,
+.workspace-report-table td {
+  padding: 10px;
+  border-block-end: 1px solid var(--ov-border-default);
+  text-align: start;
+  vertical-align: top;
+}
+
+.workspace-report-table time {
+  font-weight: 400;
+}
