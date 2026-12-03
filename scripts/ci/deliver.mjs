@@ -12,11 +12,13 @@ if (!/^[a-f0-9]{32}$/.test(accountId ?? '') || !process.env.CLOUDFLARE_API_TOKEN
 const root = resolve(import.meta.dirname, '../..')
 const wrangler = resolve(root, 'node_modules/.bin/wrangler')
 const version = JSON.parse(readFileSync(resolve(root, 'apps/desktop/package.json'), 'utf8')).version
+const uploadEnv = { ...process.env }
+delete uploadEnv.OVELLE_PRODUCTION_AUTH_SECRETS
 for (const filename of [`Ovelle-${version}-mac-arm64.dmg`, `Ovelle-${version}-mac-x64.dmg`, `Ovelle-${version}-win-x64.exe`]) {
   execFileSync(wrangler, ['r2', 'object', 'put', `ovelle-storage-${environment}/releases/desktop/${filename}`,
     '--file', resolve(root, 'release/desktop', filename),
     '--content-type', filename.endsWith('.dmg') ? 'application/x-apple-diskimage' : 'application/octet-stream',
     '--content-disposition', `attachment; filename="${filename}"`, '--cache-control', 'no-store', '--remote'],
-  { cwd: root, stdio: 'inherit' })
+  { cwd: root, env: uploadEnv, stdio: 'inherit' })
 }
 deployWorker(environment)

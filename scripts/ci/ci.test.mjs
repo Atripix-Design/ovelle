@@ -7,6 +7,15 @@ import { join, resolve } from 'node:path'
 const root = resolve(import.meta.dirname, '../..')
 const node = process.execPath
 
+function copyPublicDeployFixture(directory) {
+  for (const file of ['deliver.mjs', 'deploy-worker.mjs', 'hosted-worker-target.mjs', 'production-auth-secrets.mjs']) {
+    copyFileSync(join(root, 'scripts/ci', file), join(directory, 'scripts/ci', file))
+  }
+  const config = JSON.parse(readFileSync(join(root, 'wrangler.jsonc'), 'utf8'))
+  config.env.production.main = 'src/cloudflare/worker.ts'
+  writeFileSync(join(directory, 'wrangler.jsonc'), JSON.stringify(config))
+}
+
 test('branch pushes coalesce without canceling a running workflow', async () => {
   const { load } = await import('js-yaml')
   const workflow = load(readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8'))
@@ -21,7 +30,7 @@ test('website delivery never requires database write access', () => {
   const dir = mkdtempSync(join(root, '.ci-email-db-test-'))
   try {
     for (const path of ['scripts/ci', 'node_modules/.bin']) mkdirSync(join(dir, path), { recursive: true })
-    copyFileSync(join(root, 'scripts/ci/deploy-worker.mjs'), join(dir, 'scripts/ci/deploy-worker.mjs'))
+    copyPublicDeployFixture(dir)
     const wrangler = join(dir, 'node_modules/.bin/wrangler')
     writeFileSync(wrangler, '#!/bin/sh\nprintf "%s\n" "$*"\n'); chmodSync(wrangler, 0o755)
     const accountId = 'a'.repeat(32)
@@ -156,7 +165,7 @@ test('publishing uploads all packages before deployment and injects account conf
   const dir = mkdtempSync(join(root, '.ci-publish-test-'))
   try {
     for (const path of ['scripts/ci', 'apps/desktop', 'node_modules/.bin']) mkdirSync(join(dir, path), { recursive: true })
-    for (const file of ['deliver.mjs', 'deploy-worker.mjs']) copyFileSync(join(root, 'scripts/ci', file), join(dir, 'scripts/ci', file))
+    copyPublicDeployFixture(dir)
     writeFileSync(join(dir, 'apps/desktop/package.json'), JSON.stringify({ version: '1.2.3' }))
     const wrangler = join(dir, 'node_modules/.bin/wrangler')
     writeFileSync(wrangler, '#!/bin/sh\nprintf "%s\\n" "$*" >> "$TEST_COMMAND_LOG"\nif [ "$TEST_FAIL_UPLOAD" = 1 ] && [ "$1" = r2 ]; then exit 1; fi\n'); chmodSync(wrangler, 0o755)
