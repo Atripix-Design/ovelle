@@ -3,6 +3,7 @@ import publicWorker from './worker'
 import { createStage0Backend } from './stage0/backend'
 import { developmentPasswordRuntime, productionPasswordRuntime } from './stage0/auth/password/runtime'
 import { developmentSquareRuntime } from './stage0/giving/square-runtime'
+import { donorPath, donorRuntime } from './stage0/giving/donor-config'
 import { developmentStripeRuntime } from './stage0/giving/stripe-runtime'
 import { developmentJustGivingRuntime } from './stage0/giving/justgiving-runtime'
 
@@ -14,6 +15,7 @@ interface Env { APP_ENV: string; DB: D1Database; AUTH_EMAIL?: SendEmail; [key: s
 /** Hosted entry points expose only the reviewed account, workflow and staff routes.
  * Identity linking, recovery and unrelated administration remain separate. */
 function workflowPath(path: string): boolean {
+  if (donorPath(path)) return true
   if (['/api/v1/auth/prelogin', '/api/v1/auth/enrollment', '/api/v1/auth/enrollment/contact', '/api/v1/auth/enrollment/confirm', '/api/v1/me', '/api/v1/auth/logout', '/api/v1/auth/logout-all', '/api/v1/auth/desktop/requests', '/api/v1/auth/desktop/exchange', '/api/v1/auth/desktop/approve', '/api/v1/native/me', '/api/v1/native/auth/logout', '/api/v1/native/me/organizations', '/api/v1/native/organizations'].includes(path)) return true
   if (/^\/api\/v1\/auth\/oidc\/(google|microsoft)\/(start|callback)$/.test(path)) return true
   if (/^\/api\/v1\/auth\/saml\/(start|callback|enrollment(?:\/(contact|confirm))?)$/.test(path)) return true
@@ -61,8 +63,10 @@ export function createHostedWorker(environment: 'development' | 'production', or
         const square = environment === 'development' && url.pathname.includes('/giving/connections/square/') ? developmentSquareRuntime(env) : undefined
         const stripe = environment === 'development' && url.pathname.includes('/giving/connections/stripe/') ? developmentStripeRuntime(env) : undefined
         const justGiving = environment === 'development' && url.pathname.includes('/giving/connections/justgiving/') ? developmentJustGivingRuntime(env) : undefined
+        const donor = donorPath(url.pathname)
+          ? donorRuntime(env, environment) : undefined
         return await createStage0Backend(env, {
-          db: env.DB, email: env.AUTH_EMAIL, password, defer, square, stripe, justGiving,
+          db: env.DB, email: env.AUTH_EMAIL, password, defer, square, stripe, justGiving, donor,
           reportExplanation: reportExplanationRuntime(env, environment),
           volunteerEmailAvailable: Boolean(volunteerEmailRuntime(env, environment)),
         }).fetch(request, ip)

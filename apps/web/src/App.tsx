@@ -10,6 +10,7 @@ import AccountVerifyContactPage from "./AccountVerifyContactPage"
 import AccountPasswordPage from "./AccountPasswordPage"
 import VolunteerOpportunitiesPage from './VolunteerOpportunitiesPage'
 import VolunteerPortalPage from './VolunteerPortalPage'
+import DonorGivingPage from './DonorGivingPage'
 import StaffInvitationPage from "./StaffInvitationPage"
 import { approvalWindowIntent } from '../../shared/desktop-approval'
 import { readDesktopHandoff } from '../../shared/desktop-handoff-storage'
@@ -43,6 +44,9 @@ export default function App() {
   if (pathname === "/account/password") return <AccountPasswordPage/>;
   if (pathname === '/volunteer/opportunities') return <VolunteerOpportunitiesPage/>
   if (pathname === '/volunteer') return <VolunteerPortalPage/>
+  if (pathname === '/giving') return <DonorGivingPage/>
+  const donation = /^\/give\/([a-z0-9-]{1,64})\/?$/.exec(pathname)
+  if (donation) return <DonorGivingPage slug={donation[1]}/>
   if (pathname === "/account/staff-invitation") return <StaffInvitationPage/>;
   if (pathname === "/account") {
     let hasHandoff = false

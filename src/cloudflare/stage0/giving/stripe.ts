@@ -22,7 +22,7 @@ export function stripeAuthorizationUrl(config:StripeConfig,installLink:string,st
   url.searchParams.set('redirect_uri',config.redirectUri);url.searchParams.set('state',state)
   return url.href
 }
-async function call(fetcher:typeof fetch,url:string,init:RequestInit):Promise<Record<string,unknown>> {
+export async function stripeRequest(fetcher:typeof fetch,url:string,init:RequestInit):Promise<Record<string,unknown>> {
   let response:Response
   try { response=await fetcher(url,{...init,redirect:'error',signal:AbortSignal.timeout(15_000)}) } catch {throw new StripeProviderError('unavailable')}
   if (!response.ok) throw new StripeProviderError(response.status===429?'rate_limited':[400,401,403].includes(response.status)?'rejected':'unavailable')
@@ -42,7 +42,7 @@ function token(value:Record<string,unknown>,config:StripeConfig):StripeToken {
 }
 async function tokenRequest(config:StripeConfig,fields:URLSearchParams,fetcher:typeof fetch):Promise<StripeToken> {
   configValid(config)
-  const result=await call(fetcher,'https://api.stripe.com/v1/oauth/token',{method:'POST',headers:{Authorization:`Basic ${btoa(config.developerKey+':')}`,'Content-Type':'application/x-www-form-urlencoded'},body:fields.toString()})
+  const result=await stripeRequest(fetcher,'https://api.stripe.com/v1/oauth/token',{method:'POST',headers:{Authorization:`Basic ${btoa(config.developerKey+':')}`,'Content-Type':'application/x-www-form-urlencoded'},body:fields.toString()})
   return token(result,config)
 }
 /** Exchange only after one-use state is atomically claimed. */
@@ -84,7 +84,7 @@ export async function stripeListPage<T extends 'charges'|'refunds'|'disputes'>(c
   configValid(config)
   if(!bounded(accessToken,2048) || !['charges','refunds','disputes'].includes(kind) || !timestamp(options.createdGte) || !timestamp(options.createdLt) || options.createdLt<=options.createdGte || (options.startingAfter!==undefined && !id(options.startingAfter,kind==='charges'?'ch_':kind==='refunds'?'re_':'du_')))throw new StripeProviderError('configuration')
   const url=new URL(`/v1/${kind}`,'https://api.stripe.com');url.searchParams.set('limit','100');url.searchParams.set('created[gte]',String(options.createdGte));url.searchParams.set('created[lt]',String(options.createdLt));if(options.startingAfter)url.searchParams.set('starting_after',options.startingAfter)
-  const result=await call(fetcher,url.href,{method:'GET',headers:{Authorization:`Bearer ${accessToken}`,'Stripe-Version':'2026-11-18.endive',Accept:'application/json'}})
+  const result=await stripeRequest(fetcher,url.href,{method:'GET',headers:{Authorization:`Bearer ${accessToken}`,'Stripe-Version':'2026-11-18.endive',Accept:'application/json'}})
   if(result.object!=='list' || result.url!==`/v1/${kind}` || typeof result.has_more!=='boolean' || !Array.isArray(result.data) || result.data.length>100 || (result.has_more && !result.data.length))throw new StripeProviderError('invalid_response')
   const items=result.data.map(item=>kind==='charges'?charge(item,config.livemode):kind==='refunds'?refund(item,config.livemode):dispute(item,config.livemode)) as (T extends 'charges'?StripeCharge:T extends 'refunds'?StripeRefund:StripeDispute)[]
   return {items,next:result.has_more?items[items.length-1].id:null}

@@ -12,6 +12,9 @@ export type GivingRecord = {
   stripeCheckedThrough?: number | null
   scheduleEndedAt?: number | null
 }
+type ProviderGift = {
+  id: string; supporter: string; fund: string; amount: number; refunded: number; disputed: 0 | 1; paidAt: number
+}
 type Request = (input: unknown) => Promise<unknown>
 type Frequency = 'one-time' | 'monthly' | 'custom'
 const money = new Intl.NumberFormat('en-US', { style:'currency', currency:'USD' })
@@ -83,7 +86,7 @@ function GivingDialog({ organizationId, request, onClose, onSaved }: { organizat
 }
 
 export function WorkspaceGiving({ organizationId, request, onOpenOrganization, demoStripeGiftIds=[] }: { organizationId:string; request:Request; onOpenOrganization:()=>void; demoStripeGiftIds?:string[] }) {
-  const [data,setData] = useState<{records:GivingRecord[];truncated:boolean}|null>(null)
+  const [data,setData] = useState<{records:GivingRecord[];truncated:boolean;donorPayments?:ProviderGift[]}|null>(null)
   const [loading,setLoading] = useState(true), [error,setError] = useState(''), [revision,setRevision] = useState(0)
   const [dialog,setDialog] = useState(false)
   const [ending,setEnding] = useState<GivingRecord|null>(null)
@@ -114,6 +117,15 @@ export function WorkspaceGiving({ organizationId, request, onOpenOrganization, d
           </div>
           {visible.length ? <ul className="workspace-record-list" aria-label="Donations">{visible.map(item=><li key={item.id}><RecordRow title={item.supporter} leading={item.squareCheckedThrough || item.stripeCheckedThrough || demoStripeGiftIds.includes(item.id) ? <span className="giving-record-actions">{item.squareCheckedThrough && <span className="giving-provider-image"><img src={square} alt="Matched Square payment" /></span>}{(item.stripeCheckedThrough || demoStripeGiftIds.includes(item.id)) && <span className="giving-provider-image"><img src={stripe} alt={demoStripeGiftIds.includes(item.id) ? 'Stripe test donation' : 'Matched Stripe payment'} /></span>}</span> : undefined} subtitle={`${item.fund} · ${item.status === 'scheduled' ? scheduleDetails(item) : displayDate(item.date)}${demoStripeGiftIds.includes(item.id) ? ' · Stripe test data' : ''}${item.squareCheckedThrough ? ` · Square match checked ${displayDate(item.squareCheckedThrough.slice(0,10))}` : ''}${item.stripeCheckedThrough ? ` · Stripe match checked ${dateFormat.format(new Date(item.stripeCheckedThrough*1000))}` : ''}`} details={money.format(item.amountCents/100)} actions={<div className="giving-record-actions"><span className="workspace-state" data-state={item.status === 'received'?'approved':'pending'}>{item.scheduleEndedAt!=null?'ended':item.status}</span>{item.status==='scheduled' && item.scheduleEndedAt==null && <Button size="compact" variant="quiet" aria-haspopup="dialog" onClick={()=>setEnding(item)}>End schedule</Button>}</div>} /></li>)}</ul> : <p className="workspace-section-empty">{records.length ? 'No donations match this filter.' : 'No donations recorded yet.'}</p>}
         </section>
+        {!!data?.donorPayments?.length && <section className="workspace-panel">
+          <div className="workspace-panel-head"><div><h2>Online donations</h2><p>Recent verified Stripe payments and refunds</p></div></div>
+          <ul className="workspace-record-list" aria-label="Online donations">
+            {data.donorPayments.map(gift => <li key={gift.id}><RecordRow title={gift.supporter}
+              subtitle={`${gift.fund} · ${dateFormat.format(new Date(gift.paidAt * 1000))}${gift.disputed ? ' · Disputed' : ''}`}
+              details={`${money.format(gift.amount / 100)}${gift.refunded ? ` · ${money.format(gift.refunded / 100)} refunded` : ''}`}/>
+            </li>)}
+          </ul>
+        </section>}
         <section className="workspace-panel"><div className="workspace-panel-head"><div><h2>Funds</h2><p>Totals by designation</p></div><Button size="compact" variant="quiet" onClick={onOpenOrganization}>Open organization</Button></div>
           {funds.length ? <ul className="workspace-record-list" aria-label="Funds">{funds.map(fund=>{const items=records.filter(item=>item.fund===fund);return <li key={fund}><RecordRow title={fund} details={`${total(items,'received')} received · ${total(items,'pledged')} pledged`} /></li>})}</ul> : <p className="workspace-section-empty">Funds appear when you add a donation.</p>}
         </section>
