@@ -336,7 +336,39 @@ fixture: try {
  await editor.waitFor({state:'hidden'})
  assert.deepEqual({ ...await db.prepare('SELECT name,contact_email,time_zone,version FROM organizations WHERE id=?').bind(newOrganization.id).first() },
   {name:'Revised Organization',contact_email:'revised@example.test',time_zone:'America/New_York',version:2})
- console.log('Electron + Chromium + local Stage 0 fixture: browser approval, organization setup and settings, schedule, eligibility, roster, hours correction and replacement passed with synthetic browser sessions and disposable data.')
+ await db.batch([
+  db.prepare("INSERT INTO organization_memberships(id,organization_id,account_id,preset) VALUES('receiving-admin',?,'coordinator','admin')").bind(newOrganization.id),
+  db.prepare("INSERT INTO passkey_users(account_id,user_handle) VALUES('coordinator',?)").bind('c'.repeat(43)),
+  db.prepare("INSERT INTO passkey_credentials(id,account_id,public_key,counter,device_type,backed_up,transports,name,created_at) VALUES('receiving-passkey','coordinator','AA',0,'singleDevice',0,'[]','Fixture',?)").bind(Date.now()),
+ ])
+ await page.getByRole('button',{name:'Staff',exact:true}).press('Enter')
+ await page.getByRole('combobox',{name:'Receiving administrator'}).click()
+ await page.getByRole('option',{name:'Coordinator (coordinator@example.test)'}).click()
+ await page.getByRole('button',{name:'Review transfer'}).press('Enter')
+ const confirmation=page.getByRole('dialog',{name:'Revised Organization'})
+ await confirmation.getByText(/Coordinator \(coordinator@example\.test\)/).waitFor()
+ assert.equal(await db.prepare('SELECT count(*) AS n FROM ownership_transfer_requests').first('n'),0)
+ await confirmation.getByRole('button',{name:'Request transfer'}).press('Enter')
+ await page.getByText('Ownership transfer requested.',{exact:true}).waitFor()
+ const transfer=await db.prepare('SELECT id,target_membership_id,version FROM ownership_transfer_requests WHERE organization_id=?').bind(newOrganization.id).first()
+ assert.equal(transfer?.target_membership_id,'receiving-admin')
+ assert.equal(await db.prepare('SELECT owner_account_id FROM organizations WHERE id=?').bind(newOrganization.id).first('owner_account_id'),'new-owner')
+
+ const targetBootstrap=await runtime.dispatchFetch(`${origin}/__fixture/bootstrap`,{method:'POST',headers:{
+  'X-Fixture-Control':control,'X-Fixture-Account':'coordinator','X-Fixture-Transport':'desktop',
+ }})
+ assert.equal(targetBootstrap.status,200)
+ const target=await targetBootstrap.json()
+ const ownershipPath=`${origin}/api/v1/native/organizations/${newOrganization.id}/ownership-transfer`
+ const accepted=await runtime.dispatchFetch(ownershipPath+'/'+transfer.id+'/accept',{method:'POST',headers:{
+  Authorization:`Bearer ${target.token}`,'Content-Type':'application/json','Idempotency-Key':'electron-ownership-accept',
+ },body:JSON.stringify({expectedVersion:transfer.version})})
+ assert.equal(accepted.status,200)
+ await page.getByRole('button',{name:'Refresh',exact:true}).press('Enter')
+ await page.getByText('coordinator@example.test · Owner · active',{exact:true}).waitFor()
+ assert.equal(await page.getByRole('button',{name:'Invite staff',exact:true}).count(),0)
+ assert.equal(await db.prepare('SELECT owner_account_id FROM organizations WHERE id=?').bind(newOrganization.id).first('owner_account_id'),'coordinator')
+ console.log('Electron + Chromium + local Stage 0 fixture: browser approval, organization setup and settings, schedule, eligibility, roster, hours correction, replacement and explicit ownership handoff passed with synthetic sessions and disposable data.')
 } finally {
  if(browserApp)await browserApp.close()
  if(app)await app.close()

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Button, Checkbox, FAQRow, Field, LoadingBoundary, RecordDialog, RecordRow, Select } from '@ovelle/ui'
 import { useWorkspaceCommand, WorkspaceCommandError } from './useWorkspaceCommand'
+import { OwnershipTransfer } from './OwnershipTransfer'
 import type { Structure } from './WorkspaceAdministration'
 
 type Request = (input:unknown)=>Promise<unknown>
@@ -186,6 +187,7 @@ export function WorkspaceStaff(props:Props) {
         </>:undefined}/></li>)}</ul>}
       </section>
     </div></LoadingBoundary>
+    <OwnershipTransfer key={organizationId} organizationId={organizationId} members={members} request={request} onChanged={refresh}/>
     <WorkspaceCommandError error={commandError} retry={retry}/>
     {inviting && <InviteStaff {...props} onClose={()=>setInviting(false)} onSent={()=>{setInviting(false);refresh()}}/>}
     {editing && <EditStaff member={editing} organizationId={organizationId} programs={props.programs} locations={props.locations} request={request} onClose={()=>setEditing(null)} onSaved={()=>{setEditing(null);refresh()}}/>}

@@ -6,7 +6,7 @@ import { boundedJsonBody } from '../http/body'
 import {segment,grants} from '../http/input'
 import {exactObject} from '../domain/input'
 import {changeMembershipGrants,getMembership,listMemberships,revokeMembership} from './memberships'
-import {acceptOwnershipTransfer,getOwnershipTransfer,requestOwnershipTransfer,revokeOwnershipTransfer} from './ownership'
+import {acceptOwnershipTransfer,getOwnershipTransfer,getOwnershipTransferStatus,requestOwnershipTransfer,revokeOwnershipTransfer} from './ownership'
 import {getVolunteerGrants,replaceVolunteerGrants} from '../volunteer/grants'
 
 type Route = {kind:'memberships';organizationId:string}
@@ -38,7 +38,7 @@ export async function handleStaffAccessRequest(ctx:RequestContext,request:Reques
   const url=new URL(request.url),matched=route(url.pathname)
   if(!matched)return authResponse(ctx,{error:'not_found'},404)
   const read=['memberships','membership','transfer'].includes(matched.kind)
-  const methods=matched.kind==='volunteer-grants'?['GET','PATCH']:[read?'GET':matched.kind==='grants'?'PATCH':'POST']
+  const methods=matched.kind==='volunteer-grants'?['GET','PATCH']:matched.kind==='request'?['GET','POST']:[read?'GET':matched.kind==='grants'?'PATCH':'POST']
   if(!methods.includes(request.method))return authResponse(ctx,{error:'method_not_allowed'},405,{Allow:methods.join(', ')})
   if(url.search)throw new Stage0Error('invalid_input')
   const principal=await authenticateRequest(ctx,request,transport)
@@ -50,6 +50,7 @@ export async function handleStaffAccessRequest(ctx:RequestContext,request:Reques
   if(matched.kind==='memberships')return authResponse(ctx,{memberships:await listMemberships(ctx,principal,matched.organizationId)})
   if(matched.kind==='membership')return authResponse(ctx,await getMembership(ctx,principal,matched.organizationId,matched.membershipId))
   if(matched.kind==='transfer')return authResponse(ctx,await getOwnershipTransfer(ctx,principal,matched.organizationId,matched.transferId))
+  if(matched.kind==='request' && request.method==='GET')return authResponse(ctx,await getOwnershipTransferStatus(ctx,principal,matched.organizationId))
   const fields=matched.kind==='grants'?['expectedVersion','grants','preset','volunteerGrants']:matched.kind==='request'?['targetMembershipId','expectedOwnerVersion','expectedTargetVersion']:['expectedVersion']
   const parsed=exactObject(await boundedJsonBody(request,16_384),fields,matched.kind!=='grants')
   const command:CommandContext={...ctx,principal,idempotencyKey:request.headers.get('Idempotency-Key')??''}
