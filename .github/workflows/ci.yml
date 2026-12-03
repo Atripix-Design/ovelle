@@ -185,6 +185,12 @@ jobs:
           worker_bundle="$RUNNER_TEMP/ovelle-password-worker"
           ./node_modules/.bin/wrangler deploy --env development --dry-run --outdir "$worker_bundle"
           node scripts/verify-stage0-password-worker.mjs "$worker_bundle"
+      - name: Verify the bundled production password candidate
+        run: |
+          npm run build -w @ovelle/web
+          worker_bundle="$RUNNER_TEMP/ovelle-production-password-worker"
+          ./node_modules/.bin/wrangler deploy src/cloudflare/worker-production.ts --env production --dry-run --compatibility-flags nodejs_compat --outdir "$worker_bundle"
+          node scripts/verify-stage0-password-worker.mjs "$worker_bundle" production
 
   # Dedicated secret-bearing capacity is required; missing capacity blocks delivery.
   deploy:

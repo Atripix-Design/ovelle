@@ -1,7 +1,7 @@
 import type { D1Database, SendEmail } from '@cloudflare/workers-types'
 import publicWorker from './worker'
 import { createStage0Backend } from './stage0/backend'
-import { developmentPasswordRuntime } from './stage0/auth/password/runtime'
+import { developmentPasswordRuntime, productionPasswordRuntime } from './stage0/auth/password/runtime'
 import { developmentSquareRuntime } from './stage0/giving/square-runtime'
 import { developmentStripeRuntime } from './stage0/giving/stripe-runtime'
 import { developmentJustGivingRuntime } from './stage0/giving/justgiving-runtime'
@@ -42,9 +42,9 @@ export function createHostedWorker(environment: 'development' | 'production', or
       if (!env.AUTH_EMAIL) return unavailable()
       try {
         const defer = executionContext?.waitUntil?.bind(executionContext)
-        // Production password and external giving adapters stay unavailable
-        // until their separate production configurations are verified.
-        const password = environment === 'development' && defer ? await developmentPasswordRuntime(env) : undefined
+        // A request lifetime is required for scheduled verification mail.
+        // Production remains unbound until its key backup and rollout gates pass.
+        const password = defer ? await (environment === 'development' ? developmentPasswordRuntime(env) : productionPasswordRuntime(env)) : undefined
         const square = environment === 'development' && url.pathname.includes('/giving/connections/square/') ? developmentSquareRuntime(env) : undefined
         const stripe = environment === 'development' && url.pathname.includes('/giving/connections/stripe/') ? developmentStripeRuntime(env) : undefined
         const justGiving = environment === 'development' && url.pathname.includes('/giving/connections/justgiving/') ? developmentJustGivingRuntime(env) : undefined
