@@ -13,17 +13,23 @@ const required = [...migrations, table, ...recruitmentTables, ...indexes, ...col
 const quoted = names => names.map(name => `'${name}'`).join(',')
 
 // Check the intended schema and its placement protections without altering data.
-export const query = [
-  `SELECT name FROM d1_migrations WHERE name IN (${quoted(migrations)})`,
-  `SELECT name FROM sqlite_master WHERE type='table' AND name IN (${quoted([table, ...recruitmentTables])})`,
-  `SELECT name FROM pragma_index_list('${table}') WHERE name IN (${quoted(indexes)})
-    AND ((name='volunteer_portal_account' AND "unique"=0) OR (name<>'volunteer_portal_account' AND "unique"=1)) AND partial=1`,
-  `SELECT name FROM pragma_table_info('${table}') WHERE name IN (${quoted(columns)})`,
-  `SELECT name FROM pragma_index_list('volunteer_recruitment_applications') WHERE name='volunteer_recruitment_account'`,
-  `SELECT 'application-primary-key' AS name WHERE
+export const query = `SELECT required.value AS name FROM json_each(json_array(${quoted(required)})) AS required
+WHERE CASE
+  WHEN required.value IN (${quoted(migrations)}) THEN EXISTS
+    (SELECT 1 FROM d1_migrations WHERE name=required.value)
+  WHEN required.value IN (${quoted([table, ...recruitmentTables])}) THEN EXISTS
+    (SELECT 1 FROM sqlite_master WHERE type='table' AND name=required.value)
+  WHEN required.value IN (${quoted(indexes)}) THEN EXISTS
+    (SELECT 1 FROM pragma_index_list('${table}') WHERE name=required.value AND partial=1
+      AND "unique"=(required.value <> 'volunteer_portal_account'))
+  WHEN required.value IN (${quoted(columns)}) THEN EXISTS
+    (SELECT 1 FROM pragma_table_info('${table}') WHERE name=required.value)
+  WHEN required.value='volunteer_recruitment_account' THEN EXISTS
+    (SELECT 1 FROM pragma_index_list('volunteer_recruitment_applications') WHERE name=required.value)
+  WHEN required.value='application-primary-key' THEN
     EXISTS (SELECT 1 FROM pragma_table_info('volunteer_recruitment_applications') WHERE name='listing_id' AND pk=1)
-    AND EXISTS (SELECT 1 FROM pragma_table_info('volunteer_recruitment_applications') WHERE name='account_id' AND pk=2)`,
-].join('\nUNION ALL\n')
+    AND EXISTS (SELECT 1 FROM pragma_table_info('volunteer_recruitment_applications') WHERE name='account_id' AND pk=2)
+  ELSE 0 END`
 
 export function assertVolunteerPortalSchema(result) {
   if (!Array.isArray(result) || result.length !== 1 || result[0]?.success !== true || !Array.isArray(result[0].results)) {
