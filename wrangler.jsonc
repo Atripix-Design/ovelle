@@ -60,6 +60,8 @@
     },
     "production": {
       "name": "ovelle-production",
+      "main": "src/cloudflare/worker-production.ts",
+      "compatibility_flags": ["nodejs_compat"],
       "routes": [
         {
           "pattern": "ovelle.org",
@@ -68,6 +70,9 @@
       ],
       "vars": {
         "APP_ENV": "production",
+        "AUTH_ORIGIN": "https://ovelle.org",
+        "AUTH_RP_ID": "ovelle.org",
+        "AUTH_PASSWORD_ENABLED": "true",
         "DOWNLOAD_EMAIL_FROM": "downloads@mail.ovelle.org",
         "AUTH_EMAIL_FROM": "accounts@mail.ovelle.org",
         "R2_BUCKET_NAME": "ovelle-storage-production"

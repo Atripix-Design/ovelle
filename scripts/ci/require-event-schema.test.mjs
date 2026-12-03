@@ -21,6 +21,7 @@ test('the schema check only accepts the two explicit delivery environments', () 
 test('checks remote event schema only for the reviewed Worker with hosted workspace routes', () => {
   const config = JSON.parse(readFileSync(new URL('../../wrangler.jsonc', import.meta.url), 'utf8'))
   assert.equal(requiresHostedEventSchema('development', config), true)
+  config.env.production.main = 'src/cloudflare/worker.ts'
   assert.equal(requiresHostedEventSchema('production', config), false)
   config.env.production.main = config.env.development.main
   assert.throws(() => requiresHostedEventSchema('production', config), /Unreviewed Worker entry/)

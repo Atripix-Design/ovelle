@@ -229,8 +229,11 @@ test('deployment mail bindings isolate account and download senders by environme
   assert.equal(config.main, 'src/cloudflare/worker.ts')
   assert.equal(config.env.development.main, 'src/cloudflare/worker-development.ts')
   assert.deepEqual(config.env.development.compatibility_flags, ['nodejs_compat'])
-  assert.equal(config.env.production.main, undefined)
-  assert.equal(config.env.production.compatibility_flags, undefined)
+  assert.equal(config.env.production.main, 'src/cloudflare/worker-production.ts')
+  assert.deepEqual(config.env.production.compatibility_flags, ['nodejs_compat'])
+  assert.equal(config.env.production.vars.AUTH_ORIGIN, 'https://ovelle.org')
+  assert.equal(config.env.production.vars.AUTH_RP_ID, 'ovelle.org')
+  assert.equal(config.env.production.vars.AUTH_PASSWORD_ENABLED, 'true')
   const bindings = config.env.development.send_email
   assert.deepEqual(bindings.find(binding => binding.name === 'AUTH_EMAIL'), {
     name: 'AUTH_EMAIL', allowed_sender_addresses: ['accounts@dev.mail.ovelle.org'],
