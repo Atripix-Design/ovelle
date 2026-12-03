@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button, DateTimePicker, Field, LoadingBoundary } from '@ovelle/ui'
 import {
-  acceptInvitation, formatVolunteerTime, placementCalendarHref, placements, previewInvitation, shiftUpdates, submitVolunteerHours,
+  acceptInvitation, formatVolunteerTime, ledGroupBookings, placementCalendarHref, placements, previewInvitation, shiftUpdates, submitVolunteerHours,
   takeVolunteerInvite, volunteerSession, VolunteerRequestError,
   type Invitation, type Placement, type ShiftUpdate,
 } from './volunteer-portal-client'
@@ -84,6 +84,7 @@ export default function VolunteerPortalPage() {
   const [invitation, setInvitation] = useState<Invitation|null>(null)
   const [rows, setRows] = useState<Placement[]|null>(null)
   const [updates, setUpdates] = useState<ShiftUpdate[]|null>([])
+  const [groups, setGroups] = useState<Awaited<ReturnType<typeof ledGroupBookings>>|null>({ bookings: [], truncated: false })
   const [loading, setLoading] = useState(true)
   const [joining, setJoining] = useState(false)
   const [error, setError] = useState('')
@@ -94,9 +95,9 @@ export default function VolunteerPortalPage() {
     const sequence = ++refreshSequence.current
     try {
       const csrf = await volunteerSession()
-      const [placementsResult, updatesResult] = csrf
-        ? await Promise.all([placements(), shiftUpdates().catch(() => null)])
-        : [null, { updates: [] }]
+      const [placementsResult, updatesResult, groupResult] = csrf
+        ? await Promise.all([placements(), shiftUpdates().catch(() => null), ledGroupBookings().catch(() => null)])
+        : [null, { updates: [] }, { bookings: [], truncated: false }]
       let preview: Invitation|null = null, warning = ''
       if (csrf && invitationToken && !skipInvitation) {
         try { preview = await previewInvitation(csrf, invitationToken) }
@@ -104,11 +105,13 @@ export default function VolunteerPortalPage() {
       }
       if (sequence !== refreshSequence.current) return
       setCsrf(csrf); setRows(placementsResult?.placements ?? null); setUpdates(updatesResult?.updates ?? null)
+      setGroups(groupResult)
       setInvitation(preview); setLinkError(warning)
     } catch {
       if (sequence !== refreshSequence.current) return
       // An account change can occur in another tab while shifts are refreshing.
       setCsrf(undefined); setRows(null); setUpdates([]); setInvitation(null); setLinkError('')
+      setGroups(null)
       setError('Your shifts could not load. Check your connection and try again.')
     } finally {
       if (sequence === refreshSequence.current) setLoading(false)
@@ -164,6 +167,20 @@ export default function VolunteerPortalPage() {
               <time dateTime={new Date(update.occurredAt).toISOString()}>{updateTime.format(update.occurredAt)}</time>
             </li>)}
           </ul>
+        </section>}
+        {csrf && groups === null && <p role="status">Group bookings could not load. Refresh your shifts to try again.</p>}
+        {csrf && groups && groups.bookings.length > 0 && <section aria-labelledby="led-groups" className="desktop-approval-account">
+          <h2 id="led-groups">Groups you lead</h2>
+          {groups.truncated && <p>Showing the 100 most recent bookings.</p>}
+          {groups.bookings.map(group => <section key={group.id} aria-label={group.name}>
+            <h3>{group.name}</h3>
+            <p>{group.organization} · {group.shift} · {group.role} · {formatVolunteerTime(group.startsAt, group.timeZone)}</p>
+            <p>{group.confirmedPlaces} confirmed · {group.heldPlaces} held</p>
+            {group.confirmedPlaces > group.members.length && <p>Showing the first 100 confirmed participants.</p>}
+            {!!group.members.length && <ul>{group.members.map((person, position) => <li key={`${person.name}:${position}`}>
+              {person.name} · {person.readiness === 'ready' ? 'Ready' : person.readiness === 'blocked' ? 'Needs coordinator review' : 'Requirements pending'}
+            </li>)}</ul>}
+          </section>)}
         </section>}
         {rows?.length === 0 && <p>You have no confirmed shifts. Open a private signup link from your coordinator to get started.</p>}
         {(rows ?? [sampleLayout]).map(row => <section key={row.id} aria-label={row.title} className="desktop-approval-account">

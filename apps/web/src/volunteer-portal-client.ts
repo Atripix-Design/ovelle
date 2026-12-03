@@ -67,6 +67,21 @@ export type ShiftUpdate = {
   occurredAt: number
 }
 export function shiftUpdates() { return request<{ updates: ShiftUpdate[] }>('/updates') }
+export type LedGroupBooking = {
+  id: string
+  name: string
+  organization: string
+  shift: string
+  role: string
+  startsAt: number
+  timeZone: string
+  heldPlaces: number
+  confirmedPlaces: number
+  members: { name: string; readiness: 'ready'|'pending'|'blocked' }[]
+}
+export function ledGroupBookings() {
+  return request<{ bookings: LedGroupBooking[]; truncated: boolean }>('/group-bookings')
+}
 export function placementCalendarHref(id: string) {
   return `/api/v1/volunteer/placements/${encodeURIComponent(id)}/calendar`
 }

@@ -25,7 +25,8 @@ export async function getOccurrence(ctx: RequestContext, principal: Principal, o
     sm.series_id AS seriesId,
     e.address AS eventAddress,e.description AS eventDescription,e.banner_data_url AS eventBanner,
     (SELECT count(*) FROM volunteer_assignments a WHERE a.organization_id=o.organization_id AND a.occurrence_id=o.id AND a.status='confirmed') AS assigned,
-    (SELECT count(*) FROM volunteer_offers x WHERE x.organization_id=o.organization_id AND x.occurrence_id=o.id AND x.state='offered' AND x.expires_at>${b.add(now)}) AS held
+    (SELECT count(*) FROM volunteer_offers x WHERE x.organization_id=o.organization_id AND x.occurrence_id=o.id AND x.state='offered' AND x.expires_at>${b.add(now)})
+    +COALESCE((SELECT sum(h.seats) FROM volunteer_group_holds h WHERE h.organization_id=o.organization_id AND h.occurrence_id=o.id),0) AS held
     FROM volunteer_occurrences o LEFT JOIN onboarding_event_drafts e ON e.organization_id=o.organization_id AND e.occurrence_id=o.id
     LEFT JOIN volunteer_shift_series_members sm ON sm.organization_id=o.organization_id AND sm.occurrence_id=o.id
     WHERE o.organization_id=${b.add(organizationId)} AND o.id=${b.add(id)} AND o.program_id=${b.add(programId)} AND o.location_id=${b.add(locationId)} AND (${policy})`).bind(...b.values)
@@ -33,7 +34,8 @@ export async function getOccurrence(ctx: RequestContext, principal: Principal, o
   const rolePolicy = accessPredicate(rb, principal, organizationId, 'program.read', { kind: 'program_location', programId, locationId }, now)
   const rolesQuery = ctx.db.prepare(`SELECT r.role_id AS id,r.name,r.capacity,
     (SELECT count(*) FROM volunteer_assignments a WHERE a.organization_id=r.organization_id AND a.occurrence_id=r.occurrence_id AND a.role_id=r.role_id AND a.status='confirmed') AS assigned,
-    (SELECT count(*) FROM volunteer_offers x WHERE x.organization_id=r.organization_id AND x.occurrence_id=r.occurrence_id AND x.role_id=r.role_id AND x.state='offered' AND x.expires_at>${rb.add(now)}) AS held
+    (SELECT count(*) FROM volunteer_offers x WHERE x.organization_id=r.organization_id AND x.occurrence_id=r.occurrence_id AND x.role_id=r.role_id AND x.state='offered' AND x.expires_at>${rb.add(now)})
+    +COALESCE((SELECT h.seats FROM volunteer_group_holds h WHERE h.organization_id=r.organization_id AND h.occurrence_id=r.occurrence_id AND h.role_id=r.role_id),0) AS held
     FROM volunteer_role_requirements r JOIN volunteer_occurrences o ON o.organization_id=r.organization_id AND o.id=r.occurrence_id
     WHERE o.organization_id=${rb.add(organizationId)} AND o.id=${rb.add(id)} AND o.program_id=${rb.add(programId)} AND o.location_id=${rb.add(locationId)} AND (${rolePolicy}) ORDER BY r.name,r.role_id LIMIT 101`).bind(...rb.values)
   const cb = new Bindings()
@@ -70,9 +72,10 @@ export async function listSchedule(ctx: RequestContext, principal: Principal, or
     (o.status IN ('draft','published') AND (${canEdit})) AS canEdit,
     (o.status='draft' OR (o.status='published' AND (${canMove}))) AS canMove,
     (SELECT count(*) FROM volunteer_assignments a WHERE a.organization_id=o.organization_id AND a.occurrence_id=o.id AND a.status='confirmed') AS assigned,
-    (SELECT count(*) FROM volunteer_offers x WHERE x.organization_id=o.organization_id AND x.occurrence_id=o.id AND x.state='offered' AND x.expires_at>${heldAt}) AS held
-    FROM volunteer_occurrences o LEFT JOIN volunteer_shift_series_members sm ON sm.organization_id=o.organization_id AND sm.occurrence_id=o.id
-    WHERE o.organization_id=${org} AND o.program_id=${program} AND o.location_id=${location}
+    (SELECT count(*) FROM volunteer_offers x WHERE x.organization_id=o.organization_id AND x.occurrence_id=o.id AND x.state='offered' AND x.expires_at>${heldAt})
+    +COALESCE((SELECT sum(h.seats) FROM volunteer_group_holds h WHERE h.organization_id=o.organization_id AND h.occurrence_id=o.id),0) AS held
+     FROM volunteer_occurrences o LEFT JOIN volunteer_shift_series_members sm ON sm.organization_id=o.organization_id AND sm.occurrence_id=o.id
+     WHERE o.organization_id=${org} AND o.program_id=${program} AND o.location_id=${location}
       AND o.starts_at<${upper} AND o.ends_at>${lower} AND (${policy}) ${after} ORDER BY o.starts_at,o.id LIMIT 101`).bind(...b.values)
   // Check the scope even when the requested month has no occurrences.
   const cb = new Bindings()

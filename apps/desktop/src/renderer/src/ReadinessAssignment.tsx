@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Button, Field } from '@ovelle/ui'
+import { useRef, useState } from 'react'
+import { Button, Field, Select } from '@ovelle/ui'
 
 type Props = { request: (input: unknown) => Promise<unknown>; identity: { organizationId: string; programId: string; locationId: string; occurrenceId: string; roleId: string; personId: string }; name: string; inviteEnabled: boolean; onAssigned: () => void; onBusyChange: (busy: boolean) => void }
 
@@ -9,10 +9,29 @@ export default function ReadinessAssignment({ request, identity, name, inviteEna
   const [invite, setInvite] = useState(false), [email, setEmail] = useState('')
   const [url, setUrl] = useState(''), [copied, setCopied] = useState(false)
   const [key, setKey] = useState<string | null>(null)
+  const [groups, setGroups] = useState<{ id: string; name: string; heldPlaces: number; roleId: string }[]>([])
+  const [bookingId, setBookingId] = useState('')
+  const [loadingGroups, setLoadingGroups] = useState(false)
+  const groupLookup = useRef(0)
+  const { roleId, personId, ...scope } = identity
+  async function reviewAssignment() {
+    setConfirm(true); setLoadingGroups(true); setGroups([]); setBookingId('')
+    const sequence = ++groupLookup.current
+    try {
+      const result = await request({ operation: 'groupBookings', ...scope }) as { bookings: typeof groups }
+      if (sequence === groupLookup.current) setGroups(result.bookings.filter(booking => booking.roleId === roleId && booking.heldPlaces > 0))
+    } catch {
+      // Staff without group roster access can still use general availability.
+    } finally { if (sequence === groupLookup.current) setLoadingGroups(false) }
+  }
   const assign = async () => {
     const attempt = key ?? crypto.randomUUID()
     setKey(attempt); setBusy(true); onBusyChange(true); setError('')
-    try { await request({ operation: 'assign', ...identity, idempotencyKey: attempt }); onAssigned() }
+    try {
+      await request(bookingId ? { operation: 'assignGroupPlace', ...scope, bookingId, personId, idempotencyKey: attempt }
+        : { operation: 'assign', ...identity, idempotencyKey: attempt })
+      onAssigned()
+    }
     catch { setError('The assignment could not be confirmed. Retry this request or reload the roster before starting over.') }
     finally { setBusy(false); onBusyChange(false) }
   }
@@ -31,7 +50,17 @@ export default function ReadinessAssignment({ request, identity, name, inviteEna
     catch { setError('Select the invitation link and copy it manually.') }
   }
   return <div className="live-actions">
-    {!invite && (!confirm ? <Button disabled={busy} onClick={() => setConfirm(true)}>Review assignment</Button> : <div className="workflow-card"><p>Assign {name} to this role? Current readiness and capacity will be checked again.</p><Button disabled={busy} onClick={() => void assign()}>{key ? 'Retry assignment' : 'Confirm assignment'}</Button><Button variant="secondary" disabled={busy} onClick={() => { setConfirm(false); setKey(null) }}>Close</Button></div>)}
+    {!invite && (!confirm
+      ? <Button disabled={busy} onClick={() => void reviewAssignment()}>Review assignment</Button>
+      : <div className="workflow-card">
+        <p>Assign {name} to this role? Current readiness and capacity will be checked again.</p>
+        {groups.length > 0 && <Select label="Place to assign" value={bookingId} onValueChange={setBookingId}
+          disabled={busy || !!key} options={[{ value: '', label: 'General availability' },
+            ...groups.map(booking => ({ value: booking.id, label: `${booking.name} · ${booking.heldPlaces} held` }))]}/>}
+        {loadingGroups && <p role="status">Checking group places…</p>}
+        <Button disabled={busy} onClick={() => void assign()}>{key ? 'Retry assignment' : 'Confirm assignment'}</Button>
+        <Button variant="secondary" disabled={busy} onClick={() => { groupLookup.current++; setConfirm(false); setKey(null) }}>Close</Button>
+      </div>)}
     {inviteEnabled && !confirm && !invite && <Button variant="secondary" disabled={busy} onClick={() => setInvite(true)}>Invite volunteer</Button>}
     {invite && <div className="workflow-card">
       {url ? <><p>Send this private link to the volunteer’s invited email. They can confirm if a place is available.</p>

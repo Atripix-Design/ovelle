@@ -102,10 +102,34 @@ try {
     ...scoped, decision: 'approve', approvedMinutes: 50, reason: null,
   })).status, 200)
 
+  // A booking leader can view their assigned participants without staff access.
+  await db.batch([
+    execute("INSERT INTO volunteer_occurrences VALUES('group-shift','food-bank','outreach','pantry','Group food sorting',?,?,2,'published')", now + 4 * 3_600_000, now + 5 * 3_600_000),
+    execute("INSERT INTO volunteer_role_requirements VALUES('food-bank','group-shift','sorting','Sorter',2)"),
+  ])
+  const groupMember = await staff('volunteers', { ...scoped, displayName: 'Group participant' })
+  assert.equal(groupMember.status, 201)
+  const { id: groupPerson } = await groupMember.json()
+  const groupSlot = { ...scoped, occurrenceId: 'group-shift', personId: groupPerson, roleId: 'sorting' }
+  assert.equal((await staff('volunteer-readiness', groupSlot)).status, 201)
+  assert.equal((await staff('volunteer-readiness/decision', { ...groupSlot, state: 'ready', evidenceNote: 'Private intake review' })).status, 200)
+  const reserve = await staff('volunteer-groups/group-shift', { ...scoped, roleId: 'sorting', name: 'Neighborhood crew', places: 1 })
+  assert.equal(reserve.status, 201)
+  const { id: bookingId } = await reserve.json()
+  const groupPath = `volunteer-groups/group-shift/${bookingId}`
+  assert.equal((await staff(groupPath + '/assign', { ...scoped, personId: groupPerson })).status, 201)
+  assert.equal((await staff(groupPath + '/leader', { ...scoped, email: 'volunteer@example.test' })).status, 200)
+
   // A separate desktop context shows the same decision without the invite secret.
   const { context: desktop, page: wide } = await pageAt({ width: 1280, height: 900 })
   await wide.goto(origin + '/volunteer')
   await wide.getByText('Hours approved · 50 minutes').waitFor()
+  const group = wide.getByRole('region', { name: 'Neighborhood crew', exact: true })
+  await group.getByText('Group participant · Ready', { exact: true }).waitFor()
+  assert.equal(await group.getByText('Private intake review').count(), 0)
+  assert.equal((await staff(groupPath + '/leader', { ...scoped, email: null })).status, 200)
+  await wide.getByRole('button', { name: 'Refresh shifts' }).click()
+  await group.waitFor({ state: 'hidden' })
   assert.ok(await wide.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   await desktop.close()
   assert.equal(harness.urlContains(hash.slice(1)), false, 'Invitation secret never enters the request URL')

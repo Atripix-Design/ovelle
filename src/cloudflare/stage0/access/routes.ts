@@ -1,3 +1,4 @@
+import { listGroupBookings, mutateGroupBooking } from '../volunteer/group-bookings'
 import { createGivingRecord, endGivingSchedule, listGivingRecords } from '../giving/records'
 import { getVolunteer, updateVolunteer, updateOccurrence } from '../volunteer/record-edits'
 import type {CommandContext,Principal,RequestContext} from '../contracts'
@@ -44,6 +45,7 @@ type Route = {kind:'giving';organizationId:string} | {kind:'giving-end';organiza
  | {kind:'publish';organizationId:string;occurrenceId:string}
  | {kind:'hours-queue';organizationId:string}
  | {kind:'service-history';organizationId:string}
+ | {kind:'group-bookings';organizationId:string;occurrenceId:string;bookingId:string|null;action:'reserve'|'assign'|'release'|'leader'}
  | {kind:'participation-report';organizationId:string}
  | {kind:'participation-explanation';organizationId:string}
  | {kind:'corrections';organizationId:string}
@@ -92,6 +94,8 @@ function route(path:string):Route|null{
  if(corrections)return {kind:'corrections',organizationId:segment(corrections[1])}
  const correctionResolve=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-corrections\/([^/]+)\/resolve$/.exec(path)
  if(correctionResolve)return {kind:'correction-resolve',organizationId:segment(correctionResolve[1]),correctionId:segment(correctionResolve[2])}
+ const group=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-groups\/([^/]+)(?:\/([^/]+)\/(assign|release|leader))?$/.exec(path)
+ if(group)return {kind:'group-bookings',organizationId:segment(group[1]),occurrenceId:segment(group[2]),bookingId:group[3]?segment(group[3]):null,action:group[4] as 'assign'|'release'|'leader' || 'reserve'}
  const report=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-participation-report(\/explain)?$/.exec(path)
  if(report)return {kind:report[2]?'participation-explanation':'participation-report',organizationId:segment(report[1])}
  const history=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-service-history$/.exec(path)
@@ -178,6 +182,16 @@ export async function handleOrganizationRequest(ctx:RequestContext,request:Reque
    return matched.kind === 'series-create'
      ? authResponse(ctx, await createShiftSeries(command, values), 201)
      : authResponse(ctx, await rescheduleShiftSeries(command, { ...values, seriesId: matched.seriesId }))
+  }
+  if(matched.kind==='group-bookings'){
+   if(transport!=='desktop')return authResponse(ctx,{error:'not_found'},404)
+   const methods=matched.bookingId?['POST']:['GET','POST']
+   if(!methods.includes(request.method))return authResponse(ctx,{error:'method_not_allowed'},405,{Allow:methods.join(', ')})
+   const principal=await authenticateRequest(ctx,request,transport)
+   if(request.method==='GET')return authResponse(ctx,await listGroupBookings(ctx,principal,matched.organizationId,matched.occurrenceId,query(url,['programId','locationId'])))
+   query(url,[])
+   const command={...ctx,principal,idempotencyKey:request.headers.get('Idempotency-Key')??''}
+   return authResponse(ctx,await mutateGroupBooking(command,matched.organizationId,matched.occurrenceId,matched.action,matched.bookingId,await boundedJsonBody(request,4096)),matched.action==='reserve'||matched.action==='assign'?201:200)
   }
   if(matched.kind==='participation-explanation'){
    if(request.method!=='POST')return authResponse(ctx,{error:'method_not_allowed'},405,{Allow:'POST'})
