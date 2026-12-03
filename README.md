@@ -68,6 +68,20 @@ npm run dev:desktop
 
 Use `npm run check`, `npm run lint`, and `npm run build` to verify source changes. After building the desktop app, `npm run check:fbla-demo` exercises the offline sample in Electron.
 
-## Libraries, assets, and credits
+## AI use
 
-Direct and transitive package versions are recorded in the workspace manifests and `package-lock.json`. Major tools and libraries include Electron, React, Vite, TypeScript, Tailwind CSS, electron-builder, Playwright, Vitest, and the Inter font through Fontsource. The website’s **Image credits** page lists the Pexels photographers. The desktop pantry photograph is credited in `apps/desktop/src/renderer/src/assets/README.md`. Platform mark notices are in `packages/ui/assets/platform-marks-NOTICES.md`. The vendored OPAQUE client carries its own license under `src/cloudflare/stage0/auth/password/vendor/`. These notices do not grant a license to Ovelle itself. The repository does not include a project-wide license.
+OpenAI Codex assisted with implementation, automated testing, release preparation, and drafting and revising this README and its PDF edition. For this release, that includes service-hours validation, its Electron tests, and deployment tooling. AI assistance during development is separate from the coordinator workflow shown here, which runs offline without an AI service. See `docs/judging/sources.md` for the disclosure and source record.
+
+## Image credits
+
+These photographs are from Pexels and are used under the Pexels License. The numbers identify the original photos.
+
+- Zack Gilbert. *Community Gardening Project in Bloomington*. Pexels, photo 39778110.
+- Edwardo Calles. *View of a Coastline*. Pexels, photo 12770564.
+- Inna Rabotyagina. *People Carrying Black Trash Bag while Walking on the Shore of a Beach*. Pexels, photo 8018592.
+- Anna Shvets. *Volunteers Standing on Green Grass Field while Smiling at the Camera*. Pexels, photo 5029855.
+- Julia M Cameron. *People Preparing Food Packs*. Pexels, photo 6995247.
+
+## Libraries and licenses
+
+Package versions are recorded in the workspace manifests and `package-lock.json`. The project uses Electron, React, Vite, TypeScript, Tailwind CSS, electron-builder, Playwright, Vitest, and Inter via Fontsource. Platform mark notices are in `packages/ui/assets/platform-marks-NOTICES.md`. The vendored OPAQUE client’s license is under `src/cloudflare/stage0/auth/password/vendor/`. The third-party notices do not license Ovelle itself.
