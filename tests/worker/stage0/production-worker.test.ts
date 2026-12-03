@@ -36,7 +36,7 @@ it('keeps production composition pinned to its origin and trusted edge', async (
   expect((await worker.fetch(request('/api/v1/auth/prelogin', { edge: true, ip: '192.0.2.9' }), { ...env, AUTH_EMAIL: undefined })).status).toBe(503)
 })
 
-it('does not expose unreviewed routes or development-only password and provider adapters', async () => {
+it('does not expose unreviewed routes or invalid password and provider configuration', async () => {
   const f = await databaseFixture(), env = environment(f.db), edge = { edge: true, ip: '192.0.2.9' }
   const configured = { ...env, AUTH_PASSWORD_ENABLED: 'true', AUTH_OPAQUE_SETUP_ID: 'fixture', AUTH_OPAQUE_SETUP: 'S'.repeat(171),
     AUTH_OPAQUE_TICKET_KEY: btoa(String.fromCharCode(...new Uint8Array(32).fill(7))).replaceAll('=', ''), GIVING_SQUARE_ENABLED: 'true' }

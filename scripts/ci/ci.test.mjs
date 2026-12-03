@@ -126,6 +126,7 @@ test('identity deployment gate requires protocol matrices and the existing passk
   assert.ok(browser.steps.some(step => step.run === 'npm run test:stage0-passkey-browser'))
   assert.ok(browser.steps.some(step => step.run === 'npm run test:stage0-opaque-fixture'))
   assert.ok(browser.steps.some(step => step.run === 'npm run test:stage0-opaque-boundary'))
+  assert.ok(browser.steps.some(step => step.name === 'Verify the bundled production password candidate' && step.run.includes('verify-stage0-password-worker.mjs') && step.run.includes('production')))
 })
 
 test('delivery accepts only the exact current SHA of an application-branch push', () => {

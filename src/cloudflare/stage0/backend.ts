@@ -20,6 +20,7 @@ import { handleSessionRequest } from './auth/routes'
 import { handlePasswordRequest } from './auth/password-routes'
 import { validateOpaqueSetup, type OpaqueSetup } from './auth/password/proof'
 import type { SignupOpaqueServer } from './auth/password/signup-credential'
+import type { PasswordRuntime } from './auth/password/runtime'
 import { authResponse, applyPrivateResponseHeaders } from './http/response'
 import { handleSquareRequest } from './giving/square-routes'
 import type { SquareConnectionConfig } from './giving/square-connection'
@@ -42,7 +43,7 @@ export interface Stage0BackendResources {
   providerFetch?: CustomFetch
   turnstileFetch?: SamlHttpDependencies['turnstileFetch']
   /** Trusted composition only, never from a request or ordinary feature flag. */
-  password?: { setup: OpaqueSetup; ticketKey: Uint8Array; server: SignupOpaqueServer }
+  password?: PasswordRuntime
   defer?: (work: Promise<unknown>) => void
   /** Trusted composition only. Absence leaves all Square routes unavailable. */
   square?: SquareConnectionConfig
@@ -143,7 +144,7 @@ export function createStage0Backend(bindings: Record<string, unknown>, resources
   const candidate = resources.password
   let password: { setup: OpaqueSetup; ticketKey: Uint8Array; server: SignupOpaqueServer } | null = null
   if (candidate) {
-    if (config.environment === 'production' || !(candidate.ticketKey instanceof Uint8Array) || candidate.ticketKey.byteLength !== 32
+    if (candidate.environment !== config.environment || !(candidate.ticketKey instanceof Uint8Array) || candidate.ticketKey.byteLength !== 32
       || candidate.ticketKey.every((byte, index) => byte === budgetKey[index]) || !candidate.server
       || typeof candidate.server.startLogin !== 'function' || typeof candidate.server.finishLogin !== 'function' || typeof candidate.server.createRegistrationResponse !== 'function') throw new Stage0Error('configuration')
     const setup = Object.freeze({ ...candidate.setup }); validateOpaqueSetup(setup)

@@ -17,7 +17,7 @@ export function registerWorkflowHandlers(rendererURL: string, origin: string, mi
   let remote: ReturnType<typeof createWorkflowService> | null = null
   function remoteService() {
     if (!origin) return null
-    remote ??= createWorkflowService({ origin, handoff: desktopHandoff, openApproval: async () => { throw new Error('Ovelle Account window is unavailable') }, openProvider: url => shell.openExternal(url), vault: createSessionVault(app.getPath('userData'), safeStorage, process.platform) })
+    remote ??= createWorkflowService({ origin, handoff: desktopHandoff, openApproval: async () => { throw new Error('Ovelle Account window is unavailable') }, openProvider: url => shell.openExternal(url), vault: createSessionVault(app.getPath('userData'), safeStorage, process.platform, origin === 'https://ovelle.org' ? 'production' : 'development') })
     return remote
   }
   const marker = join(app.getPath('userData'), 'guest-mode')

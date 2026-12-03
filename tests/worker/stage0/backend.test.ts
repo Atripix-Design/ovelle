@@ -74,7 +74,7 @@ it('validates hosted configuration, mail binding and canonical stable admission 
 it('advertises password only for trusted development composition with the complete schema', async () => {
   const server = { createRegistrationResponse: () => ({ registrationResponse: 'G'.repeat(86) }),
     startLogin: () => ({ serverLoginState: 'T'.repeat(171), loginResponse: 'L'.repeat(427) }), finishLogin: () => ({ sessionKey: 'K'.repeat(86) }) }
-  const password = { setup: { id: 'fixture', secret: 'S'.repeat(171) }, ticketKey: new Uint8Array(32).fill(7), server }
+  const password = { environment: 'development' as const, setup: { id: 'fixture', secret: 'S'.repeat(171) }, ticketKey: new Uint8Array(32).fill(7), server }
   const resources = { db: f.db, email, clock: f.ctx.clock, ids: f.ctx.ids }
   const without = createStage0Backend(backendEnv(), resources)
   expect(await (await without.browser(req('/api/v1/auth/prelogin'), ip)).json()).not.toHaveProperty('passwordEnabled')
@@ -221,4 +221,17 @@ it('composes signed provider login, passkey enrollment and recovery-code issuanc
   expect(codes.status).toBe(200)
   expect((await codes.json() as { codes: string[] }).codes).toHaveLength(8)
   expect(codes.headers.getSetCookie()).toHaveLength(0)
+})
+
+it('accepts only an environment-matched trusted production password runtime', async () => {
+  const server = { createRegistrationResponse: () => ({ registrationResponse: 'G'.repeat(86) }),
+    startLogin: () => ({ serverLoginState: 'T'.repeat(171), loginResponse: 'L'.repeat(427) }), finishLogin: () => ({ sessionKey: 'K'.repeat(86) }) }
+  const password = { environment: 'production' as const, setup: { id: 'fixture', secret: 'S'.repeat(171) }, ticketKey: new Uint8Array(32).fill(7), server }
+  const resources = { db: f.db, email, clock: f.ctx.clock, ids: f.ctx.ids, password }
+  const production = { ...backendEnv(), APP_ENV: 'production', AUTH_ORIGIN: 'https://ovelle.org', AUTH_RP_ID: 'ovelle.org' }
+  expect(() => createStage0Backend(backendEnv(), resources)).toThrowError('configuration')
+  const app = createStage0Backend(production, resources)
+  const prelogin = await app.browser(new Request('https://ovelle.org/api/v1/auth/prelogin'), ip)
+  expect(prelogin.status).toBe(200)
+  expect(await prelogin.json()).toHaveProperty('passwordEnabled', true)
 })

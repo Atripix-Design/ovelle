@@ -126,3 +126,19 @@ sessions must continue to obey organization SSO policy and live D1 authorization
 Run race, replay, enumeration, recovery, tenant, session and real browser tests,
 plus hosted end-to-end CPU/concurrency and cleanup verification before enabling it.
 Neither the local fixture nor successful hosted protocol calls satisfy these gates.
+
+## Production candidate
+
+A fixed-origin production Worker candidate can compose the OPAQUE runtime with
+production-only settings. Trusted runtime resources carry their environment, and
+the backend rejects a runtime from another environment. The ticket key must be
+distinct from the admission and provider-vault keys. A request lifetime, complete
+schema, and valid setup and ticket key are required before password is advertised.
+
+The candidate is not the production Worker entry in `wrangler.jsonc`. The bundled
+production candidate is exercised with a synthetic database and mail by the same
+Chromium signup, login, reset, passkey, invitation and session tests used for
+development. These tests do not establish real mail delivery, Turnstile or provider
+configuration, protected key backup and rotation, hosted load, or production
+account recovery. Those checks and the production deployment gate remain necessary
+before binding or enabling the candidate.
