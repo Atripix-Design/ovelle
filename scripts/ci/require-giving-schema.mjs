@@ -38,14 +38,19 @@ export function givingSchemaQuery() {
   const primaryKey=(table,alias)=>`SELECT '${alias}' AS name WHERE
     EXISTS(SELECT 1 FROM pragma_table_info('${table}') WHERE name='stripe_account' AND pk=1)
     AND EXISTS(SELECT 1 FROM pragma_table_info('${table}') WHERE name='id' AND pk=2)`
-  return [
+  const metadata = [
     `SELECT type || ':' || name AS name FROM sqlite_master WHERE name LIKE 'giving_%' OR name LIKE 'donor_%'`,
     columns,
     `SELECT 'migration:' || name AS name FROM d1_migrations WHERE name IN (${migrations.map(name=>`'${name}'`).join(',')})`,
+  ].join(' UNION ALL ')
+  const constraints = [
     `SELECT 'donor-open-unique' AS name FROM pragma_index_list('donor_checkouts') WHERE name='donor_checkout_open' AND "unique"=1 AND partial=1`,
     primaryKey('donor_payments','donor-payment-primary-key'),
     primaryKey('donor_stripe_events','donor-event-primary-key'),
   ].join(' UNION ALL ')
+  // D1 limits the number of terms in each compound SELECT.
+  return `WITH metadata AS (${metadata}), constraints AS (${constraints})
+    SELECT name FROM metadata UNION ALL SELECT name FROM constraints`
 }
 export function requireGivingSchema(environment) {
   const root=resolve(import.meta.dirname,'../..'),config=JSON.parse(readFileSync(resolve(root,'wrangler.jsonc'),'utf8'))
