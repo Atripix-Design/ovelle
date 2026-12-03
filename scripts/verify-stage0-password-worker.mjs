@@ -5,6 +5,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 import { readD1Migrations } from '@cloudflare/vitest-plugin'
 import { chromium } from 'playwright'
+import { verifyProductionDesktopLifecycle } from './verify-stage0-desktop-lifecycle.mjs'
 
 // Exercise a chosen hosted Worker bundle with synthetic D1 and mail only.
 const directory = process.argv[2]
@@ -53,6 +54,8 @@ try {
     db.prepare("INSERT INTO accounts(id,email,display_name,email_verified_at,created_at) VALUES('preserved-account','preserved@example.test','Preserved',?,?)").bind(now,now),
     db.prepare("INSERT INTO organizations(id,name,owner_account_id,created_by_account_id,created_at) VALUES('preserved-org','Preserved','preserved-account','preserved-account',?)").bind(now),
     db.prepare("INSERT INTO programs(id,organization_id,name) VALUES('preserved-program','preserved-org','Preserved Program')"),
+    db.prepare("INSERT INTO accounts(id,email,display_name,email_verified_at,created_at) VALUES('private-account','private@example.test','Private owner',?,?)").bind(now,now),
+    db.prepare("INSERT INTO organizations(id,name,owner_account_id,created_by_account_id,created_at) VALUES('preserved-private-org','Private fixture','private-account','private-account',?)").bind(now),
   ])
   const snapshots = async () => Promise.all(['accounts','organizations','organization_memberships','programs'].map(async table => (await db.prepare(`SELECT * FROM ${table} ORDER BY id`).all()).results))
   const before = await snapshots()
@@ -141,6 +144,7 @@ try {
       if (url.origin==='https://challenges.cloudflare.com' && url.pathname==='/turnstile/v0/api.js') {
         return route.fulfill({status:200,contentType:'text/javascript',body:'{const w=new Map();window.turnstile={render:(e,o)=>{const id="fixture-"+Math.random();w.set(id,o);queueMicrotask(()=>o.callback(o.action));return id},remove:id=>w.delete(id),reset:id=>{const o=w.get(id);if(o)queueMicrotask(()=>o.callback(o.action))}}}'})
       }
+      if (environment === 'production' && url.origin.startsWith('http://127.0.0.1:') && url.pathname === '/ovelle-auth/callback') return route.continue()
       if (url.origin!==origin) return route.abort()
       if (url.pathname.startsWith('/api/')) {
         const headers=await request.allHeaders(); headers['cf-connecting-ip']='192.0.2.10'
@@ -220,6 +224,11 @@ try {
     await page.getByLabel('Password',{exact:true}).fill(replacement)
     await page.getByRole('button',{name:'Continue with email'}).click()
     await page.waitForURL('**/account')
+    if (environment === 'production') {
+      await page.getByRole('button', { name: 'Use existing passkey' }).click()
+      await page.getByRole('status').filter({ hasText: 'Passkey verified' }).waitFor()
+      await verifyProductionDesktopLifecycle(runtime, context)
+    }
     assert.deepEqual(leaked,[])
     await context.close()
   } finally { await browser.close() }
