@@ -6,6 +6,8 @@ import { developmentSquareRuntime } from './stage0/giving/square-runtime'
 import { developmentStripeRuntime } from './stage0/giving/stripe-runtime'
 import { developmentJustGivingRuntime } from './stage0/giving/justgiving-runtime'
 
+import { reportExplanationRuntime } from './stage0/volunteer/report-explanation-runtime'
+
 interface Env { APP_ENV: string; DB: D1Database; AUTH_EMAIL?: SendEmail; [key: string]: unknown }
 
 /** Hosted entry points expose only the reviewed account, workflow and staff routes.
@@ -23,7 +25,7 @@ function workflowPath(path: string): boolean {
   if (path === '/api/v1/giving/connections/square/callback' || /^\/api\/v1\/native\/organizations\/[^/]+\/giving\/connections\/square\/(status|preview|start|revoke|link|unlink)$/.test(path)) return true
   if (path === '/api/v1/giving/connections/stripe/callback' || /^\/api\/v1\/native\/organizations\/[^/]+\/giving\/connections\/stripe\/(status|preview|start|retire|link|unlink)$/.test(path)) return true
   if (path === '/api/v1/giving/connections/justgiving/callback' || /^\/api\/v1\/native\/organizations\/[^/]+\/giving\/connections\/justgiving\/(status|preview|start|retire)$/.test(path)) return true
-  return /^\/api\/v1\/native\/organizations\/[^/]+(?:\/(?:programs(?:\/[^/]+)?|locations(?:\/[^/]+)?|event-drafts|giving(?:\/[^/]+\/end)?|volunteers(?:\/[^/]+)?|volunteer-schedule|volunteer-readiness(?:\/(?:decision|evidence))?|volunteer-occurrences\/[^/]+(?:\/(?:roster|roles|publish|waitlist)|\/roles\/[^/]+\/criteria)?|volunteer-assignments(?:\/[^/]+\/(?:check-in|check-out|hours|cancel|presence|corrections))?|volunteer-hours(?:\/[^/]+\/(?:review|history|clarification))?|volunteer-waitlist\/[^/]+\/(?:offers|withdraw)|volunteer-offers\/[^/]+\/(?:confirm|withdraw)|volunteer-corrections(?:\/[^/]+\/resolve)?|volunteer-service-history|volunteer-participation-report))?$/.test(path)
+  return /^\/api\/v1\/native\/organizations\/[^/]+(?:\/(?:programs(?:\/[^/]+)?|locations(?:\/[^/]+)?|event-drafts|giving(?:\/[^/]+\/end)?|volunteers(?:\/[^/]+)?|volunteer-schedule|volunteer-readiness(?:\/(?:decision|evidence))?|volunteer-occurrences\/[^/]+(?:\/(?:roster|roles|publish|waitlist)|\/roles\/[^/]+\/criteria)?|volunteer-assignments(?:\/[^/]+\/(?:check-in|check-out|hours|cancel|presence|corrections))?|volunteer-hours(?:\/[^/]+\/(?:review|history|clarification))?|volunteer-waitlist\/[^/]+\/(?:offers|withdraw)|volunteer-offers\/[^/]+\/(?:confirm|withdraw)|volunteer-corrections(?:\/[^/]+\/resolve)?|volunteer-service-history|volunteer-participation-report(?:\/explain)?))?$/.test(path)
 }
 function unavailable(): Response {
   return Response.json({ error: 'unavailable' }, { status: 503, headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'" } })
@@ -50,7 +52,7 @@ export function createHostedWorker(environment: 'development' | 'production', or
         const square = environment === 'development' && url.pathname.includes('/giving/connections/square/') ? developmentSquareRuntime(env) : undefined
         const stripe = environment === 'development' && url.pathname.includes('/giving/connections/stripe/') ? developmentStripeRuntime(env) : undefined
         const justGiving = environment === 'development' && url.pathname.includes('/giving/connections/justgiving/') ? developmentJustGivingRuntime(env) : undefined
-        return await createStage0Backend(env, { db: env.DB, email: env.AUTH_EMAIL, password, defer, square, stripe, justGiving }).fetch(request, ip)
+        return await createStage0Backend(env, { db: env.DB, email: env.AUTH_EMAIL, password, defer, square, stripe, justGiving, reportExplanation: reportExplanationRuntime(env, environment) }).fetch(request, ip)
       } catch { return unavailable() }
     },
   }

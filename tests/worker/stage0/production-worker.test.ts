@@ -59,4 +59,10 @@ it('resolves production native access against current database authorization', a
   expect(response.status).toBe(200)
   expect(await response.json()).toMatchObject({ totals: { shifts: 0, approvedMinutes: 0 }, shifts: [] })
   expect((await worker.fetch(request('/api/v1' + report, auth), env)).status).toBe(404)
+  const explanation = '/api/v1/native/organizations/org-a/volunteer-participation-report/explain'
+  const base = request(explanation, auth)
+  const ask = new Request(base, { method: 'POST', headers: { ...Object.fromEntries(base.headers), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ programId: 'a1', locationId: 'ax', from: 100, until: 200 }) })
+  Object.defineProperty(ask, 'cf', { value: base.cf })
+  expect(await (await worker.fetch(ask as typeof base, env)).json()).toEqual({ source: 'rules', priority: null })
 })

@@ -14,6 +14,19 @@ type Report = {
   shifts: (Counts & { id: string; title: string; startsAt: number })[]
 }
 type Result = { report: Report; selection: Selection } | { error: string }
+type FollowUpPriority = 'openCheckouts' | 'awaitingReview' | 'noShows'
+type Guidance = { report: Report; state: 'loading' } | {
+  report: Report
+  state: 'ready'
+  priority: FollowUpPriority | null
+  source: 'rules' | 'ai'
+}
+
+const followUpCopy: Record<FollowUpPriority, string> = {
+  openCheckouts: 'Start with missing checkouts on ended shifts. Confirm when volunteers left before reviewing the related hours.',
+  awaitingReview: 'Start with submitted hours awaiting review. Check the attendance records and ask for clarification when needed.',
+  noShows: 'Start with recorded no-shows. Check whether volunteers need a reminder or a different shift.',
+}
 
 const emptyCounts = { confirmed: 0, attended: 0, noShows: 0, openCheckouts: 0, awaitingReview: 0, approvedMinutes: 0 }
 const expectedReport: Report = {
@@ -85,6 +98,7 @@ export function WorkspaceReports({ request, scope }: { request: (input: unknown)
   const [pending, setPending] = useState<Selection>(() => ({ ...dates, filter: 'all' }))
   const [result, setResult] = useState<Result | null>(null)
   const [busy, setBusy] = useState(true)
+  const [guidance, setGuidance] = useState<Guidance | null>(null)
   const { organizationId, programId, locationId } = scope
 
   useEffect(() => {
@@ -110,8 +124,29 @@ export function WorkspaceReports({ request, scope }: { request: (input: unknown)
     setPending({ ...selection, filter })
   }
 
+  async function explain(report: Report, selection: Selection) {
+    const range = reportWindow(selection)
+    if (!range || (guidance?.report === report && guidance.state === 'loading')) return
+    setGuidance({ report, state: 'loading' })
+    // Keep all displayed facts tied to the rendered report's scoped snapshot.
+    const currentPriorities = (Object.keys(followUpCopy) as FollowUpPriority[]).filter(priority => report.totals[priority] > 0)
+    let result: { priority: FollowUpPriority | null; source: 'rules' | 'ai' } = {
+      priority: currentPriorities[0] ?? null,
+      source: 'rules',
+    }
+    try {
+      const response = await request({ operation: 'participationExplanation', ...scope, ...range })
+      if (response && typeof response === 'object' && 'priority' in response && 'source' in response) {
+        const chosen = currentPriorities.find(priority => priority === response.priority)
+        if (chosen && response.source === 'ai') result = { priority: chosen, source: 'ai' }
+      }
+    } catch { /* Report guidance uses the authorized totals already on screen. */ }
+    setGuidance(current => current?.report === report ? { report, state: 'ready', ...result } : current)
+  }
+
   // Render the expected measurement structure before the first report arrives.
   const loaded = result ? 'report' in result ? result : null : { report: expectedReport, selection: pending }
+  const currentGuidance = guidance?.report === loaded?.report ? guidance : null
   return <section className="workflow-card workspace-report" aria-label="Participation report">
     <form className="workspace-form" onSubmit={event => { event.preventDefault(); run(dates, 'all') }}>
       <p>Reports use published shifts starting in the selected date range ({zone}).</p>
@@ -142,7 +177,17 @@ export function WorkspaceReports({ request, scope }: { request: (input: unknown)
           <div><dt>Attendance</dt><dd>{loaded.report.totals.attended} of {loaded.report.totals.confirmed} confirmed</dd></div>
           <div><dt>Approved service</dt><dd>{formatHours(loaded.report.totals.approvedMinutes)}</dd></div>
         </dl>
-        <Button variant="secondary" size="compact" onClick={() => downloadReport(loaded.report, loaded.selection)}>Download CSV</Button>
+        <div className="live-actions">
+          <Button variant="secondary" size="compact" onClick={() => downloadReport(loaded.report, loaded.selection)}>Download CSV</Button>
+          <Button variant="secondary" size="compact" aria-disabled={currentGuidance?.state === 'loading'}
+            onClick={() => void explain(loaded.report, loaded.selection)}>Explain follow-up</Button>
+        </div>
+        {currentGuidance && <div role="status">
+          {currentGuidance.state === 'loading' ? <p>Finding a follow-up priority…</p> : <>
+            <h3>{currentGuidance.source === 'ai' ? 'AI-selected priority' : 'Suggested follow-up'}</h3>
+            <p>{currentGuidance.priority ? followUpCopy[currentGuidance.priority] : 'No follow-up is flagged for this date range.'}</p>
+          </>}
+        </div>}
         <p>{followUp(loaded.report.totals) || 'No hours awaiting review, missing checkouts on ended shifts, or recorded no-shows.'}</p>
         {loaded.report.shifts.length === 0 ? <EmptyState material="solid" align="start" title={loaded.selection.filter === 'attention'
           ? 'No shifts need attention in this date range' : 'No published shifts in this date range'} /> :

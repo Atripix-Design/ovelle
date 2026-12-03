@@ -56,6 +56,7 @@ const specs:Record<string,Spec>={
   hours:{path:'/organizations/:organizationId/volunteer-hours',method:'GET',query:scoped,optionalQuery:['cursor']},
   hoursHistory:{path:'/organizations/:organizationId/volunteer-hours/:submissionId/history',method:'GET',query:scoped,optionalQuery:['cursor']},
   corrections:{path:'/organizations/:organizationId/volunteer-corrections',method:'GET',query:scoped,optionalQuery:['cursor']},
+  participationExplanation:{path:'/organizations/:organizationId/volunteer-participation-report/explain',method:'POST',body:[...scoped,'from','until']},
   participationReport:{path:'/organizations/:organizationId/volunteer-participation-report',method:'GET',query:[...scoped,'from','until','filter']},
   serviceHistory:{path:'/organizations/:organizationId/volunteer-service-history',method:'GET',query:scoped,optionalQuery:['personId','cursor']},
   volunteers:{path:'/organizations/:organizationId/volunteers',method:'GET',query:scoped,optionalQuery:['cursor']},
@@ -196,7 +197,7 @@ export function createWorkflowService(options:{origin:string;openApproval:Approv
     const input=value as Record<string,unknown>,operation=input.operation
     if(typeof operation!=='string' || !Object.hasOwn(specs,operation))throw invalid()
     const spec=specs[operation],pathKeys=[...spec.path.matchAll(/:([A-Za-z]+)/g)].map(match=>match[1])
-    const needsIdempotency=spec.method!=='GET' && operation!=='searchVolunteers'
+    const needsIdempotency=spec.method!=='GET' && !['searchVolunteers','participationExplanation'].includes(operation)
     const required=[...pathKeys,...(spec.query??[]),...(spec.body??[]),...(needsIdempotency?['idempotencyKey']:[])]
     const allowed=new Set(['operation',...required,...(spec.optionalQuery??[]),...(spec.optionalBody??[])])
     if(Object.keys(input).some(k=>!allowed.has(k)) || required.some(k=>!Object.hasOwn(input,k) || input[k]===undefined))throw invalid()

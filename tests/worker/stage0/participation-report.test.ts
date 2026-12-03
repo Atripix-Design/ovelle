@@ -1,7 +1,8 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { handleOrganizationRequest } from '../../../src/cloudflare/stage0/access/routes'
 import { issueSession } from '../../../src/cloudflare/stage0/auth/sessions'
 import { databaseFixture } from './database'
+import { reportExplanationRuntime } from '../../../src/cloudflare/stage0/volunteer/report-explanation-runtime'
 
 it('reports exact totals across a local DST day with live coordinator scope and the current hours decision', async () => {
   const fixture = await databaseFixture()
@@ -100,6 +101,48 @@ it('reports exact totals across a local DST day with live coordinator scope and 
   expect(bounded.totals).toMatchObject({ shifts: 53, confirmed: 6, approvedMinutes: 95 })
   expect(bounded.matchingShifts).toBe(53)
   expect(bounded.shifts).toHaveLength(50)
+  const explanationUrl = fixture.ctx.config.origin + '/api/v1/organizations/org-a/volunteer-participation-report/explain'
+  const input = { programId: 'a1', locationId: 'ax', from: start, until }
+  const ai = vi.fn(async (_model: string, _payload: { messages: { role: string; content: string }[] }): Promise<unknown> =>
+    ({ response: { priority: 'awaitingReview' } }))
+  const rate = vi.fn(async () => ({ success: true }))
+  const bindings = { APP_ENV: 'development', REPORT_AI_ENABLED: 'true', REPORT_AI: { run: ai }, REPORT_AI_RATE_LIMIT: { limit: rate } }
+  const provider = reportExplanationRuntime(bindings, 'development')
+  expect(provider).toBeDefined()
+  function explain(body: object = input, selected = provider, token = coordinator.token) {
+    return handleOrganizationRequest(fixture.ctx, new Request(explanationUrl, {
+      method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }), 'desktop', selected)
+  }
+  const disabled = reportExplanationRuntime({ ...bindings, REPORT_AI_ENABLED: 'false' }, 'development')
+  expect(disabled).toBeUndefined()
+  expect(reportExplanationRuntime(bindings, 'production')).toBeUndefined()
+  expect(reportExplanationRuntime({ ...bindings, REPORT_AI_RATE_LIMIT: null }, 'development')).toBeUndefined()
+  const offline = await handleOrganizationRequest(fixture.ctx, new Request(explanationUrl, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + coordinator.token, 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+  }), 'desktop')
+  expect(await offline.json()).toEqual({ source: 'rules', priority: 'openCheckouts' })
+  expect(ai).not.toHaveBeenCalled()
+  expect((await explain({ ...input, name: 'Example Volunteer', contactEmail: 'example@example.test', shiftId: 'private' })).status).toBe(400)
+  expect((await explain(input, provider, outside.token)).status).toBe(404)
+  expect(rate).not.toHaveBeenCalled()
+  expect(ai).not.toHaveBeenCalled()
+
+  expect(await (await explain()).json()).toEqual({ source: 'ai', priority: 'awaitingReview' })
+  expect(ai).toHaveBeenCalledTimes(1)
+  expect(ai.mock.calls[0][0]).toBe('@cf/meta/llama-3.2-3b-instruct')
+  expect(ai.mock.calls[0][1].messages.filter(message => message.role === 'user')).toEqual([
+    { role: 'user', content: '{"openCheckouts":1,"awaitingReview":1,"noShows":1}' },
+  ])
+  ai.mockResolvedValueOnce({ response: { priority: 'awaitingReview', extra: 'untrusted provider copy' } })
+  expect(await (await explain()).json()).toEqual({ source: 'rules', priority: 'openCheckouts' })
+  ai.mockResolvedValueOnce({ response: 'invalid json' })
+  expect(await (await explain()).json()).toEqual({ source: 'rules', priority: 'openCheckouts' })
+  rate.mockResolvedValueOnce({ success: false })
+  expect(await (await explain()).json()).toEqual({ source: 'rules', priority: 'openCheckouts' })
+  expect(ai).toHaveBeenCalledTimes(3)
+  expect((await (await send(coordinator.token)).json() as typeof body).totals).toEqual(bounded.totals)
+
   await execute("UPDATE organization_memberships SET state='revoked',version=version+1 WHERE id='md-a'").run()
   expect((await send(coordinator.token)).status).toBe(404)
 })
