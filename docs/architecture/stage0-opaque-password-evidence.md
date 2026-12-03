@@ -152,3 +152,17 @@ rehearsal route was then disabled and its absence verified; the separate databas
 was retained. This checks hosted composition and prelogin only. It does not
 exercise signup, login, real Turnstile, email delivery, sustained load, or
 production data and is not evidence that production authentication is active.
+
+Separate hosted rehearsals exercised a synthetic signup, password login and
+password reset against the migrated rehearsal database. Reset invalidated the
+previous session, and the replacement password authenticated successfully.
+Email was captured in the rehearsal database and Turnstile verification was
+simulated; neither exercised a real inbox or challenge.
+
+Another rehearsal used a pre-created synthetic desktop session to create an
+organization, volunteer, shift and role, publish and assign the shift, record
+attendance, and submit and approve service hours. A second synthetic account
+received HTTP 404 when attempting to read that organization. The test routes
+were disabled and checked afterward; the rehearsal database was retained and
+its foreign-key check reported no violations. These tests did not use production
+records or prove a live account-to-desktop journey.
