@@ -15,7 +15,7 @@
 .readme-markdown pre { overflow:auto; padding:18px; border-radius:12px; background:var(--ov-surface-subtle); font-size:13px; line-height:1.55; }
 .readme-markdown code { font-size:.9em; }
 .readme-markdown table { display:block; max-width:100%; overflow-x:auto; border-collapse:collapse; font-size:14px; }
-.readme-markdown th, .readme-markdown td { padding:12px; border:1px solid var(--ov-border-default); vertical-align:top; text-align:left; }
+.readme-markdown th, .readme-markdown td { min-width:10rem; padding:12px; border:1px solid var(--ov-border-default); vertical-align:top; text-align:left; overflow-wrap:normal; }
 .readme-markdown th { color:var(--ov-text-brand); background:var(--ov-surface-subtle); }
 .readme-markdown img, .readme-markdown video { display:block; max-width:100%; height:auto; border-radius:12px; }
 .readme-markdown video { width:100%; background:#0b1926; }
