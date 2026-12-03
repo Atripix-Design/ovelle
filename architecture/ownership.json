@@ -131,6 +131,8 @@
         "src/cloudflare/stage0/auth/oidc/cookies.ts",
         "src/cloudflare/worker.ts",
         "src/cloudflare/worker-development.ts",
+        "src/cloudflare/worker-hosted.ts",
+        "src/cloudflare/worker-production.ts",
         "src/cloudflare/stage0/auth/saml/form.ts"
       ]
     },
@@ -273,7 +275,9 @@
       "id": "public-worker",
       "roots": [
         "src/cloudflare/worker.ts",
-        "src/cloudflare/worker-development.ts"
+        "src/cloudflare/worker-development.ts",
+        "src/cloudflare/worker-hosted.ts",
+        "src/cloudflare/worker-production.ts"
       ],
       "allowed": [
         "backend",
