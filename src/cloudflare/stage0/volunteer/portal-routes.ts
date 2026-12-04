@@ -1,9 +1,10 @@
+import { requestGroupRelease } from './group-booking-changes'
 import { accommodationAccess, accommodationVolunteers, listAccommodations, listOwnAccommodations, requestAccommodation, respondToAccommodation, setAccommodationReviewer } from './accommodations'
 import { manageSupport, openVolunteerSupport, recordStaffSupport, replyToSupport, staffSupportQueue, supportDetail, volunteerSupportHome } from './support'
 import { listOwnAvailability, saveOwnAvailability } from './availability'
 import { getIncident, incidentAccess, listIncidentReportDestinations, listIncidents, reviewIncident, setIncidentReviewer, submitIncidentReport } from './incidents'
 import { listLedGroupBookings } from './group-bookings'
-import { previewGroupSignup, requestGroupRelease, requestGroupSignup } from './group-signup'
+import { previewGroupSignup, requestGroupSignup } from './group-signup'
 import { applyForOpportunity, getOwnApplications, getRecruitmentReview, listPublicOpportunities, saveRecruitmentForm, setRecruitmentListing } from './recruitment'
 import { authenticateRequest } from '../auth/http'
 import type { Principal, RequestContext } from '../contracts'
@@ -84,8 +85,7 @@ export async function handleVolunteerPortal(ctx: RequestContext, request: Reques
   if (native) return authResponse(ctx, await createPortalInvite(command, segment(native[1]), body), 201)
   if (hours) return authResponse(ctx, await submitPortalHours(command, segment(hours[1]), body), 201)
   if (release) {
-    exactObject(body, [], true)
-    return authResponse(ctx, await requestGroupRelease(command, segment(release[1])))
+    return authResponse(ctx, await requestGroupRelease(command, segment(release[1]), body))
   }
   const { token } = exactObject(body, ['token'], true)
   if (groupSignup) return authResponse(ctx, await (groupSignup[1] === 'request' ? requestGroupSignup : previewGroupSignup)(command, token))

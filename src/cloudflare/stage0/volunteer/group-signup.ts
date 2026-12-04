@@ -32,9 +32,7 @@ export function groupSignupProjection(now: string) {
       ORDER BY a.created_at,a.id LIMIT 100)), '[]') AS applicants`
 }
 
-export const groupReleaseRequested = `(g.released_at IS NULL AND g.held_places>0 AND EXISTS(
-  SELECT 1 FROM volunteer_group_release_requests q WHERE q.organization_id=g.organization_id
-    AND q.booking_id=g.id AND q.account_id=g.leader_account_id)) AS releaseRequested`
+
 
 function tokenDigest(token: unknown) {
   if (typeof token !== 'string' || !secretPattern.test(token)) throw new Stage0Error('invalid_input')
@@ -173,25 +171,4 @@ export async function prepareGroupSignupAdmission(ctx: CommandContext, b: Bindin
     ctx.db.prepare(`UPDATE volunteer_group_signup_requests SET placement_id=? WHERE organization_id=? AND booking_id=? AND id=?`)
       .bind(placementId, organizationId, bookingId, applicantId),
   ] }
-}
-
-export async function requestGroupRelease(ctx: CommandContext, bookingId: string) {
-  const now = ctx.clock.now()
-  const session = liveSessionCondition(ctx.principal, now)
-  const booking = await ctx.db.prepare(`SELECT g.organization_id AS organizationId FROM volunteer_group_bookings g
-    JOIN accounts account ON account.id=g.leader_account_id
-    WHERE g.id=? AND account.id=? AND ${activeApplicant} AND (${session.sql})`)
-    .bind(bookingId, ctx.principal.accountId, ...session.values).first<{ organizationId: string }>()
-  if (!booking) throw new Stage0Error('not_found')
-  const eligible = `EXISTS(SELECT 1 FROM volunteer_group_bookings g
-    JOIN accounts account ON account.id=g.leader_account_id
-    JOIN volunteer_occurrences o ON o.organization_id=g.organization_id AND o.id=g.occurrence_id
-    WHERE g.organization_id=? AND g.id=? AND account.id=? AND ${activeApplicant}
-      AND g.released_at IS NULL AND g.held_places>0 AND o.status='published' AND o.starts_at>?)`
-  await guardedBatch(ctx, `(${session.sql}) AND ${eligible}`,
-    [...session.values, booking.organizationId, bookingId, ctx.principal.accountId, now], [
-      ctx.db.prepare(`INSERT INTO volunteer_group_release_requests(organization_id,booking_id,account_id,requested_at)
-        VALUES(?,?,?,?) ON CONFLICT DO NOTHING`).bind(booking.organizationId, bookingId, ctx.principal.accountId, now),
-    ])
-  return { requested: true }
 }

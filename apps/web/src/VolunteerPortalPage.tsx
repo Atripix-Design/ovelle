@@ -98,6 +98,7 @@ export default function VolunteerPortalPage() {
   const groupToken = signupLink?.kind === 'group' ? signupLink.token : null
   const [csrf, setCsrf] = useState<string|null|undefined>()
   const [groupSignup, setGroupSignup] = useState<GroupSignup|null>(null)
+  const releaseAttempts = useRef(new Map<string, { count: number; key: string }>())
   const [releasePending, setReleasePending] = useState<string|null>(null)
   const [releaseError, setReleaseError] = useState('')
   const [invitation, setInvitation] = useState<Invitation|null>(null)
@@ -196,13 +197,17 @@ export default function VolunteerPortalPage() {
       if (sequence === linkSequence.current) setLinkError('Your request could not be saved. Refresh shifts to check the link or contact the coordinator.')
     } finally { if (sequence === linkSequence.current) setJoining(false) }
   }
-  async function askForRelease(groupId: string) {
+  async function askForRelease(groupId: string, count: number) {
     if (!csrf || releasePending) return
     setReleasePending(groupId); setReleaseError('')
+    const previousAttempt = releaseAttempts.current.get(groupId)
+    const key = previousAttempt?.count === count ? previousAttempt.key : crypto.randomUUID()
+    releaseAttempts.current.set(groupId, { count, key })
     try {
-      await requestGroupRelease(csrf, groupId)
+      const { changeRequest } = await requestGroupRelease(csrf, groupId, count, key)
+      releaseAttempts.current.delete(groupId)
       setGroups(previous => previous && ({ ...previous, bookings: previous.bookings.map(group =>
-        group.id === groupId ? { ...group, releaseRequested: true } : group) }))
+        group.id === groupId ? { ...group, changeRequest } : group) }))
     } catch {
       setReleaseError('Your release request could not be saved. Refresh shifts and try again.')
     } finally { setReleasePending(null) }
@@ -268,17 +273,26 @@ export default function VolunteerPortalPage() {
           <h2 id="led-groups">Groups you lead</h2>
           {releaseError && <p role="alert">{releaseError}</p>}
           {groups.truncated && <p>Showing the 100 most recent bookings.</p>}
-          {groups.bookings.map(group => <section key={group.id} aria-label={group.name}>
-            <h3>{group.name}</h3>
-            <p>{group.organization} · {group.shift} · {group.role} · {formatVolunteerTime(group.startsAt, group.timeZone)}</p>
-            <p>{group.confirmedPlaces} confirmed · {group.heldPlaces} held</p>
-            {group.canRequestRelease && (group.releaseRequested ? <p role="status">Release requested. The coordinator can return the unused places.</p>
-              : <Button variant="secondary" disabled={releasePending !== null} onClick={() => void askForRelease(group.id)}>Ask to release unused places</Button>)}
-            {group.confirmedPlaces > group.members.length && <p>Showing the first 100 confirmed participants.</p>}
-            {!!group.members.length && <ul>{group.members.map((person, position) => <li key={`${person.name}:${position}`}>
-              {person.name} · {person.readiness === 'ready' ? 'Ready' : person.readiness === 'blocked' ? 'Needs coordinator review' : 'Requirements pending'}
-            </li>)}</ul>}
-          </section>)}
+          {groups.bookings.map(group => {
+            const change = group.changeRequest
+            const placeLabel = change?.requestedPlaces === 1 ? 'place' : 'places'
+            return <section key={group.id} aria-label={group.name}>
+              <h3>{group.name}</h3>
+              <p>{group.organization} · {group.shift} · {group.role} · {formatVolunteerTime(group.startsAt, group.timeZone)}</p>
+              <p>{group.confirmedPlaces} confirmed · {group.heldPlaces} held</p>
+              {change && <p role="status">
+                {change.outcome === 'pending' ? `Release requested for ${change.requestedPlaces} ${placeLabel}. Waiting for the coordinator.`
+                  : change.outcome === 'approved' ? `Release approved. ${change.requestedPlaces} ${placeLabel} returned to the shift.`
+                    : 'Release declined by the coordinator.'}
+              </p>}
+              {group.canRequestRelease && group.changeRequest?.outcome !== 'pending' &&
+                <Button variant="secondary" disabled={releasePending !== null} onClick={() => void askForRelease(group.id, group.heldPlaces)}>Ask to release unused places</Button>}
+              {group.confirmedPlaces > group.members.length && <p>Showing the first 100 confirmed participants.</p>}
+              {!!group.members.length && <ul>{group.members.map((person, position) => <li key={`${person.name}:${position}`}>
+                {person.name} · {person.readiness === 'ready' ? 'Ready' : person.readiness === 'blocked' ? 'Needs coordinator review' : 'Requirements pending'}
+              </li>)}</ul>}
+            </section>
+          })}
         </section>}
         {rows?.length === 0 && <p>You have no confirmed shifts. Open a private signup link from your coordinator to get started.</p>}
         {(rows ?? [sampleLayout]).map(row => <section key={row.id} aria-label={row.title} className="desktop-approval-account">

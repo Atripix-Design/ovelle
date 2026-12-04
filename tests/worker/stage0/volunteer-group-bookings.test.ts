@@ -301,3 +301,63 @@ it('keeps cutoff changes scoped to organization policy editors', async () => {
   expect(await (await call(policy, owner)).json()).toMatchObject({ cutoffMinutes: 60, version: 1 })
   expect(await (await call('/api/v1/organizations/org-b/group-signup-policy', outsider)).json()).toMatchObject({ cutoffMinutes: 0, version: 0 })
 })
+
+it('records both coordinator outcomes and returns only explicitly approved unused places once', async () => {
+  const booking = await reserve(3)
+  expect((await call(`${groups}/${booking}/leader`, owner, { ...scope, email: 'b@example.test' })).status).toBe(200)
+  expect((await call(`${groups}/${booking}/assign`, owner, { ...scope, personId: 'p1' })).status).toBe(201)
+  const ask = (actor: IssuedSession, count: number, key: string) => call(`${leaderPage}/${booking}/release-request`, actor, { expectedHeldPlaces: count }, key)
+  const requestKey = 'group-initial-release-request'
+  expect((await ask(other, 2, requestKey)).status).toBe(404)
+  expect((await ask(leader, 3, requestKey)).status).toBe(409)
+  const requests = await Promise.all([ask(leader, 2, requestKey), ask(leader, 2, requestKey)])
+  expect(requests.map(response => response.status)).toEqual([200, 200])
+  const first = await requests[0].json() as { changeRequest: { id: string } }
+  expect(await requests[1].json()).toEqual(first)
+  expect(await groupList(leader)).toMatchObject([{ heldPlaces: 2, confirmedPlaces: 1, changeRequest: { outcome: 'pending', requestedPlaces: 2 } }])
+  expect(await groupList(other)).toEqual([])
+  const choose = (actor: IssuedSession, changeId: string, decision: string, key?: string) =>
+    call(`${groups}/${booking}/release-decision`, actor, { ...scope, changeId, decision }, key)
+  const crossTenant = await issueSession(f.ctx, { accountId: 'b', method: 'passkey' }, 'desktop')
+  expect((await choose(leader, first.changeRequest.id, 'approved')).status).toBe(404)
+  expect((await choose(crossTenant, first.changeRequest.id, 'approved')).status).toBe(404)
+  expect((await call(`${groups}/${booking}/release`, owner, scope)).status).toBe(409)
+  expect((await choose(owner, first.changeRequest.id, 'declined')).status).toBe(200)
+  expect((await choose(owner, first.changeRequest.id, 'approved')).status).toBe(409)
+  expect(await (await ask(leader, 2, requestKey)).json()).toMatchObject({ changeRequest: { id: first.changeRequest.id, outcome: 'declined' } })
+  expect(await groupList(leader)).toMatchObject([{ heldPlaces: 2, confirmedPlaces: 1, changeRequest: { outcome: 'declined' } }])
+  const { changeRequest: second } = await (await ask(leader, 2, 'group-new-release-request')).json() as { changeRequest: { id: string } }
+  expect(second.id).not.toBe(first.changeRequest.id)
+  const approvals = await Promise.all([
+    choose(owner, second.id, 'approved', 'group-approve-repeat-key'),
+    choose(owner, second.id, 'approved', 'group-approve-repeat-key'),
+  ])
+  expect(approvals.map(response => response.status)).toEqual([200, 200])
+  expect(await groupList(leader)).toMatchObject([{ heldPlaces: 0, confirmedPlaces: 1, changeRequest: { outcome: 'approved', requestedPlaces: 2 } }])
+  const audit = await f.execute(`SELECT outcome,leader_account_id AS leader,coordinator_account_id AS coordinator
+    FROM volunteer_group_booking_changes WHERE booking_id=? ORDER BY rowid`, booking).all()
+  expect(audit.results).toEqual([{ outcome: 'declined', leader: 'b', coordinator: 'a' }, { outcome: 'approved', leader: 'b', coordinator: 'a' }])
+  expect(await f.execute("SELECT count(*) AS n FROM volunteer_group_booking_events WHERE booking_id=? AND kind='released'", booking).first('n')).toBe(1)
+  await expect(f.execute("UPDATE volunteer_group_booking_changes SET outcome='declined' WHERE id=?", second.id).run()).rejects.toThrow('volunteer_group_change_immutable')
+})
+
+it('rejects a stale approval and retires the pending request when the leader is revoked', async () => {
+  const booking = await reserve(2)
+  expect((await call(`${groups}/${booking}/leader`, owner, { ...scope, email: 'b@example.test' })).status).toBe(200)
+  const path = `${leaderPage}/${booking}/release-request`
+  const requested = await call(path, leader, { expectedHeldPlaces: 2 })
+  expect(requested.status).toBe(200)
+  const { changeRequest } = await requested.json() as { changeRequest: { id: string } }
+  expect((await call(`${groups}/${booking}/assign`, owner, { ...scope, personId: 'p1' })).status).toBe(201)
+  const approve = () => call(`${groups}/${booking}/release-decision`, owner, { ...scope, changeId: changeRequest.id, decision: 'approved' })
+  expect((await approve()).status).toBe(409)
+  expect(await groupList(leader)).toMatchObject([{ heldPlaces: 1, confirmedPlaces: 1, changeRequest: { outcome: 'pending' } }])
+  expect((await call(`${groups}/${booking}/leader`, owner, { ...scope, email: 'c@example.test' })).status).toBe(200)
+  expect((await call(path, leader, { expectedHeldPlaces: 1 })).status).toBe(404)
+  expect(await groupList(leader)).toEqual([])
+  expect(await groupList(other)).toMatchObject([{ heldPlaces: 1, changeRequest: null, releaseRequested: false }])
+  expect((await approve()).status).toBe(409)
+  expect(await f.execute('SELECT outcome FROM volunteer_group_booking_changes WHERE id=?', changeRequest.id).first('outcome')).toBe('declined')
+  f.advance(3 * hour)
+  expect(await groupList(other)).toEqual([])
+})

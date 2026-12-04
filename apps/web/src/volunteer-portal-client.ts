@@ -97,6 +97,7 @@ export function ownAvailability() {
 export function saveAvailability(csrf: string, input: Pick<OrganizationAvailability, 'organizationId' | 'revision' | 'settings'>) {
   return request<Pick<OrganizationAvailability, 'revision' | 'settings'>>('/availability', csrf, input)
 }
+export type GroupChange = { id: string; outcome: 'pending'|'approved'|'declined'; requestedPlaces: number }
 export type LedGroupBooking = {
   id: string
   name: string
@@ -106,7 +107,7 @@ export type LedGroupBooking = {
   startsAt: number
   timeZone: string
   canRequestRelease: boolean
-  releaseRequested: boolean
+  changeRequest: GroupChange | null
   heldPlaces: number
   confirmedPlaces: number
   members: { name: string; readiness: 'ready'|'pending'|'blocked' }[]
@@ -121,8 +122,8 @@ export function previewGroupSignup(csrf: string, token: string) {
 export function requestGroupSignup(csrf: string, token: string) {
   return request<{ status: 'requested'|'confirmed' }>('/group-signup/request', csrf, { token })
 }
-export function requestGroupRelease(csrf: string, bookingId: string) {
-  return request<{ requested: true }>(`/group-bookings/${encodeURIComponent(bookingId)}/release-request`, csrf, {})
+export function requestGroupRelease(csrf: string, bookingId: string, expectedHeldPlaces: number, key: string) {
+  return request<{ changeRequest: GroupChange }>(`/group-bookings/${encodeURIComponent(bookingId)}/release-request`, csrf, { expectedHeldPlaces }, key)
 }
 export function placementCalendarHref(id: string) {
   return `/api/v1/volunteer/placements/${encodeURIComponent(id)}/calendar`

@@ -4,7 +4,8 @@ import { useWorkspaceCommand, WorkspaceCommandError } from './useWorkspaceComman
 
 type Booking = {
   id: string; name: string; role: string; reservedPlaces: number; heldPlaces: number; confirmedPlaces: number
-  releasedAt: number | null; hasLeader: boolean; releaseRequested: boolean; signupLinkId: string | null; signupClosesAt?: number | null; newSignupClosesAt?: number; canIssueSignupLink?: boolean
+  releasedAt: number | null; hasLeader: boolean; releaseRequested: boolean
+  changeRequest?: { id: string; outcome: 'pending'|'approved'|'declined'; requestedPlaces: number } | null; signupLinkId: string | null; signupClosesAt?: number | null; newSignupClosesAt?: number; canIssueSignupLink?: boolean
   applicants: { id: string }[]
   members: { name: string; readiness: 'ready'|'pending'|'blocked' }[]
 }
@@ -83,6 +84,7 @@ export default function GroupBookingsPanel({ request, scope, occurrenceId, leade
     <Button variant="secondary" disabled={disabled} aria-expanded={opened} aria-controls={region}
       onClick={() => setOpened(!opened)}>Group bookings</Button>
     {opened && <div id={region}>
+      {!error && <Button variant="quiet" disabled={disabled} onClick={() => void load()}>Refresh bookings</Button>}
       {error && <><p role="alert">{error}</p><Button variant="quiet" disabled={disabled} onClick={() => void load()}>Reload bookings</Button></>}
       {notice && <p role="status">{notice}</p>}
       <WorkspaceCommandError error={commandError} retry={retry}/>
@@ -103,63 +105,78 @@ export default function GroupBookingsPanel({ request, scope, occurrenceId, leade
           </form>
           {view.bookings.length === 0 && <p>No groups have reserved places for this shift.</p>}
           {!!view.bookings.length && <p>Use Add volunteer in the roster to review requirements and assign eligible volunteers to a group place.</p>}
-          {view.bookings.map(booking => <section key={booking.id} className="workspace-form" aria-label={booking.name}>
-            <h3>{booking.name}</h3>
-            <p>{booking.role} · {booking.reservedPlaces} reserved · {booking.confirmedPlaces} assigned · {booking.heldPlaces} held</p>
-            {booking.confirmedPlaces > booking.members.length && <p>Showing the first 100 confirmed participants.</p>}
-            {!!booking.members.length && <ul>{booking.members.map((person, position) => <li key={`${person.name}:${position}`}>
-              {person.name} · {person.readiness === 'ready' ? 'Ready' : person.readiness === 'blocked' ? 'Needs review' : 'Pending'}
-            </li>)}</ul>}
-            {booking.releasedAt !== null && <p>Unused places released.</p>}
-            {booking.releasedAt === null && booking.heldPlaces > 0 && (
-              releaseFor === booking.id ? <div className="live-actions">
-                <p>Return {booking.heldPlaces} unused places to the shift? Existing assignments stay on the roster.</p>
-                <Button disabled={disabled} onClick={() => save('releaseGroupPlaces', { bookingId: booking.id }, () => {
-                  setReleaseFor(null); setNotice('Unused group places released.')
-                })}>Confirm release</Button>
-                <Button variant="quiet" disabled={disabled} onClick={() => setReleaseFor(null)}>Keep reservation</Button>
-              </div> : <Button variant="secondary" disabled={disabled} onClick={() => setReleaseFor(booking.id)}>Release unused places</Button>
-            )}
-            {booking.releaseRequested && <p role="status">The group leader asked to release unused places.</p>}
-            {leaderEnabled && booking.releasedAt === null && <>
-              {booking.signupLinkId ? <>
-                {booking.signupClosesAt && <p>Signup closes {new Date(booking.signupClosesAt).toLocaleString()} (device time).</p>}
-                {signupLink?.bookingId === booking.id && signupLink.id === booking.signupLinkId && <>
-                  <Field label="Group signup link" value={signupLink.url} readOnly onFocus={event => event.target.select()}/>
-                  <p>Share this link privately.</p>
-                </>}
-                <Button variant="secondary" disabled={disabled} onClick={() => save('revokeGroupSignupLink', {
-                  bookingId: booking.id, linkId: booking.signupLinkId,
-                }, () => {
-                  if (signupLink?.bookingId === booking.id) setSignupLink(null)
-                  setNotice('Group signup link revoked.')
-                })}>Revoke signup link</Button>
-              </> : booking.heldPlaces > 0 && (booking.canIssueSignupLink !== false ? <>
-                {booking.newSignupClosesAt && <p>A new link will close by {new Date(booking.newSignupClosesAt).toLocaleString()} (device time).</p>}
-                <Button variant="secondary" disabled={disabled} onClick={() => createSignupLink(booking.id)}>Create group signup link</Button>
-              </> : <p>The signup deadline has passed for this shift.</p>)}
-              {booking.applicants.length > 0 && <p>{booking.applicants.length} pending group {booking.applicants.length === 1 ? 'request' : 'requests'}. In Add volunteer, select the matching roster profile and review the group request before confirming.</p>}
-            </>}
-            {leaderEnabled && (leaderFor === booking.id ? <form onSubmit={event => {
-              event.preventDefault()
-              if (!email.trim()) return
-              save('changeGroupLeader', { bookingId: booking.id, email }, () => {
-                setLeaderFor(null); setEmail(''); setNotice('Group roster access updated.')
-              })
-            }}>
-              <Field label="Group leader’s verified email" type="email" value={email} maxLength={254}
-                onChange={event => setEmail(event.target.value)} disabled={disabled}/>
-              <p>The leader can see this group’s confirmed participants and readiness in My volunteer shifts.</p>
-              <Button type="submit" disabled={disabled || !email.trim()}>Grant roster access</Button>
-              <Button variant="quiet" disabled={disabled} onClick={() => { setLeaderFor(null); setEmail('') }}>Cancel</Button>
-            </form> : <div className="live-actions">
-              <Button variant="secondary" disabled={disabled} onClick={() => { setLeaderFor(booking.id); setEmail('') }}>
-                {booking.hasLeader ? 'Change group leader' : 'Appoint group leader'}
-              </Button>
-              {booking.hasLeader && <Button variant="quiet" disabled={disabled}
-                onClick={() => save('changeGroupLeader', { bookingId: booking.id, email: null }, () => setNotice('Group roster access removed.'))}>Remove leader access</Button>}
-            </div>)}
-          </section>)}
+          {view.bookings.map(booking => {
+            const change = booking.changeRequest
+            const placeLabel = change?.requestedPlaces === 1 ? 'place' : 'places'
+            return <section key={booking.id} className="workspace-form" aria-label={booking.name}>
+              <h3>{booking.name}</h3>
+              <p>{booking.role} · {booking.reservedPlaces} reserved · {booking.confirmedPlaces} assigned · {booking.heldPlaces} held</p>
+              {booking.confirmedPlaces > booking.members.length && <p>Showing the first 100 confirmed participants.</p>}
+              {!!booking.members.length && <ul>{booking.members.map((person, position) => <li key={`${person.name}:${position}`}>
+                {person.name} · {person.readiness === 'ready' ? 'Ready' : person.readiness === 'blocked' ? 'Needs review' : 'Pending'}
+              </li>)}</ul>}
+              {booking.releasedAt !== null && <p>Unused places released.</p>}
+              {booking.releasedAt === null && booking.heldPlaces > 0 && !booking.releaseRequested && (
+                releaseFor === booking.id ? <div className="live-actions">
+                  <p>Return {booking.heldPlaces} unused places to the shift? Existing assignments stay on the roster.</p>
+                  <Button disabled={disabled} onClick={() => save('releaseGroupPlaces', { bookingId: booking.id }, () => {
+                    setReleaseFor(null); setNotice('Unused group places released.')
+                  })}>Confirm release</Button>
+                  <Button variant="quiet" disabled={disabled} onClick={() => setReleaseFor(null)}>Keep reservation</Button>
+                </div> : <Button variant="secondary" disabled={disabled} onClick={() => setReleaseFor(booking.id)}>Release unused places</Button>
+              )}
+              {change?.outcome === 'pending' && <div className="live-actions">
+                <p>The group leader requested the release of {change.requestedPlaces} unused {placeLabel}.</p>
+                {booking.heldPlaces !== change.requestedPlaces && <p>The hold count changed. Decline this request so the leader can review the new count.</p>}
+                <Button disabled={disabled || booking.heldPlaces !== change.requestedPlaces}
+                  onClick={() => save('decideGroupRelease', { bookingId: booking.id, changeId: change.id, decision: 'approved' },
+                    () => setNotice('Group release approved.'))}>Approve release request</Button>
+                <Button variant="secondary" disabled={disabled} onClick={() => save('decideGroupRelease', {
+                  bookingId: booking.id, changeId: change.id, decision: 'declined',
+                }, () => setNotice('Group release declined.'))}>Decline release request</Button>
+              </div>}
+              {change?.outcome === 'approved' && <p>Release request approved.</p>}
+              {change?.outcome === 'declined' && <p>Release request declined.</p>}
+              {leaderEnabled && booking.releasedAt === null && <>
+                {booking.signupLinkId ? <>
+                  {booking.signupClosesAt && <p>Signup closes {new Date(booking.signupClosesAt).toLocaleString()} (device time).</p>}
+                  {signupLink?.bookingId === booking.id && signupLink.id === booking.signupLinkId && <>
+                    <Field label="Group signup link" value={signupLink.url} readOnly onFocus={event => event.target.select()}/>
+                    <p>Share this link privately.</p>
+                  </>}
+                  <Button variant="secondary" disabled={disabled} onClick={() => save('revokeGroupSignupLink', {
+                    bookingId: booking.id, linkId: booking.signupLinkId,
+                  }, () => {
+                    if (signupLink?.bookingId === booking.id) setSignupLink(null)
+                    setNotice('Group signup link revoked.')
+                  })}>Revoke signup link</Button>
+                </> : booking.heldPlaces > 0 && (booking.canIssueSignupLink !== false ? <>
+                  {booking.newSignupClosesAt && <p>A new link will close by {new Date(booking.newSignupClosesAt).toLocaleString()} (device time).</p>}
+                  <Button variant="secondary" disabled={disabled} onClick={() => createSignupLink(booking.id)}>Create group signup link</Button>
+                </> : <p>The signup deadline has passed for this shift.</p>)}
+                {booking.applicants.length > 0 && <p>{booking.applicants.length} pending group {booking.applicants.length === 1 ? 'request' : 'requests'}. In Add volunteer, select the matching roster profile and review the group request before confirming.</p>}
+              </>}
+              {leaderEnabled && (leaderFor === booking.id ? <form onSubmit={event => {
+                event.preventDefault()
+                if (!email.trim()) return
+                save('changeGroupLeader', { bookingId: booking.id, email }, () => {
+                  setLeaderFor(null); setEmail(''); setNotice('Group roster access updated.')
+                })
+              }}>
+                <Field label="Group leader’s verified email" type="email" value={email} maxLength={254}
+                  onChange={event => setEmail(event.target.value)} disabled={disabled}/>
+                <p>The leader can see this group’s confirmed participants and readiness in My volunteer shifts.</p>
+                <Button type="submit" disabled={disabled || !email.trim()}>Grant roster access</Button>
+                <Button variant="quiet" disabled={disabled} onClick={() => { setLeaderFor(null); setEmail('') }}>Cancel</Button>
+              </form> : <div className="live-actions">
+                <Button variant="secondary" disabled={disabled} onClick={() => { setLeaderFor(booking.id); setEmail('') }}>
+                  {booking.hasLeader ? 'Change group leader' : 'Appoint group leader'}
+                </Button>
+                {booking.hasLeader && <Button variant="quiet" disabled={disabled}
+                  onClick={() => save('changeGroupLeader', { bookingId: booking.id, email: null }, () => setNotice('Group roster access removed.'))}>Remove leader access</Button>}
+              </div>)}
+            </section>
+          })}
           {view.truncated && <p>Showing the first 100 bookings for this shift.</p>}
         </>}
       </LoadingBoundary>

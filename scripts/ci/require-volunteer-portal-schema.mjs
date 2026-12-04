@@ -20,6 +20,7 @@ const migrations = [
   '0044_volunteer_accommodations.sql',
   '0045_volunteer_support.sql',
   '0048_volunteer_replacement_links.sql',
+  '0050_volunteer_group_change_requests.sql',
 ]
 const recruitmentTables = ['volunteer_recruitment_listings', 'volunteer_recruitment_applications']
 const noticeTable = 'volunteer_placement_notices'
@@ -38,11 +39,13 @@ const tables = [
   'volunteer_intake_forms', 'volunteer_intake_responses',
   'volunteer_availability',
   'volunteer_replacement_links',
+  'volunteer_group_booking_changes',
   'volunteer_support_requests', 'volunteer_support_updates',
   'incident_reviewer_events', 'incident_reports', 'incident_reviews',
   'accommodation_reviewer_events', 'accommodation_requests', 'accommodation_responses',
 ]
 const triggers = [
+  'volunteer_group_change_transition', 'volunteer_group_change_no_delete',
   'volunteer_replacement_link_matches_offer', 'volunteer_replacement_link_no_update', 'volunteer_replacement_link_no_delete',
   'volunteer_support_request_no_update', 'volunteer_support_request_no_delete',
   'volunteer_support_update_no_update', 'volunteer_support_update_no_delete',
@@ -62,7 +65,7 @@ const triggers = [
   'volunteer_intake_form_no_update', 'volunteer_intake_form_no_delete',
   'volunteer_intake_response_no_update', 'volunteer_intake_response_no_delete',
 ]
-const groupSignupIndexes = ['volunteer_group_signup_booking', 'volunteer_group_signup_pending']
+const groupBookingIndexes = ['volunteer_group_one_pending_change', 'volunteer_group_change_request_key', 'volunteer_group_signup_booking', 'volunteer_group_signup_pending']
 const views = ['volunteer_group_holds', 'volunteer_email_recipients',
   'volunteer_recognition_accounts', 'volunteer_recognition_recipients', 'volunteer_recognition_approved', 'volunteer_availability_links', 'incident_current_reviewers', 'incident_eligible_reviewers', 'accommodation_current_reviewers']
 const indexes = ['volunteer_portal_assignment', 'volunteer_portal_one_pending', 'volunteer_portal_account', 'volunteer_portal_account_placement']
@@ -72,7 +75,7 @@ const recognitionIndexes = ['volunteer_recognition_milestone', 'volunteer_recogn
 const columns = ['token_digest', 'contact_proof', 'issuer_membership_id', 'issuer_membership_version', 'account_id', 'assignment_id']
 const documentRequirements = ['volunteer_document_versions_scope', 'document-content', 'document-review-primary-key']
 const required = [
-  ...documentRequirements, ...migrations, ...tables, ...indexes, ...groupSignupIndexes, ...columns, ...triggers, ...views, ...emailIndexes, eventIndex, ...recognitionIndexes,
+  ...documentRequirements, ...migrations, ...tables, ...indexes, ...groupBookingIndexes, ...columns, ...triggers, ...views, ...emailIndexes, eventIndex, ...recognitionIndexes,
   'application-primary-key', 'volunteer_recruitment_account', 'notice-primary-key', 'group-signup-cutoff',
   'participation_assistant_turns_month', 'assistant-turn-primary-key',
   'intake-form-primary-key', 'intake-response-primary-key',
@@ -106,7 +109,7 @@ WHERE CASE
   WHEN required.value IN (${quoted(indexes)}) THEN EXISTS
     (SELECT 1 FROM pragma_index_list('${table}') WHERE name=required.value AND partial=1
       AND "unique"=(required.value <> 'volunteer_portal_account'))
-  WHEN required.value IN (${quoted(groupSignupIndexes)}) THEN EXISTS
+  WHEN required.value IN (${quoted(groupBookingIndexes)}) THEN EXISTS
     (SELECT 1 FROM sqlite_master WHERE type='index' AND name=required.value)
   WHEN required.value IN (${quoted(columns)}) THEN EXISTS
     (SELECT 1 FROM pragma_table_info('${table}') WHERE name=required.value)
