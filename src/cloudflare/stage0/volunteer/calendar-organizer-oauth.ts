@@ -1,20 +1,26 @@
+import type { CustomFetch } from 'openid-client'
+import { exchangeVerifiedOidcGrant } from '../auth/oidc/protocol'
 import { randomSecret, secretDigest, secretMac, secretPattern } from '../auth/secrets'
 import type { Principal, RequestContext } from '../contracts'
 import { encodeBase64Url } from '../domain/base64url'
 import { Stage0Error } from '../errors'
 import type { CalendarProvider } from './calendar-invitation-provider'
+import { isCalendarGrantToken, openCalendarGrant, sealCalendarGrant, type CalendarGrantVault } from './calendar-organizer-vault'
 
 const lifetime = 300_000
 const authorizationEndpoints = {
   google: 'https://accounts.google.com/o/oauth2/v2/auth',
   microsoft: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
 } as const
-const scopes = {
-  google: 'openid https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events.owned',
-  microsoft: 'openid profile offline_access https://graph.microsoft.com/Calendars.ReadWrite',
+const calendarScopes = {
+  google: ['https://www.googleapis.com/auth/calendar.calendarlist.readonly', 'https://www.googleapis.com/auth/calendar.events.owned'],
+  microsoft: ['https://graph.microsoft.com/Calendars.ReadWrite'],
 } as const
+const additionalScopes = { google: 'openid', microsoft: 'openid profile offline_access' } as const
 
 type Settings = Readonly<{ provider: CalendarProvider; clientId: string; version: number }>
+type GrantSettings = Settings & Readonly<{ vault: CalendarGrantVault }>
+type ExchangeSettings = GrantSettings & Readonly<{ clientSecret: string; fetcher?: CustomFetch }>
 type Initiator = { organizationId: string; accountId: string }
 type ClaimedCalendarAuthorization = Readonly<Initiator & {
   provider: CalendarProvider
@@ -58,14 +64,18 @@ export async function beginCalendarOrganizerOAuth(ctx: RequestContext, principal
   const hashed = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
   const authorization = new URL(authorizationEndpoints[settings.provider])
   authorization.search = new URLSearchParams({
-    response_type: 'code', client_id: settings.clientId, redirect_uri: callback, scope: scopes[settings.provider], state, nonce,
+    response_type: 'code', client_id: settings.clientId, redirect_uri: callback,
+    scope: [additionalScopes[settings.provider], ...calendarScopes[settings.provider]].join(' '), state, nonce,
     code_challenge_method: 'S256', code_challenge: encodeBase64Url(new Uint8Array(hashed)),
     ...(settings.provider === 'google' ? { access_type: 'offline', prompt: 'select_account consent' } : { prompt: 'select_account' }),
   }).toString()
   const now = ctx.clock.now()
-  const results = await ctx.db.batch([
+  const [, , created] = await ctx.db.batch([
+    ctx.db.prepare(`DELETE FROM volunteer_calendar_pending_grants WHERE id IN (
+      SELECT id FROM volunteer_calendar_pending_grants WHERE expires_at<=? LIMIT 100)`).bind(now),
     ctx.db.prepare(`DELETE FROM volunteer_calendar_oauth_transactions WHERE state_digest IN (
-      SELECT state_digest FROM volunteer_calendar_oauth_transactions WHERE expires_at<=? LIMIT 100)`).bind(now),
+      SELECT t.state_digest FROM volunteer_calendar_oauth_transactions t WHERE t.expires_at<=?
+        AND NOT EXISTS(SELECT 1 FROM volunteer_calendar_pending_grants p WHERE p.state_digest=t.state_digest) LIMIT 100)`).bind(now),
     ctx.db.prepare(`INSERT INTO volunteer_calendar_oauth_transactions
       (state_digest,binding_digest,organization_id,organization_version,account_id,session_id,provider,client_id,
         configuration_version,callback_uri,created_at,expires_at)
@@ -74,7 +84,7 @@ export async function beginCalendarOrganizerOAuth(ctx: RequestContext, principal
       RETURNING organization_id`).bind(stateDigest, now, now - lifetime, bindingDigest, settings.provider, settings.clientId,
       settings.version, callback, now + lifetime, organizationId, principal.accountId, principal.sessionId),
   ])
-  if (!results[1].results.length) throw new Stage0Error('forbidden')
+  if (!created.results.length) throw new Stage0Error('forbidden')
   return { authorizationUrl: authorization.href, browserBinding }
 }
 
@@ -114,5 +124,104 @@ export async function recheckCalendarOrganizerOAuth(ctx: RequestContext, setting
     WHERE t.state_digest=?1 AND t.claimed_at<=?2 AND t.expires_at>?2 AND t.provider=?4
       AND t.client_id=?5 AND t.configuration_version=?6 AND t.callback_uri=?7 AND ${stillOwner}`)
     .bind(held.stateDigest, now, now - lifetime, settings.provider, settings.clientId, settings.version, callbackUri(ctx, settings)).first()
+  if (!row) throw new Stage0Error('unauthenticated')
+}
+
+type Identity = { identityId: string; identityVersion: number; identityConnectionVersion: number }
+const trustedIdentity = `i.account_id=t.account_id AND i.provider=t.provider AND i.protocol='oidc' AND i.client_id=t.client_id`
+const identitySnapshot = `i.id=p.identity_id AND i.version=p.identity_version AND i.connection_version=p.identity_connection_version`
+
+function grantSelectors(ctx: RequestContext, settings: Settings, initiator: Initiator, identity: Identity, id: string, stateDigest: string, expiresAt: number) {
+  return [ctx.config.environment, callbackUri(ctx, settings), settings.clientId, settings.version,
+    initiator.organizationId, initiator.accountId, identity.identityId, identity.identityVersion, identity.identityConnectionVersion, id, stateDigest, expiresAt]
+}
+
+function hasCalendarScopes(provider: CalendarProvider, scopes: unknown) {
+  if (typeof scopes !== 'string' || !scopes || scopes.length > 4096) return false
+  const values = new Set(scopes.split(/\s+/u).map(scope => decodeURIComponent(scope)))
+  if (provider === 'google') return calendarScopes.google.every(scope => values.has(scope))
+  const normalized = new Set(Array.from(values, scope => scope.toLowerCase()))
+  return normalized.has(calendarScopes.microsoft[0].toLowerCase()) || normalized.has('calendars.readwrite')
+}
+
+/** Validate the claimed callback with the existing pinned OIDC verifier.
+ * A provider login can only prove the exact identity already linked to the
+ * initiating owner and OAuth client. Never link accounts from this callback. */
+export async function completeCalendarOrganizerOAuth(ctx: RequestContext, settings: ExchangeSettings, callback: URL, browserBinding: string) {
+  const response = new URL(callback.href)
+  const claim = await claimCalendarOrganizerOAuth(ctx, settings, response, browserBinding)
+  const startedAt = ctx.clock.now()
+  const { claims: identity, tokens, tenantId } = await exchangeVerifiedOidcGrant(ctx, settings, {
+    state: response.searchParams.get('state')!, nonce: claim.nonce, verifier: claim.verifier,
+  }, response, undefined, settings.fetcher)
+  const token = { accessToken: tokens.access_token, refreshToken: tokens.refresh_token }
+  const expiresIn = tokens.expires_in
+  let granted: boolean
+  try { granted = hasCalendarScopes(settings.provider, tokens.scope) } catch { granted = false }
+  if (!isCalendarGrantToken(token) || tokens.token_type !== 'bearer' || !granted || typeof expiresIn !== 'number' || !Number.isSafeInteger(expiresIn)
+    || expiresIn < 1 || expiresIn > 86_400) throw new Stage0Error('forbidden')
+
+  const linked = await ctx.db.prepare(`SELECT id AS identityId,version AS identityVersion,connection_version AS identityConnectionVersion
+    FROM stage0_trusted_identities WHERE account_id=? AND provider=? AND protocol='oidc' AND client_id=?
+      AND issuer=? AND subject=? AND tenant_id IS ? ORDER BY id LIMIT 1`)
+    .bind(claim.accountId, claim.provider, settings.clientId, identity.iss, identity.sub, tenantId).first<Identity>()
+  if (!linked) throw new Stage0Error('forbidden')
+
+  const { stateDigest } = claims.get(claim)!
+  const id = randomSecret()
+  const expiry = await ctx.db.prepare('SELECT expires_at FROM volunteer_calendar_oauth_transactions WHERE state_digest=?')
+    .bind(stateDigest).first<number>('expires_at')
+  if (expiry === null) throw new Stage0Error('unauthenticated')
+  const expiresAt = Math.min(expiry, startedAt + expiresIn * 1000)
+  const encrypted = await sealCalendarGrant(token, settings.vault, grantSelectors(ctx, settings, claim, linked, id, stateDigest, expiresAt))
+  const now = ctx.clock.now()
+  const saved = await ctx.db.prepare(`INSERT INTO volunteer_calendar_pending_grants
+      (id,state_digest,identity_id,identity_version,identity_connection_version,key_version,ciphertext,created_at,expires_at)
+    SELECT ?4,t.state_digest,i.id,i.version,i.connection_version,?5,?6,?2,?7
+    FROM volunteer_calendar_oauth_transactions t JOIN stage0_trusted_identities i ON ${trustedIdentity}
+    WHERE t.state_digest=?1 AND t.claimed_at<=?2 AND t.expires_at>=?7 AND ?7>?2 AND ${stillOwner}
+      AND i.id=?8 AND i.version=?9 AND i.connection_version=?10
+    ON CONFLICT(state_digest) DO NOTHING RETURNING id`).bind(stateDigest, now, now - lifetime, id, settings.vault.keyVersion,
+    encrypted, expiresAt, linked.identityId, linked.identityVersion, linked.identityConnectionVersion).first()
+  if (!saved) throw new Stage0Error('unauthenticated')
+  return { grantId: id, expiresAt }
+}
+
+type PendingGrant = Initiator & Identity & { ciphertext: string; stateDigest: string; expiresAt: number }
+const pending = `SELECT t.organization_id AS organizationId,t.account_id AS accountId,p.identity_id AS identityId,
+    p.identity_version AS identityVersion,p.identity_connection_version AS identityConnectionVersion,
+    p.ciphertext,p.state_digest AS stateDigest,p.expires_at AS expiresAt
+  FROM volunteer_calendar_pending_grants p JOIN volunteer_calendar_oauth_transactions t ON t.state_digest=p.state_digest
+  JOIN stage0_trusted_identities i ON ${trustedIdentity} AND ${identitySnapshot}
+  WHERE p.id=?1 AND p.created_at<=?2 AND p.expires_at>?2 AND p.revoked_at IS NULL AND p.key_version=?4
+    AND t.organization_id=?5 AND t.account_id=?6 AND t.session_id=?7
+    AND t.provider=?8 AND t.client_id=?9 AND t.configuration_version=?10 AND t.callback_uri=?11 AND ${stillOwner}`
+
+/** Server-only read for listing calendars. The refresh credential is reserved
+ * for the eventual guarded installation after explicit calendar selection. */
+export async function calendarOrganizerPendingAccess(ctx: RequestContext, principal: Principal, organizationId: string, settings: GrantSettings, grantId: string) {
+  if (principal.transport !== 'browser' || !secretPattern.test(grantId)) throw new Stage0Error('unauthenticated')
+  const load = () => {
+    const now = ctx.clock.now()
+    return ctx.db.prepare(pending).bind(grantId, now, now - lifetime, settings.vault.keyVersion, organizationId,
+      principal.accountId, principal.sessionId, settings.provider, settings.clientId, settings.version, callbackUri(ctx, settings)).first<PendingGrant>()
+  }
+  const row = await load()
+  if (!row) throw new Stage0Error('unauthenticated')
+  const token = await openCalendarGrant(row.ciphertext, settings.vault, grantSelectors(ctx, settings, row, row, grantId, row.stateDigest, row.expiresAt))
+  if (!(await load())) throw new Stage0Error('unauthenticated')
+  return token.accessToken
+}
+
+/** Discard a pending choice and its ciphertext. The initiating owner continues
+ * to be able to discard it if the upstream linked identity has been disabled. */
+export async function revokeCalendarOrganizerPendingGrant(ctx: RequestContext, principal: Principal, organizationId: string, grantId: string) {
+  if (principal.transport !== 'browser' || !secretPattern.test(grantId)) throw new Stage0Error('unauthenticated')
+  const now = ctx.clock.now()
+  const row = await ctx.db.prepare(`UPDATE volunteer_calendar_pending_grants AS p SET revoked_at=?2,ciphertext=NULL
+    WHERE p.id=?1 AND p.created_at<=?2 AND p.expires_at>?2 AND p.revoked_at IS NULL
+      AND EXISTS(SELECT 1 FROM volunteer_calendar_oauth_transactions t WHERE t.state_digest=p.state_digest
+        AND t.organization_id=?4 AND t.account_id=?5 AND t.session_id=?6 AND ${stillOwner})
+    RETURNING id`).bind(grantId, now, now - lifetime, organizationId, principal.accountId, principal.sessionId).first()
   if (!row) throw new Stage0Error('unauthenticated')
 }

@@ -13,6 +13,7 @@ export interface OidcSettings {
   clientId: string
   clientSecret: string
 }
+type OidcClient = Pick<OidcSettings, 'provider' | 'clientId' | 'clientSecret'>
 export interface OidcSecrets { state: string; nonce: string; verifier: string; createdAt: number; purpose: 'login' | 'link' | 'recovery' }
 const proofBrand: unique symbol = Symbol('verified OIDC identity')
 export interface VerifiedOidcIdentity {
@@ -43,8 +44,12 @@ const authority = { google: 'https://accounts.google.com', microsoft: 'https://l
 function callbackUri(ctx: Context, provider: OidcProvider): string {
   return `${ctx.config.origin}/api/v1/auth/oidc/${provider}/callback`
 }
+function checkClient(settings: OidcClient): void {
+  if (!Object.hasOwn(endpoints, settings.provider) || typeof settings.clientId !== 'string' || !settings.clientId.trim() || settings.clientId.length > 1024 || typeof settings.clientSecret !== 'string' || !settings.clientSecret.trim() || settings.clientSecret.length > 4096) throw new Stage0Error('configuration')
+}
 function checkSettings(settings: OidcSettings): void {
-  if (!Object.hasOwn(endpoints, settings.provider) || typeof settings.connectionId !== 'string' || settings.connectionId.length < 1 || settings.connectionId.length > 128 || !Number.isSafeInteger(settings.connectionVersion) || settings.connectionVersion < 1 || typeof settings.clientId !== 'string' || !settings.clientId.trim() || settings.clientId.length > 1024 || typeof settings.clientSecret !== 'string' || !settings.clientSecret.trim() || settings.clientSecret.length > 4096) throw new Stage0Error('configuration')
+  checkClient(settings)
+  if (typeof settings.connectionId !== 'string' || settings.connectionId.length < 1 || settings.connectionId.length > 128 || !Number.isSafeInteger(settings.connectionVersion) || settings.connectionVersion < 1) throw new Stage0Error('configuration')
 }
 function checkSecrets(ctx: Context, secrets: OidcSecrets): void {
   const now = ctx.clock.now()
@@ -75,7 +80,7 @@ async function boundedJson(response: Response): Promise<unknown> {
   return JSON.parse(new TextDecoder().decode(bytes))
 }
 
-async function configuration(ctx: Context, settings: OidcSettings, fetcher: client.CustomFetch) {
+async function configuration(ctx: Context, settings: OidcClient, fetcher: client.CustomFetch) {
   const pinned = endpoints[settings.provider]
   const discovery = `${authority[settings.provider]}/.well-known/openid-configuration`
   let jwks: Record<string, unknown>[] = []
@@ -84,6 +89,7 @@ async function configuration(ctx: Context, settings: OidcSettings, fetcher: clie
     const result = await fetcher(url, { ...options, redirect: 'manual' })
     // Redirects are rejected without contacting their Location, even if a
     // reviewed provider's metadata or network boundary becomes compromised.
+    if (result.redirected) throw new Stage0Error('configuration')
     const json = await boundedJson(result)
     if (url === pinned.jwks_uri && json && typeof json === 'object' && 'keys' in json && Array.isArray(json.keys)) jwks = json.keys
     return Response.json(json, { status: result.status })
@@ -115,27 +121,20 @@ export async function createOidcAuthorization(ctx: Context, settings: OidcSettin
   } catch { throw new Stage0Error('configuration') }
 }
 
-/** Maintained OIDC/JOSE code validates signatures, issuer, audience, time, nonce,
- * state and code exchange. Each call owns a fresh Configuration/JWKS capture so
- * concurrent Microsoft tenants cannot share mutable verification evidence.
- */
-export async function verifyOidcCode(ctx: Context, settings: OidcSettings, secrets: OidcSecrets, callback: URL, fetcher: client.CustomFetch = network): Promise<VerifiedOidcIdentity> {
-  checkSettings(settings)
-  checkSecrets(ctx, secrets)
-  if (callback.origin + callback.pathname !== callbackUri(ctx, settings.provider) || callback.hash || callback.username || callback.password) throw new Stage0Error('unauthenticated')
+/** The caller claims its own purpose-bound callback before entering this
+ * protocol boundary. Returned credentials are for server-side consumers. */
+export async function exchangeVerifiedOidcGrant(ctx: Context, settings: OidcClient, secrets: Pick<OidcSecrets, 'state' | 'nonce' | 'verifier'>, callback: URL, maxAge?: number, fetcher: client.CustomFetch = network) {
+  checkClient(settings)
+  if (callback.origin !== ctx.config.origin || callback.hash || callback.username || callback.password
+    || ![secrets.state, secrets.nonce, secrets.verifier].every(value => secretPattern.test(value))) throw new Stage0Error('unauthenticated')
   try {
+    // Each operation owns its Configuration and JWKS capture, including
+    // Microsoft's issuer-bound key evidence.
     const { config, keys } = await configuration(ctx, settings, fetcher)
-    const tokens = await client.authorizationCodeGrant(config, callback, { pkceCodeVerifier: secrets.verifier, expectedNonce: secrets.nonce, expectedState: secrets.state, idTokenExpected: true, ...(secrets.purpose !== 'login' ? { maxAge: 300 } : {}) })
-    checkSecrets(ctx, secrets)
+    const tokens = await client.authorizationCodeGrant(config, callback, { pkceCodeVerifier: secrets.verifier, expectedNonce: secrets.nonce, expectedState: secrets.state, idTokenExpected: true, maxAge })
     const claims = tokens.claims()!
-    const nowSeconds = Math.floor(ctx.clock.now() / 1000)
-    // The maintained verifier checks JWT validity and max-age. Ovelle also
-    // rejects future authentication evidence and uses an exclusive five-minute
-    // step-up boundary, consistently with its local account-link policy.
-    if (!Number.isSafeInteger(claims.iat) || claims.iat > nowSeconds || (secrets.purpose !== 'login' &&
-      (typeof claims.auth_time !== 'number' || !Number.isSafeInteger(claims.auth_time) || claims.auth_time > nowSeconds || claims.auth_time <= nowSeconds - 300))) throw new Stage0Error('unauthenticated')
-    if (secrets.purpose === 'recovery' && (claims.auth_time as number) < Math.floor(secrets.createdAt / 1000)) throw new Stage0Error('unauthenticated')
-    if (typeof claims.sub !== 'string' || !claims.sub || claims.sub.length > 512) throw new Stage0Error('unauthenticated')
+    if (!Number.isSafeInteger(claims.iat) || claims.iat > Math.floor(ctx.clock.now() / 1000)
+      || typeof claims.sub !== 'string' || !claims.sub || claims.sub.length > 512) throw new Stage0Error('unauthenticated')
     let tenantId: string | null = null
     if (settings.provider === 'microsoft') {
       if (typeof claims.tid !== 'string' || !tenantPattern.test(claims.tid) || claims.iss !== microsoftTemplate.replace('{tenantid}', claims.tid)) throw new Stage0Error('unauthenticated')
@@ -147,6 +146,23 @@ export async function verifyOidcCode(ctx: Context, settings: OidcSettings, secre
       const candidates = keys().filter(key => key.kid === header.kid && key.kty === 'RSA' && (key.use === undefined || key.use === 'sig') && (key.alg === undefined || key.alg === 'RS256') && (key.key_ops === undefined || (Array.isArray(key.key_ops) && key.key_ops.includes('verify'))))
       if (candidates.length !== 1 || (candidates[0].issuer !== claims.iss && candidates[0].issuer !== microsoftTemplate)) throw new Stage0Error('unauthenticated')
     }
+    return { claims, tokens, tenantId }
+  } catch { throw new Stage0Error('unauthenticated') }
+}
+
+export async function verifyOidcCode(ctx: Context, settings: OidcSettings, secrets: OidcSecrets, callback: URL, fetcher: client.CustomFetch = network): Promise<VerifiedOidcIdentity> {
+  checkSettings(settings)
+  checkSecrets(ctx, secrets)
+  if (callback.origin + callback.pathname !== callbackUri(ctx, settings.provider) || callback.hash || callback.username || callback.password) throw new Stage0Error('unauthenticated')
+  try {
+    const { claims, tenantId } = await exchangeVerifiedOidcGrant(ctx, settings, secrets, callback, secrets.purpose === 'login' ? undefined : 300, fetcher)
+    checkSecrets(ctx, secrets)
+    const nowSeconds = Math.floor(ctx.clock.now() / 1000)
+    // Login linking and recovery also require fresh provider authentication,
+    // using the same exclusive five-minute boundary as the local link guard.
+    if (secrets.purpose !== 'login' && (typeof claims.auth_time !== 'number' || !Number.isSafeInteger(claims.auth_time)
+      || claims.auth_time > nowSeconds || claims.auth_time <= nowSeconds - 300)) throw new Stage0Error('unauthenticated')
+    if (secrets.purpose === 'recovery' && (claims.auth_time as number) < Math.floor(secrets.createdAt / 1000)) throw new Stage0Error('unauthenticated')
     const email = typeof claims.email === 'string' && claims.email.length <= 254 ? claims.email : null
     // Google is authoritative for Gmail and verified Workspace addresses. Other
     // email hints and Microsoft's mutable email/UPN still need contact proof.
