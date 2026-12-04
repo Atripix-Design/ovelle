@@ -1,3 +1,4 @@
+import { VolunteerAccommodations } from './VolunteerAccommodations'
 import { RestrictedIncidents } from './RestrictedIncidents'
 import { useCallback, useEffect, useState } from 'react'
 import { Button, Checkbox, FAQRow, Field, LoadingBoundary, RecordDialog, RecordRow, Select } from '@ovelle/ui'
@@ -189,6 +190,7 @@ export function WorkspaceStaff(props:Props) {
       </section>
     </div></LoadingBoundary>
     <OwnershipTransfer key={'ownership:' + organizationId} organizationId={organizationId} members={members} request={request} onChanged={refresh}/>
+    <VolunteerAccommodations key={'accommodations:' + organizationId} organizationId={organizationId} request={request} members={members}/>
     <RestrictedIncidents key={'incidents:' + organizationId} organizationId={organizationId} request={request} members={members}/>
     <WorkspaceCommandError error={commandError} retry={retry}/>
     {inviting && <InviteStaff {...props} onClose={()=>setInviting(false)} onSent={()=>{setInviting(false);refresh()}}/>}

@@ -161,3 +161,86 @@ it('requires recent owner verification and pauses reporting when the reviewer lo
   expect(await (await call(portal+'/incidents',volunteer)).json()).toEqual({organizations:[]})
   expect((await call(native+'/incidents',reviewer)).status).toBe(404)
 })
+
+it('keeps practical adjustments separate from incidents, rosters and group leaders',async()=>{
+  const path=native+'/accommodations'
+  const own=portal+'/accommodations'
+  const adjustment='A seated sorting station would help me participate'
+  await assign()
+  expect((await call(path,reviewer)).status).toBe(404)
+  expect(await (await call(own,volunteer)).json()).toEqual({organizations:[],requests:[]})
+  expect((await call(path+'/reviewer',reviewer,{membershipId:'mc-a',expectedVersion:0})).status).toBe(404)
+  expect((await call(path+'/reviewer',owner,{membershipId:'mc-a',expectedVersion:0})).status).toBe(200)
+  expect(await (await call(own,volunteer)).json()).toEqual({organizations:[{id:'org-a',name:'A'}],requests:[]})
+  expect((await call(own+'/org-a',unlinked,{adjustment})).status).toBe(404)
+  expect((await call(own+'/org-b',volunteer,{adjustment})).status).toBe(404)
+  expect((await call(own+'/org-a',volunteer,{adjustment,diagnosis:'unaccepted field'})).status).toBe(400)
+  const assignments=await f.execute('SELECT * FROM volunteer_assignments').all()
+  const readiness=await f.execute('SELECT * FROM volunteer_readiness').all()
+  const send=()=>call(own+'/org-a',volunteer,{adjustment},'same-adjustment-retry')
+  const [first,second]=await Promise.all([send(),send()])
+  expect(first.status).toBe(201)
+  expect(second.status).toBe(201)
+  const {id}=await first.json() as {id:string}
+  expect(await second.json()).toEqual({id})
+  expect((await call(own+'/org-a',volunteer,{adjustment:'changed'},'same-adjustment-retry')).status).toBe(409)
+  expect(await (await call(path+'/volunteers',reviewer)).json()).toMatchObject({volunteers:[{id:'b'}]})
+  expect((await call(path+'/request',reviewer,{volunteerAccountId:'d',adjustment})).status).toBe(404)
+  const assisted=await call(path+'/request',reviewer,{volunteerAccountId:'b',adjustment:'Standing rest breaks'},'assisted-adjustment-key')
+  expect(assisted.status).toBe(201)
+  const {id:assistedId}=await assisted.json() as {id:string}
+  const expected={id,requestedAdjustment:adjustment,decision:null,version:0}
+  expect(await (await call(own,volunteer)).json()).toMatchObject({requests:expect.arrayContaining([expect.objectContaining(expected),expect.objectContaining({id:assistedId,requestedAdjustment:'Standing rest breaks'})])})
+  expect(await (await call(own,unlinked)).json()).toEqual({organizations:[],requests:[]})
+  expect(await (await call(path,reviewer)).json()).toMatchObject({requests:expect.arrayContaining([expect.objectContaining(expected)])})
+  for(const actor of [owner,coordinator,outsider]){
+    expect((await call(path,actor)).status).toBe(404)
+    expect((await call(path+'/volunteers',actor)).status).toBe(404)
+    expect((await call(path+'/'+id+'/respond',actor,{expectedVersion:0,decision:'agreed',plan:'Wrong reviewer'})).status).toBe(404)
+  }
+  const wrongTenant=path.replace('org-a','org-b')
+  expect((await call(wrongTenant+'/'+id+'/respond',reviewer,{expectedVersion:0,decision:'agreed',plan:'Wrong tenant'})).status).toBe(404)
+  const respond=(decision:string,plan:string,version:number,key:string)=>call(path+'/'+id+'/respond',reviewer,{expectedVersion:version,decision,plan},key)
+  expect((await respond('alternative','Use a sorting desk',0,'alternative-adjustment')).status).toBe(200)
+  expect((await respond('alternative','Use a sorting desk',0,'alternative-adjustment')).status).toBe(200)
+  expect((await respond('declined','No sorting desk',0,'alternative-adjustment')).status).toBe(409)
+  expect((await respond('declined','No sorting desk',0,'stale-adjustment-plan')).status).toBe(409)
+  expect((await respond('agreed','Seated sorting station reserved',1,'agreed-adjustment-plan')).status).toBe(200)
+  expect((await respond('declined','Station no longer available',2,'declined-adjustment-plan')).status).toBe(200)
+  expect(await (await call(own,volunteer)).json()).toMatchObject({requests:expect.arrayContaining([
+    expect.objectContaining({id,requestedAdjustment:adjustment,decision:'declined',plan:'Station no longer available',version:3}),
+  ])})
+  expect((await f.execute('SELECT * FROM volunteer_assignments').all()).results).toEqual(assignments.results)
+  expect((await f.execute('SELECT * FROM volunteer_readiness').all()).results).toEqual(readiness.results)
+  for(const route of [portal+'/placements',portal+'/group-bookings',portal+'/updates']){
+    expect(JSON.stringify(await (await call(route,volunteer)).json())).not.toContain(adjustment)
+  }
+  const roster=native+'/volunteer-occurrences/incident-shift/roster?programId=a1&locationId=ax'
+  const rosterResponse=await call(roster,owner)
+  expect(rosterResponse.status).toBe(200)
+  expect(JSON.stringify(await rosterResponse.json())).not.toContain(adjustment)
+  expect(await f.execute('SELECT count(*) AS count FROM accommodation_responses').first('count')).toBe(3)
+  await expect(f.execute('DELETE FROM accommodation_responses').run()).rejects.toThrow(/accommodation_response_immutable/)
+  expect(outbound).toBe(0)
+})
+
+it('blocks revoked accommodation reviewers and keeps existing outcomes available to their volunteers',async()=>{
+  const path=native+'/accommodations'
+  const own=portal+'/accommodations'
+  expect((await call(path+'/reviewer',owner,{membershipId:'mc-a',expectedVersion:0})).status).toBe(200)
+  const adjustment='A quiet check-in space'
+  const response=await call(own+'/org-a',volunteer,{adjustment})
+  expect(response.status).toBe(201)
+  const {id}=await response.json() as {id:string}
+  const outcome=path+'/'+id+'/respond'
+  const plan={decision:'agreed',plan:'Check in at the office',expectedVersion:0}
+  expect((await call(outcome,reviewer,plan)).status).toBe(200)
+  await f.execute("UPDATE organization_memberships SET version=version+1,state='revoked' WHERE id='mc-a'").run()
+  expect((await call(path,reviewer)).status).toBe(404)
+  expect((await call(outcome,reviewer,plan)).status).toBe(404)
+  expect((await call(own+'/org-a',volunteer,{adjustment})).status).toBe(404)
+  expect(await (await call(own,volunteer)).json()).toMatchObject({organizations:[],requests:[{id,decision:'agreed',plan:plan.plan}]})
+  expect((await call(path+'/reviewer',owner,{membershipId:'owner:org-a',expectedVersion:1},'replacement-accommodation')).status).toBe(200)
+  await revokeSession(f.ctx,owner.principal,owner.principal.sessionId)
+  expect((await call(path,owner)).status).toBe(401)
+})

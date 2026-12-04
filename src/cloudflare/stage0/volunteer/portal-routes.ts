@@ -1,3 +1,5 @@
+import { accommodationAccess, accommodationVolunteers, listAccommodations, listOwnAccommodations, requestAccommodation, respondToAccommodation, setAccommodationReviewer } from './accommodations'
+import { Stage0Error } from '../errors'
 import { listOwnAvailability, saveOwnAvailability } from './availability'
 import { getIncident, incidentAccess, listIncidentReportDestinations, listIncidents, reviewIncident, setIncidentReviewer, submitIncidentReport } from './incidents'
 import { listLedGroupBookings } from './group-bookings'
@@ -20,6 +22,10 @@ export async function handleVolunteerPortal(ctx: RequestContext, request: Reques
     ? /^\/api\/v1\/organizations\/([^/]+)\/incidents(?:\/([^/]+)(\/review)?)?$/.exec(path)
     : /^\/api\/v1\/volunteer\/incidents(?:\/([^/]+))?$/.exec(path)
   if (incident) return incidentRequest(ctx, request, transport, incident)
+  const accommodation = transport === 'desktop'
+    ? /^\/api\/v1\/organizations\/([^/]+)\/accommodations(?:\/([^/]+)(\/respond)?)?$/.exec(path)
+    : /^\/api\/v1\/volunteer\/accommodations(?:\/([^/]+))?$/.exec(path)
+  if (accommodation) return accommodationRequest(ctx, request, transport, accommodation)
   const native = /^\/api\/v1\/organizations\/([^/]+)\/volunteer-invitations$/.exec(path)
   const recruitment = /^\/api\/v1\/organizations\/([^/]+)\/volunteer-recruitment\/([^/]+)\/(overview|listing|form)$/.exec(path)
   const opportunity = /^\/api\/v1\/volunteer\/opportunities\/([^/]+)\/apply$/.exec(path)
@@ -110,4 +116,42 @@ async function incidentRequest(ctx: RequestContext, request: Request, transport:
   if (route[2] === 'access') return authResponse(ctx, await incidentAccess(command, organization))
   if (route[2]) return authResponse(ctx, await getIncident(command, organization, segment(route[2])))
   return authResponse(ctx, await listIncidents(command, organization))
+}
+
+async function accommodationRequest(ctx: RequestContext, request: Request, transport: Principal['transport'], route: RegExpExecArray) {
+  if (ctx.config.environment === 'local') return authResponse(ctx, { error: 'not_found' }, 404)
+  const principal = await authenticateRequest(ctx, request, transport)
+  if (principal.assurance === 'enrollment') return authResponse(ctx, { error: 'not_found' }, 404)
+  const command = { ...ctx, principal, idempotencyKey: request.headers.get('Idempotency-Key') ?? '' }
+  const method = (expected: string) => authResponse(ctx, { error: 'method_not_allowed' }, 405, { Allow: expected })
+  if (transport === 'browser' && !route[1]) {
+    return request.method === 'GET' ? authResponse(ctx, await listOwnAccommodations(command)) : method('GET')
+  }
+  const organization = segment(route[1])
+  if (transport === 'browser') {
+    if (request.method !== 'POST') return method('POST')
+    const { adjustment } = exactObject(await boundedJsonBody(request, 8192), ['adjustment'], true)
+    return authResponse(ctx, await requestAccommodation(command, organization, adjustment), 201)
+  }
+  const action = route[2]
+  if (route[3] || action === 'request' || action === 'reviewer') {
+    if (request.method !== 'POST') return method('POST')
+    const body = await boundedJsonBody(request, 8192)
+    if (route[3]) {
+      const input = exactObject(body, ['decision', 'plan', 'expectedVersion'], true)
+      return authResponse(ctx, await respondToAccommodation(command, organization, segment(action), input))
+    }
+    if (action === 'reviewer') {
+      const input = exactObject(body, ['membershipId', 'expectedVersion'], true)
+      return authResponse(ctx, await setAccommodationReviewer(command, organization, input))
+    }
+    const { adjustment, volunteerAccountId } = exactObject(body, ['adjustment', 'volunteerAccountId'], true)
+    if (typeof volunteerAccountId !== 'string' || !/^[A-Za-z0-9_:-]{1,256}$/.test(volunteerAccountId)) throw new Stage0Error('invalid_input')
+    return authResponse(ctx, await requestAccommodation(command, organization, adjustment, volunteerAccountId), 201)
+  }
+  if (request.method !== 'GET') return method('GET')
+  if (action === 'access') return authResponse(ctx, await accommodationAccess(command, organization))
+  if (action === 'volunteers') return authResponse(ctx, await accommodationVolunteers(command, organization))
+  if (action) return authResponse(ctx, { error: 'not_found' }, 404)
+  return authResponse(ctx, await listAccommodations(command, organization))
 }

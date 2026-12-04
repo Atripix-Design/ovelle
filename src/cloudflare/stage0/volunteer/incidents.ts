@@ -1,31 +1,7 @@
-import { accessPredicate } from '../access/policy'
-import { liveSessionCondition } from '../auth/sessions'
 import type { CommandContext } from '../contracts'
 import { Bindings, guardedBatch } from '../db'
 import { Stage0Error } from '../errors'
-
-const organizationScope = { kind: 'organization' } as const
-
-function activeSession(b: Bindings, ctx: CommandContext) {
-  const live = liveSessionCondition(ctx.principal, ctx.clock.now())
-  let index = 0
-  return live.sql.replace(/\?/g, () => b.add(live.values[index++]))
-}
-
-function staffAccess(b: Bindings, ctx: CommandContext, organization: string) {
-  return accessPredicate(b, ctx.principal, organization, 'organization.read', organizationScope, ctx.clock.now())
-}
-
-function passkey(b: Bindings, ctx: CommandContext, recent = false) {
-  const now = ctx.clock.now()
-  return `EXISTS(SELECT 1 FROM stage0_live_sessions WHERE id=${b.add(ctx.principal.sessionId)}
-    AND assurance='passkey' ${recent ? `AND passkey_verified_at>${b.add(now-300_000)} AND passkey_verified_at<=${b.add(now)}` : ''})`
-}
-
-function owner(b: Bindings, ctx: CommandContext, organization: string) {
-  return `(${staffAccess(b,ctx,organization)}) AND EXISTS(SELECT 1 FROM organizations
-    WHERE id=${b.add(organization)} AND owner_account_id=${b.add(ctx.principal.accountId)})`
-}
+import { linkedVolunteer, owner, passkey, privateText, requireAccess, staffAccess, writeWithReplay } from './private-review-access'
 
 function reviewer(b: Bindings, ctx: CommandContext, organization: string) {
   return `(${staffAccess(b,ctx,organization)}) AND ${passkey(b,ctx)}
@@ -33,52 +9,11 @@ function reviewer(b: Bindings, ctx: CommandContext, organization: string) {
       AND account_id=${b.add(ctx.principal.accountId)})`
 }
 
-function linkedVolunteer(b: Bindings, ctx: CommandContext, organization?: string) {
-  const account = b.add(ctx.principal.accountId)
-  const session = b.add(ctx.principal.sessionId)
-  return `(${activeSession(b,ctx)}) AND EXISTS(
-    SELECT 1 FROM volunteer_portal_invitations i
-    JOIN organizations org ON org.id=i.organization_id
-    JOIN accounts a ON a.id=i.account_id
-    JOIN stage0_live_sessions s ON s.id=${session}
-    LEFT JOIN identity_connections c ON c.id=s.connection_id
-    WHERE i.account_id=${account} AND i.assignment_id IS NOT NULL AND a.email_verified_at IS NOT NULL
-    AND (c.organization_id IS NULL OR c.organization_id=org.id)
-    AND (org.required_connection_id IS NULL OR (s.method='saml' AND org.required_connection_id=s.connection_id))
-    AND i.organization_id=${organization === undefined ? 'listed.id' : b.add(organization)})`
-}
-
 function reporter(b: Bindings, ctx: CommandContext, organization: string) {
   const access = ctx.principal.transport === 'browser'
     ? linkedVolunteer(b,ctx,organization)
     : `(${staffAccess(b,ctx,organization)}) AND ${passkey(b,ctx)}`
   return `(${access}) AND EXISTS(SELECT 1 FROM incident_current_reviewers WHERE organization_id=${b.add(organization)})`
-}
-
-async function requireAccess(ctx: CommandContext, b: Bindings, policy: string) {
-  if (!await ctx.db.prepare(`SELECT 1 WHERE ${policy}`).bind(...b.values).first()) throw new Stage0Error('not_found')
-}
-
-function text(value: unknown, max: number) {
-  if (typeof value !== 'string' || !value.trim() || value.length > max ||
-    /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(value)) throw new Stage0Error('invalid_input')
-  return value.trim()
-}
-
-function requireKey(ctx: CommandContext) {
-  if (!/^[A-Za-z0-9_-]{16,128}$/.test(ctx.idempotencyKey)) throw new Stage0Error('invalid_input')
-}
-
-async function writeWithReplay<Result>(ctx: CommandContext, lookup: () => Promise<Result | null>, write: () => Promise<Result>) {
-  requireKey(ctx)
-  const prior = await lookup()
-  if (prior) return prior
-  try { return await write() }
-  catch (error) {
-    const concurrent = await lookup()
-    if (concurrent) return concurrent
-    throw error
-  }
 }
 
 export async function listIncidentReportDestinations(ctx: CommandContext) {
@@ -143,7 +78,7 @@ export async function setIncidentReviewer(ctx: CommandContext, organization: str
 }
 
 export async function submitIncidentReport(ctx: CommandContext, organization: string, input: Record<string, unknown>) {
-  const facts = text(input.facts,2000), { occurredAt } = input, now = ctx.clock.now()
+  const facts = privateText(input.facts,2000), { occurredAt } = input, now = ctx.clock.now()
   if (occurredAt !== null && (typeof occurredAt !== 'number' || !Number.isSafeInteger(occurredAt) || occurredAt < 0 || occurredAt > now)) throw new Stage0Error('invalid_input')
   const lookup = async () => {
     const b = new Bindings()
@@ -193,7 +128,7 @@ export async function getIncident(ctx: CommandContext, organization: string, id:
 }
 
 export async function reviewIncident(ctx: CommandContext, organization: string, id: string, input: Record<string, unknown>) {
-  const assessment = text(input.assessment,1000)
+  const assessment = privateText(input.assessment,1000)
   const lookup=async()=>{
     await getIncident(ctx,organization,id)
     const found=await ctx.db.prepare(`SELECT incident_id AS id,assessment FROM incident_reviews

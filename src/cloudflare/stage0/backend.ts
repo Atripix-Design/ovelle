@@ -73,7 +73,7 @@ function route(path: string, transport: Principal['transport']): Kind | null {
   if ((transport === 'browser' && path === '/api/v1/giving/connections/stripe/callback') || /^\/api\/v1\/organizations\/[^/]+\/giving\/connections\/stripe\/(status|preview|start|retire|link|unlink)$/.test(path)) return 'stripe'
   if ((transport === 'browser' && path === '/api/v1/giving/connections/justgiving/callback') || /^\/api\/v1\/organizations\/[^/]+\/giving\/connections\/justgiving\/(status|preview|start|retire)$/.test(path)) return 'justgiving'
   if (transport === 'browser') {
-    if (/^\/api\/v1\/volunteer\/incidents(?:\/[^/]+)?$/.test(path)) return 'volunteer-portal'
+    if (/^\/api\/v1\/volunteer\/(?:incidents|accommodations)(?:\/[^/]+)?$/.test(path)) return 'volunteer-portal'
     if (donorPath(path)) return 'donor'
     if (/^\/api\/v1\/volunteer\/(?:invitation\/(?:preview|accept)|placements(?:\/[^/]+\/hours)?|opportunities(?:\/[^/]+\/apply)?|applications)$/.test(path)) return 'volunteer-portal'
     if (/^\/api\/v1\/volunteer\/(?:group-bookings(?:\/[^/]+\/release-request)?|group-signup\/(?:preview|request))$/.test(path)) return 'volunteer-portal'
@@ -90,7 +90,7 @@ function route(path: string, transport: Principal['transport']): Kind | null {
     if (path === '/api/v1/auth/desktop/approve') return 'handoff'
     if (path === '/api/v1/auth/session/rotate') return 'session'
   } else if (/^\/api\/v1\/auth\/desktop\/(requests|exchange)$/.test(path)) return 'handoff'
-  if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/incidents(?:\/[^/]+(?:\/review)?)?$/.test(path)) return 'volunteer-portal'
+  if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/(?:incidents(?:\/[^/]+(?:\/review)?)?|accommodations(?:\/[^/]+(?:\/respond)?)?)$/.test(path)) return 'volunteer-portal'
   if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/(?:volunteer-invitations|volunteer-recruitment\/[^/]+\/(?:overview|listing|form))$/.test(path)) return 'volunteer-portal'
   if (path === '/api/v1/me' || /^\/api\/v1\/auth\/(logout|logout-all)$/.test(path)) return 'session'
   if (/^\/api\/v1\/invitations\/(preview|accept)$/.test(path)
