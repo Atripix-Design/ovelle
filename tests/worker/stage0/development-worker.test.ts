@@ -57,6 +57,12 @@ it('admits only reviewed development routes through direct Cloudflare edge metad
   expect((await worker.fetch(request('/api/v1/auth/recovery/consume', { edge: true, ip: '192.0.2.9' }), env)).status).toBe(404)
   expect((await worker.fetch(request('/api/v1/organizations', { edge: true, ip: '192.0.2.9' }), env)).status).toBe(404)
   expect((await worker.fetch(request('/api/v1/native/me', { edge: true, ip: '192.0.2.9' }), env)).status).toBe(401)
+  for (const suffix of ['/volunteer-recruitment/shift/decision', '/volunteer-groups/shift/group/release-decision']) {
+    const path = '/api/v1/native/organizations/example' + suffix
+    expect((await worker.fetch(request(path, { method: 'POST', edge: true, ip: '192.0.2.9' }), env)).status).toBe(401)
+    expect((await worker.fetch(request(path, { method: 'POST', ip: '192.0.2.9' }), env)).status).toBe(503)
+  }
+
   expect((await worker.fetch(request('/api/v1/auth/prelogin', { edge: true, ip: '192.0.2.9', origin: 'https://ovelle.org' }), env)).status).toBe(404)
   expect((await worker.fetch(request('/api/v1/auth/prelogin', { edge: true, ip: '192.0.2.9' }), { ...env, APP_ENV: 'production' })).status).toBe(404)
   expect((await worker.fetch(request('/api/v1/auth/prelogin', { edge: true, ip: '192.0.2.9' }), { ...env, AUTH_EMAIL: undefined })).status).toBe(503)
