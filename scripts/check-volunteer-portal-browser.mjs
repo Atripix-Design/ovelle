@@ -289,6 +289,38 @@ try {
   await wide.getByRole('button', { name: 'Refresh shifts' }).click()
   await group.waitFor({ state: 'hidden' })
   assert.ok(await wide.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  const replacementShift = 'replacement-shift'
+  await db.batch([
+    execute("INSERT INTO volunteer_occurrences VALUES(?,'food-bank','outreach','pantry','Replacement food sorting',?,?,1,'published')",
+      replacementShift, now + 6 * 3_600_000, now + 7 * 3_600_000),
+    execute("INSERT INTO volunteer_role_requirements VALUES('food-bank',?,'sorting','Sorter',1)", replacementShift),
+  ])
+  for (const candidateId of [groupPerson, applicantPerson]) {
+    const candidateSlot = { ...scoped, personId: candidateId, occurrenceId: replacementShift, roleId: 'sorting' }
+    assert.equal((await staff('volunteer-readiness', candidateSlot)).status, 201)
+    assert.equal((await staff('volunteer-readiness/decision', { ...candidateSlot, state: 'ready', evidenceNote: 'Reviewed' })).status, 200)
+  }
+  const original = await staff('volunteer-assignments', { ...scoped, personId: groupPerson, occurrenceId: replacementShift, roleId: 'sorting' })
+  assert.equal(original.status, 201)
+  const { id: originalId } = await original.json()
+  const queued = await staff(`volunteer-occurrences/${replacementShift}/waitlist`, { ...scoped, personId: applicantPerson, roleId: 'sorting' })
+  assert.equal(queued.status, 201)
+  const { id: waitlistId } = await queued.json()
+  assert.equal((await staff(`volunteer-assignments/${originalId}/cancel`, { ...scoped, reason: 'Unavailable' })).status, 200)
+  const offer = await staff(`volunteer-waitlist/${waitlistId}/offers`, { ...scoped, expiresAt: now + 5 * 3_600_000 })
+  assert.equal(offer.status, 201)
+  const { id: offerId } = await offer.json()
+  const replace = await staff('volunteer-invitations', { ...scoped, personId: applicantPerson, occurrenceId: replacementShift,
+    roleId: 'sorting', email: 'volunteer@example.test', offerId })
+  assert.equal(replace.status, 201)
+  const replacementHash = new URL((await replace.json()).url).hash
+  await wide.goto(origin + '/volunteer' + replacementHash)
+  await wide.getByRole('button', { name: 'Accept replacement offer' }).press('Enter')
+  await wide.getByText('Shift confirmed.', { exact: true }).waitFor()
+  await wide.getByRole('region', { name: 'Replacement food sorting' }).getByRole('link', { name: 'Download calendar event' }).waitFor()
+  assert.equal(await execute("SELECT state FROM volunteer_offers WHERE id=?", offerId).first('state'), 'accepted')
+  assert.equal(await execute("SELECT status FROM volunteer_assignments WHERE id=?", originalId).first('status'), 'canceled')
+  assert.equal(harness.urlContains(replacementHash.slice(1)), false, 'Replacement secret never enters the request URL')
   await desktop.close()
   assert.equal(harness.urlContains(hash.slice(1)), false, 'Invitation secret never enters the request URL')
   assert.equal(harness.urlContains(token), false, 'Group signup secret never enters the request URL')

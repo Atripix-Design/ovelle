@@ -592,3 +592,80 @@ it('withholds linked availability when accounts conflict or lose verified access
   expect(await (await call(review, coordinator)).json()).toEqual({ status: 'unknown' })
   expect(await (await call(path, volunteer)).json()).toEqual({ organizations: [], truncated: false })
 })
+
+const replacementSlot = { ...scope, personId: 'p1', roleId: 'pack', occurrenceId: 'shift' }
+async function replacementHold() {
+  const original = await call(`${org}/volunteer-assignments`, coordinator, { ...replacementSlot, personId: 'p2' })
+  expect(original.status).toBe(201)
+  const originalAssignment = (await original.json() as { id: string }).id
+  const queued = await call(`${org}/volunteer-occurrences/shift/waitlist`, coordinator, { ...scope, roleId: 'pack', personId: 'p1' })
+  expect(queued.status).toBe(201)
+  const { id: waitlist } = await queued.json() as { id: string }
+  const offer = () => call(`${org}/volunteer-waitlist/${waitlist}/offers`, coordinator, { ...scope, expiresAt: f.ctx.clock.now() + hour / 2 })
+  expect((await offer()).status).toBe(409)
+  expect((await call(`${org}/volunteer-assignments/${originalAssignment}/cancel`, coordinator, { ...scope, reason: 'Unavailable' })).status).toBe(200)
+  const offerResponse = await offer()
+  expect(offerResponse.status).toBe(201)
+  const { id: offerId } = await offerResponse.json() as { id: string }
+  expect((await offer()).status).toBe(409)
+  return { offerId, originalAssignment }
+}
+async function replacementLink(offerId: string) {
+  const response = await call(`${org}/volunteer-invitations`, coordinator, { ...replacementSlot, email: 'b@example.test', offerId })
+  expect(response.status).toBe(201)
+  const { url } = await response.json() as { url: string }
+  return new URL(url).hash.slice(1)
+}
+
+it('accepts a replacement hold exactly once in the verified browser and preserves the prior cancellation', async () => {
+  const { offerId, originalAssignment } = await replacementHold()
+  const token = await replacementLink(offerId)
+  expect(await (await call(`${portal}/invitation/preview`, volunteer, { token })).json()).toMatchObject({ replacement: true, accepted: false, offerDeadline: f.ctx.clock.now() + hour / 2 })
+  expect((await call(`${portal}/invitation/preview`, other, { token })).status).toBe(404)
+  expect((await call(`${portal}/invitation/accept`, other, { token })).status).toBe(404)
+  expect((await call(`${portal}/invitation/accept`, volunteer, { token }, false)).status).toBe(403)
+  expect((await call(`${org}/volunteer-invitations`, coordinator, { ...replacementSlot, personId: 'p2', email: 'b@example.test', offerId })).status).toBe(409)
+  expect((await call(`${org}/volunteer-invitations`, coordinator, { ...replacementSlot, programId: 'a2', email: 'b@example.test', offerId })).status).toBe(409)
+  expect((await call(`${org}/volunteer-assignments`, coordinator, { ...replacementSlot, personId: 'p2' })).status).toBe(409)
+  const accept = () => call(`${portal}/invitation/accept`, volunteer, { token })
+  const first = await Promise.all([accept(), accept()])
+  expect(first.map(response => response.status)).toEqual([200, 200])
+  const identities = await Promise.all(first.map(response => response.json() as Promise<{ id: string }>))
+  expect(identities[0]).toEqual(identities[1])
+  expect(await (await accept()).json()).toEqual(identities[0])
+  expect(await f.execute("SELECT status FROM volunteer_assignments WHERE id=?", originalAssignment).first('status')).toBe('canceled')
+  expect(await f.execute("SELECT count(*) AS n FROM volunteer_assignments WHERE occurrence_id='shift' AND status='confirmed'").first('n')).toBe(1)
+  expect(await f.execute("SELECT count(*) AS n FROM volunteer_waitlist_events WHERE offer_id=? AND action='accept' AND actor_account_id='b'", offerId).first('n')).toBe(1)
+  const placements = await (await call(`${portal}/placements`, volunteer)).json()
+  expect(placements).toMatchObject({ placements: [{ id: identities[0].id, title: 'Food distribution', assignmentStatus: 'confirmed' }] })
+  const assigned = await f.execute("SELECT id FROM volunteer_assignments WHERE occurrence_id='shift' AND status='confirmed'").first('id')
+  expect((await call(`${org}/volunteer-assignments/${assigned}/cancel`, coordinator, { ...scope, reason: 'Replacement is unavailable' })).status).toBe(200)
+  expect(await (await accept()).json()).toEqual(identities[0])
+  expect(await (await call(`${portal}/placements`, volunteer)).json()).toMatchObject({ placements: [{ id: identities[0].id, assignmentStatus: 'canceled' }] })
+  expect(await f.execute("SELECT count(*) AS n FROM volunteer_assignments WHERE occurrence_id='shift'").first('n')).toBe(2)
+})
+
+it('refuses a replacement after its hold expires and leaves the place available', async () => {
+  const { offerId } = await replacementHold()
+  const token = await replacementLink(offerId)
+  f.advance(hour / 2)
+  expect((await call(`${portal}/invitation/preview`, volunteer, { token })).status).toBe(404)
+  expect((await call(`${portal}/invitation/accept`, volunteer, { token })).status).toBe(404)
+  expect((await call(`${org}/volunteer-assignments`, coordinator, { ...replacementSlot, personId: 'p2' })).status).toBe(201)
+  expect(await f.execute("SELECT state FROM volunteer_offers WHERE id=?", offerId).first('state')).toBe('expired')
+})
+
+it('preserves the offer and refuses a replacement when the candidate acquires a conflicting commitment', async () => {
+  const { offerId } = await replacementHold()
+  const token = await replacementLink(offerId)
+  const now = f.ctx.clock.now()
+  await f.db.batch([
+    f.execute("INSERT INTO volunteer_occurrences VALUES('conflict','org-a','a1','ax','Overlapping work',?,?,1,'published')", now + hour, now + hour * 2),
+    f.execute("INSERT INTO volunteer_role_requirements VALUES('org-a','conflict','pack','Packer',1)"),
+    f.execute("INSERT INTO volunteer_readiness VALUES('org-a','conflict','pack','p1','ready','a',?)", now),
+  ])
+  expect((await call(`${org}/volunteer-assignments`, coordinator, { ...replacementSlot, occurrenceId: 'conflict' })).status).toBe(201)
+  expect((await call(`${portal}/invitation/accept`, volunteer, { token })).status).toBe(409)
+  expect(await f.execute("SELECT state FROM volunteer_offers WHERE id=?", offerId).first('state')).toBe('offered')
+  expect(await f.execute("SELECT count(*) AS n FROM volunteer_waitlist_events WHERE offer_id=? AND action='accept'", offerId).first('n')).toBe(0)
+})

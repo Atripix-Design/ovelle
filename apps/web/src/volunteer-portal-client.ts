@@ -9,7 +9,7 @@ type Shift = {
   endsAt: number
   timeZone: string
 }
-export type Invitation = Shift & { accepted: boolean }
+export type Invitation = Shift & { accepted: boolean; replacement?: true; offerDeadline?: number }
 export type Placement = Shift & {
   id: string
   assignmentStatus: 'confirmed'|'canceled'

@@ -12,9 +12,7 @@ import {
 import { RecognitionPreference } from './RecognitionPreference'
 import './desktop-approval.css'
 
-const signupLink = takeVolunteerInvite(window.location, window.history)
-const invitationToken = signupLink?.kind === 'invitation' ? signupLink.token : null
-const groupToken = signupLink?.kind === 'group' ? signupLink.token : null
+const initialSignupLink = takeVolunteerInvite(window.location, window.history)
 const minute = 60_000
 const sampleLayout: Placement = {
   id: 'loading', title: 'Community service shift', organizationName: 'Organization',
@@ -95,6 +93,9 @@ const emailState = {
 } as const
 
 export default function VolunteerPortalPage() {
+  const [signupLink, setSignupLink] = useState(initialSignupLink)
+  const invitationToken = signupLink?.kind === 'invitation' ? signupLink.token : null
+  const groupToken = signupLink?.kind === 'group' ? signupLink.token : null
   const [csrf, setCsrf] = useState<string|null|undefined>()
   const [groupSignup, setGroupSignup] = useState<GroupSignup|null>(null)
   const [releasePending, setReleasePending] = useState<string|null>(null)
@@ -112,6 +113,20 @@ export default function VolunteerPortalPage() {
   const [linkError, setLinkError] = useState('')
   const [joined, setJoined] = useState(false)
   const refreshSequence = useRef(0)
+  const linkSequence = useRef(0)
+  useEffect(() => {
+    function selectLink() {
+      const nextLink = takeVolunteerInvite(window.location, window.history)
+      if (!nextLink) return
+      linkSequence.current++
+      refreshSequence.current++
+      setSignupLink(nextLink)
+      setLoading(true); setJoining(false); setJoined(false); setError(''); setLinkError('')
+      setInvitation(null); setGroupSignup(null)
+    }
+    window.addEventListener('hashchange', selectLink)
+    return () => window.removeEventListener('hashchange', selectLink)
+  }, [])
   const load = useCallback(async (skipInvitation: boolean) => {
     const sequence = ++refreshSequence.current
     try {
@@ -145,7 +160,7 @@ export default function VolunteerPortalPage() {
     } finally {
       if (sequence === refreshSequence.current) setLoading(false)
     }
-  }, [])
+  }, [groupToken, invitationToken, signupLink])
   useEffect(() => {
     void load(false)
     return () => { refreshSequence.current++ }
@@ -156,26 +171,30 @@ export default function VolunteerPortalPage() {
   }
   async function join() {
     if (!csrf || !invitationToken || joining) return
+    const sequence = linkSequence.current
     setJoining(true); setLinkError('')
     try {
       await acceptInvitation(csrf, invitationToken)
+      if (sequence !== linkSequence.current) return
       setJoined(true); setInvitation(null)
       void check(true)
     } catch (failure) {
+      if (sequence !== linkSequence.current) return
       setLinkError(failure instanceof VolunteerRequestError && failure.status === 409
         ? 'A place is no longer available. Ask your coordinator about another shift.'
         : 'Your shift could not be confirmed. Check with your coordinator or retry.')
-    } finally { setJoining(false) }
+    } finally { if (sequence === linkSequence.current) setJoining(false) }
   }
   async function joinGroup() {
     if (!csrf || !groupToken || joining || !groupSignup) return
+    const sequence = linkSequence.current
     setJoining(true); setLinkError('')
     try {
       const { status } = await requestGroupSignup(csrf, groupToken)
-      setGroupSignup({ ...groupSignup, status })
+      if (sequence === linkSequence.current) setGroupSignup({ ...groupSignup, status })
     } catch {
-      setLinkError('Your request could not be saved. Refresh shifts to check the link or contact the coordinator.')
-    } finally { setJoining(false) }
+      if (sequence === linkSequence.current) setLinkError('Your request could not be saved. Refresh shifts to check the link or contact the coordinator.')
+    } finally { if (sequence === linkSequence.current) setJoining(false) }
   }
   async function askForRelease(groupId: string) {
     if (!csrf || releasePending) return
@@ -216,7 +235,8 @@ export default function VolunteerPortalPage() {
       {(csrf || csrf === undefined && loading) && <LoadingBoundary loading={loading} label="Loading your shifts">
         {invitation && !invitation.accepted && <section aria-label="Shift invitation">
           <ShiftDetails shift={invitation}/>
-          <Button disabled={joining || emailPending} onClick={() => void join()}>{joining ? 'Confirming…' : 'Confirm shift'}</Button>
+          {invitation.offerDeadline !== undefined && <p>Accept by {formatVolunteerTime(invitation.offerDeadline, invitation.timeZone)}.</p>}
+          <Button disabled={joining || emailPending} onClick={() => void join()}>{joining ? 'Confirming…' : invitation.replacement ? 'Accept replacement offer' : 'Confirm shift'}</Button>
         </section>}
         {groupSignup && <section aria-label="Group signup">
           <h2>{groupSignup.title}</h2>

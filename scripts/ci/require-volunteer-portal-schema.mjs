@@ -19,6 +19,7 @@ const migrations = [
   '0043_restricted_incidents.sql',
   '0044_volunteer_accommodations.sql',
   '0045_volunteer_support.sql',
+  '0048_volunteer_replacement_links.sql',
 ]
 const recruitmentTables = ['volunteer_recruitment_listings', 'volunteer_recruitment_applications']
 const noticeTable = 'volunteer_placement_notices'
@@ -36,11 +37,13 @@ const tables = [
   'participation_assistant_turns',
   'volunteer_intake_forms', 'volunteer_intake_responses',
   'volunteer_availability',
+  'volunteer_replacement_links',
   'volunteer_support_requests', 'volunteer_support_updates',
   'incident_reviewer_events', 'incident_reports', 'incident_reviews',
   'accommodation_reviewer_events', 'accommodation_requests', 'accommodation_responses',
 ]
 const triggers = [
+  'volunteer_replacement_link_matches_offer', 'volunteer_replacement_link_no_update', 'volunteer_replacement_link_no_delete',
   'volunteer_support_request_no_update', 'volunteer_support_request_no_delete',
   'volunteer_support_update_no_update', 'volunteer_support_update_no_delete',
   ...noticeTriggers, 'volunteer_shift_series_receipt_no_update', 'volunteer_shift_series_receipt_no_delete',

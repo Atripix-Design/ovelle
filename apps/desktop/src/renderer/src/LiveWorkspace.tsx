@@ -9,6 +9,7 @@ import ReadinessIntake from "./ReadinessIntake";
 import RecruitmentPanel from "./RecruitmentPanel";
 import GroupBookingsPanel from "./GroupBookingsPanel";
 import ReadinessAssignment from "./ReadinessAssignment";
+import WaitlistPanel, { CancelRosterAssignment } from "./WaitlistPanel";
 import HoursSubmission from "./HoursSubmission";
 import OrganizationSetup from "./OrganizationSetup";
 import VolunteerSetup from "./VolunteerSetup";
@@ -197,6 +198,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
   const [locationPending, setLocationPending] = useState(false);
   const locationInFlight = useRef(false);
   const locationCommand = useRef<{ organizationId: string; name: string; key: string } | null>(null);
+  const [cancelingAssignment, setCancelingAssignment] = useState<string | null>(null);
   const [hoursPerson, setHoursPerson] = useState<RosterPerson | null>(null);
   const [selectedCase, setSelectedCase] = useState<Case | null>(null);
   const selectedCaseIdentity = useRef<{ occurrenceId: string; roleId: string; personId: string } | null>(null);
@@ -990,6 +992,9 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                   {screen === "roster" && shift && selectedShift?.status === "published" && !demoMode &&
                     <GroupBookingsPanel key={shift} request={workflowRequest!} scope={scope} occurrenceId={shift} leaderEnabled={!guest} revision={revision}
                       onChanged={() => setRevision(value => value + 1)}/>}
+                  {screen === "roster" && shift && selectedShift?.status === "published" && !demoMode &&
+                    <WaitlistPanel key={`waitlist:${shift}`} request={workflowRequest!} scope={scope} occurrenceId={shift}
+                      startsAt={selectedShift.startsAt} revision={revision} connected={!guest} onChanged={() => setRevision(value => value + 1)}/>}
                   {screen === "roster" && shift && <div className="roster-heading"><div><h2>Volunteers</h2><p>Manage assignments and attendance for this shift.</p></div><Button variant={addingToRoster ? "secondary" : "primary"} disabled={busy} aria-expanded={addingToRoster} aria-controls="volunteer-assignment-setup" onClick={() => { selectedCaseIdentity.current = null; setSelectedCase(null); setAddingToRoster(value => !value); }}>{addingToRoster ? "Done adding" : "Add volunteer"}</Button></div>}
                   {screen === "roster" &&
                     (!shift ? (
@@ -1011,7 +1016,13 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                             disabled={busy || (item.presence === "expected" && item.readiness !== "ready")}
                             onClick={() => action(item.presence === "expected" ? "checkIn" : "checkOut", { assignmentId: item.assignmentId })}>
                             {item.presence === "expected" ? "Check in" : "Check out"}</Button>}
-                            {item.presence === "departed" && <Button size="compact" variant="secondary" onClick={() => setHoursPerson(item)}>Submit hours</Button>}</td>
+                            {item.presence === "expected" && !demoMode && (cancelingAssignment === item.assignmentId
+                            ? <CancelRosterAssignment key={item.assignmentId} request={workflowRequest!} scope={scope} assignmentId={item.assignmentId}
+                              onClose={() => setCancelingAssignment(null)} onSaved={() => {
+                                setCancelingAssignment(null); setRevision(value => value + 1);
+                              }} />
+                            : <Button size="compact" variant="quiet" disabled={busy} onClick={() => setCancelingAssignment(item.assignmentId)}>Cancel assignment</Button>)}
+                          {item.presence === "departed" && <Button size="compact" variant="secondary" onClick={() => setHoursPerson(item)}>Submit hours</Button>}</td>
                         </tr>)}</tbody>
                       </table></div>
                       {hoursPerson && <HoursSubmission key={hoursPerson.assignmentId} request={workflowRequest!} scope={scope}
@@ -1021,7 +1032,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                     ))}
                   {screen === "roster" && shift && addingToRoster && (
                     <div id="volunteer-assignment-setup">
-                      {<ReadinessIntake key={`${org}:${program}:${location}:${shift}`} request={workflowRequest!} scope={{organizationId: org, programId: program, locationId: location}} occurrenceId={shift} onOpened={(personId, roleId) => { selectedCaseIdentity.current = { occurrenceId: shift, personId, roleId }; setRevision(v => v + 1) }} onBusyChange={setMutating} />}
+                      {<ReadinessIntake key={`${org}:${program}:${location}:${shift}`} request={workflowRequest!} scope={{organizationId: org, programId: program, locationId: location}} occurrenceId={shift} onQueued={() => setRevision(v => v + 1)} onOpened={(personId, roleId) => { selectedCaseIdentity.current = { occurrenceId: shift, personId, roleId }; setRevision(v => v + 1) }} onBusyChange={setMutating} />}
                       {reviewsError && <div className="live-actions"><p role="alert">{reviewsError}</p><Button variant="secondary" onClick={() => setRevision(value => value + 1)}>Retry requirements</Button></div>}
                       {reviewsLoading && <p role="status">Loading volunteer requirements…</p>}
                       {selectedCase && (

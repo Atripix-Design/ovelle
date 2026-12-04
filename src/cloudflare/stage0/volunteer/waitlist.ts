@@ -58,6 +58,15 @@ export async function offerWaitlist(ctx:CommandContext,value:unknown):Promise<{i
  return {id}
 }
 
+/** The caller must atomically check ownership, offer state and expiry. */
+export function prepareOfferAcceptance(ctx: CommandContext, organizationId: string, offerId: string, note: string | null) {
+ return [
+  ctx.db.prepare("UPDATE volunteer_offers SET state='accepted' WHERE organization_id=? AND id=? AND state='offered'").bind(organizationId,offerId),
+  ctx.db.prepare("INSERT INTO volunteer_waitlist_events SELECT ?,organization_id,waitlist_id,id,'accept',?,?,?,?,? FROM volunteer_offers WHERE organization_id=? AND id=?")
+   .bind(ctx.ids.next(),note,ctx.principal.accountId,ctx.principal.sessionId,ctx.requestId,ctx.clock.now(),organizationId,offerId),
+ ]
+}
+
 /** Record a volunteer's acceptance supplied by staff and consume the hold once. */
 export async function confirmOffer(ctx:CommandContext,value:unknown):Promise<{id:string}>{
  const input=exactObject(value,['organizationId','offerId','programId','locationId','confirmationNote'],true)
@@ -72,10 +81,10 @@ export async function confirmOffer(ctx:CommandContext,value:unknown):Promise<{id
  const id=ctx.ids.next()
  try{await guardedBatch(ctx,`(${allowed}) AND ${scope}`,b.values,[
   ctx.db.prepare("UPDATE volunteer_offers SET state='expired' WHERE organization_id=? AND occurrence_id=(SELECT occurrence_id FROM volunteer_offers WHERE organization_id=? AND id=?) AND state='offered' AND expires_at<=?").bind(org,org,offer,now),
-  ctx.db.prepare("UPDATE volunteer_offers SET state='accepted' WHERE organization_id=? AND id=? AND state='offered'").bind(org,offer),
+  ...prepareOfferAcceptance(ctx,org,offer,note),
   ctx.db.prepare("INSERT INTO volunteer_assignments SELECT ?,organization_id,occurrence_id,person_id,role_id,'confirmed',? FROM volunteer_offers WHERE organization_id=? AND id=? AND state='accepted'").bind(id,now,org,offer),
   ctx.db.prepare("INSERT INTO volunteer_audit_events(id,organization_id,assignment_id,actor_account_id,session_id,request_id,action,created_at) VALUES(?,?,?,?,?,?,'assignment.create',?)").bind(ctx.ids.next(),org,id,ctx.principal.accountId,ctx.principal.sessionId,ctx.requestId,now),
-  ctx.db.prepare("INSERT INTO volunteer_waitlist_events SELECT ?,organization_id,waitlist_id,id,'accept',?,?,?,?,? FROM volunteer_offers WHERE organization_id=? AND id=?").bind(ctx.ids.next(),note,ctx.principal.accountId,ctx.principal.sessionId,ctx.requestId,now,org,offer),receiptInsert(ctx,org,'accept',digest,id),
+  receiptInsert(ctx,org,'accept',digest,id),
  ])}catch(error){if(isConflict(error)){const saved=await replay();if(saved)return saved;throw new Stage0Error('conflict')}throw error}
  return {id}
 }

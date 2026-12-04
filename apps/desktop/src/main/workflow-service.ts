@@ -110,7 +110,7 @@ const specs:Record<string,Spec>={
   recruitmentOverview:{path:'/organizations/:organizationId/volunteer-recruitment/:occurrenceId/overview',method:'POST',body:scoped},
   setRecruitmentListing:{path:'/organizations/:organizationId/volunteer-recruitment/:occurrenceId/listing',method:'POST',body:[...scoped,'listed']},
   saveRecruitmentForm:{path:'/organizations/:organizationId/volunteer-recruitment/:occurrenceId/form',method:'POST',body:[...scoped,'version','fields'],maxBodyBytes:6144},
-  createVolunteerInvitation:{path:'/organizations/:organizationId/volunteer-invitations',method:'POST',body:[...identity,'email']},
+  createVolunteerInvitation:{path:'/organizations/:organizationId/volunteer-invitations',method:'POST',body:[...identity,'email'],optionalBody:['offerId']},
   groupBookings:{path:'/organizations/:organizationId/volunteer-groups/:occurrenceId',method:'GET',query:scoped},
   reserveGroupBooking:{path:'/organizations/:organizationId/volunteer-groups/:occurrenceId',method:'POST',body:[...scoped,'roleId','name','places']},
   assignGroupPlace:{path:'/organizations/:organizationId/volunteer-groups/:occurrenceId/:bookingId/assign',method:'POST',body:[...scoped,'personId']},
