@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import {
   closeSync, constants, fstatSync, fsyncSync, linkSync, lstatSync, mkdtempSync, openSync,
-  readFileSync, realpathSync, rmSync, writeFileSync,
+  readFileSync, readSync, realpathSync, rmSync, writeFileSync,
 } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -11,6 +11,7 @@ import {
   format, recordFromValues, requireHistoryPrerequisites, requireNoHistoryDelivery, schemas,
   validateArchivedServiceHistory, validateTargetHistoryOrder,
 } from './organization-recovery-schema.mjs'
+import { readScheduledSource, requireBackupDay, writeScheduledSource } from './organization-recovery-source.mjs'
 
 const maximumBytes = 64 * 1024 * 1024
 const maximumRows = 100_000
@@ -280,10 +281,14 @@ async function withClone(directory, target, output, operation) {
   }
 }
 
-function createArchive(path, organizationId, ownerAccountId) {
+function createArchive(path, organizationId, ownerAccountId, scheduledDay) {
   const db = privateDatabase(path, true)
   try {
     db.exec('BEGIN')
+    if (scheduledDay !== undefined) {
+      const prepared = readScheduledSource(db, scheduledDay, maximumBytes)
+      if (prepared) return parseSnapshot(prepared, organizationId, ownerAccountId)
+    }
     return snapshot(db, organizationId, ownerAccountId)
   } finally {
     if (db.isTransaction) db.exec('ROLLBACK')
@@ -295,8 +300,64 @@ function readKey(directory, filename) {
   return readPrivateFile(member(directory, filename), 8 * 1024)
 }
 
+function requireDetachedSource(path) {
+  if (['-wal', '-shm', '-journal'].some(suffix => lstatSync(path + suffix, { throwIfNoEntry: false }))) {
+    throw new Error('Scheduled backup requires a detached source without SQLite sidecars.')
+  }
+}
+
+function requireReadOnlyProducerInput(path) {
+  requireDetachedSource(path)
+  const file = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  try {
+    privateFile(fstatSync(file))
+    const header = Buffer.alloc(20)
+    if (readSync(file, header, 0, header.length, 0) !== header.length ||
+      header.subarray(0, 16).toString('ascii') !== 'SQLite format 3\0') {
+      throw new Error('Prepared backup input must be a detached SQLite database.')
+    }
+    // SQLite may create WAL/SHM files even on a read-only connection. Require
+    // a detached rollback-journal snapshot before opening the producer input.
+    if (header[18] !== 1 || header[19] !== 1) {
+      throw new Error('Prepare backups from a detached rollback-journal SQLite copy. The producer does not open WAL-mode inputs.')
+    }
+  } finally {
+    closeSync(file)
+  }
+}
+
+/** The producer sees an approved detached database. The writer only needs the scoped handoff. */
+function prepareScheduledBackupSource(directory, databaseFile, organizationId, ownerAccountId, day, outputDirectory) {
+  requireBackupDay(day)
+  const destination = privateDirectory(outputDirectory)
+  if (directory === destination) throw new Error('Use a separate private directory for the scoped backup source.')
+  const source = member(directory, databaseFile)
+  requireReadOnlyProducerInput(source)
+  const archived = createArchive(source, organizationId, ownerAccountId)
+  const filename = `source-${day}.sqlite`
+  const temporaryDirectory = mkdtempSync(join(destination, '.ovelle-recovery-source-'))
+  const temporaryPath = join(temporaryDirectory, 'source.sqlite')
+  try {
+    closeSync(openSync(temporaryPath, 'wx', 0o600))
+    const db = privateDatabase(temporaryPath, false)
+    try {
+      writeScheduledSource(db, day, archiveBytes(archived))
+    } finally {
+      db.close()
+    }
+    linkSync(temporaryPath, member(destination, filename))
+    return { day, filename, ...archiveSummary(archived) }
+  } finally {
+    rmSync(temporaryDirectory, { recursive: true, force: true })
+  }
+}
+
 /** Seal in memory so an unattended upload never writes a plaintext archive. */
-export function sealRecoveryArchive(workDir, { databaseFile, organizationId, ownerAccountId, publicKeyFile, keySha256 }) {
+export function sealRecoveryArchive(workDir, { databaseFile, organizationId, ownerAccountId, publicKeyFile, keySha256, scheduledDay }) {
+  if (scheduledDay !== undefined) {
+    requireBackupDay(scheduledDay)
+    if (keySha256 === undefined) throw new Error('Scheduled backup requires a pinned public recovery key.')
+  }
   const directory = privateDirectory(workDir)
   const sourcePath = member(directory, databaseFile)
   const publicKey = readKey(directory, publicKeyFile)
@@ -304,11 +365,9 @@ export function sealRecoveryArchive(workDir, { databaseFile, organizationId, own
     if (sha256(publicKey) !== keySha256) throw new Error('Public recovery key does not match the pinned file digest.')
     // Scheduled snapshots must be detached. No accompanying SQLite file can
     // silently provide a different view than the dated input file.
-    if (['-wal', '-shm', '-journal'].some(suffix => lstatSync(sourcePath + suffix, { throwIfNoEntry: false }))) {
-      throw new Error('Scheduled backup requires a detached source without SQLite sidecars.')
-    }
+    requireDetachedSource(sourcePath)
   }
-  const archived = createArchive(sourcePath, organizationId, ownerAccountId)
+  const archived = createArchive(sourcePath, organizationId, ownerAccountId, scheduledDay)
   const bytes = archiveBytes(archived)
   try {
     const sealed = sealOrganizationBackup(bytes, publicKey)
@@ -324,11 +383,15 @@ export function sealRecoveryArchive(workDir, { databaseFile, organizationId, own
 }
 
 async function runRecoveryCommand([action, workDir, databaseFile, organizationId, ownerAccountId, snapshotFile, ...extra]) {
-  if (!['export', 'preview', 'restore', 'backup', 'unlock-backup'].includes(action) || ![organizationId, ownerAccountId].every(id =>
+  if (!['export', 'preview', 'restore', 'backup', 'unlock-backup', 'prepare-backup-source'].includes(action) || ![organizationId, ownerAccountId].every(id =>
     typeof id === 'string' && id.length > 0 && id.length <= 256 && !/\p{Cc}/u.test(id))) {
     throw new Error('Run --help for supported recovery commands and required arguments.')
   }
   const directory = privateDirectory(workDir)
+  if (action === 'prepare-backup-source') {
+    if (extra.length !== 1) throw new Error('Preparing a backup source requires one private destination directory.')
+    return prepareScheduledBackupSource(directory, databaseFile, organizationId, ownerAccountId, snapshotFile, extra[0])
+  }
   const sourcePath = member(directory, databaseFile)
   const snapshotPath = member(directory, snapshotFile)
   if (action === 'export' || action === 'backup') {
@@ -390,6 +453,7 @@ preview PRIVATE_DIR TARGET.sqlite ORGANIZATION OWNER SNAPSHOT.json
 restore PRIVATE_DIR TARGET.sqlite ORGANIZATION OWNER SNAPSHOT.json NEW.sqlite PLAN_SHA256
 backup PRIVATE_DIR SOURCE.sqlite ORGANIZATION OWNER SEALED.ovelle PUBLIC.pem
 unlock-backup PRIVATE_DIR SEALED.ovelle ORGANIZATION OWNER SNAPSHOT.json PRIVATE.pem
+prepare-backup-source PRIVATE_DIR DETACHED.sqlite ORGANIZATION OWNER UTC_DATE WRITER_PRIVATE_DIR
 
 Export includes programs, locations, people, scopes, shifts, roles, private PDF
 versions and acknowledgements, and scoped attendance and service history. The
@@ -401,8 +465,10 @@ plan hash to create a new database. The original target is the recovery point.
 Encrypted backup uses a separate RSA-3072 recipient in PEM format. Retain only
 the encrypted file. Store and use the private recovery key separately from backup
 execution. Unlock only in a private recovery workspace, then preview and restore.
-Use run-scheduled-backup.mjs for a daily detached source and a protected private
-R2 destination. Verify an independent restore before enabling recurring runs.
+Use prepare-backup-source with an approved detached rollback-journal database to write one scoped
+source-YYYY-MM-DD.sqlite to a separate private writer directory. This handoff
+contains private records. Use run-scheduled-backup.mjs to seal it before sending
+it to private R2 storage. Verify an independent restore before scheduling.
 
 Keep the recovered copy detached while reviewing it. This script uses no provider
 credentials, makes no network requests, and cannot switch application storage.`)
