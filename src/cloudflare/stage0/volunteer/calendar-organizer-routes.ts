@@ -7,7 +7,7 @@ import { Stage0Error } from '../errors'
 import { boundedJsonBody } from '../http/body'
 import { readUniqueCookie } from '../http/cookies'
 import { applyPrivateResponseHeaders, authResponse } from '../http/response'
-import { getCalendarOrganizerStatus, setCalendarInvitationConsent, setCalendarOrganizerEnabled } from './calendar-organizer'
+import { getCalendarInvitationConsent, getCalendarOrganizerStatus, setCalendarInvitationConsent, setCalendarOrganizerEnabled } from './calendar-organizer'
 import { beginCalendarOrganizerOAuth, completeCalendarOrganizerOAuth, listCalendarOrganizerChoices, selectCalendarOrganizer } from './calendar-organizer-oauth'
 import { calendarOrganizerRoute, type CalendarOrganizerRuntime } from './calendar-organizer-runtime'
 
@@ -37,8 +37,9 @@ export async function handleCalendarOrganizerRequest(ctx: RequestContext, reques
   }
   const provider = 'provider' in route ? runtime.providers[route.provider] : undefined
   if ('provider' in route && !provider) return authResponse(ctx, { error: 'not_found' }, 404)
-  const expected = route.action === 'callback' || route.action === 'status' ? 'GET' : 'POST'
-  if (request.method !== expected) return authResponse(ctx, { error: 'method_not_allowed' }, 405, { Allow: expected })
+  const methods = route.action === 'consent' ? ['GET', 'POST']
+    : route.action === 'callback' || route.action === 'status' ? ['GET'] : ['POST']
+  if (!methods.includes(request.method)) return authResponse(ctx, { error: 'method_not_allowed' }, 405, { Allow: methods.join(', ') })
   const verifyProvider = async () => {
     if (!provider) return
     const current = await getOidcSettings(provider.provider)
@@ -71,6 +72,9 @@ export async function handleCalendarOrganizerRequest(ctx: RequestContext, reques
     const command = { ...ctx, principal, idempotencyKey: request.headers.get('Idempotency-Key') ?? '' }
     const organizationId = route.organizationId
     if (route.action === 'status') return authResponse(ctx, await getCalendarOrganizerStatus(command, organizationId))
+    if (route.action === 'consent' && request.method === 'GET') {
+      return authResponse(ctx, await getCalendarInvitationConsent(command, organizationId))
+    }
     const fields = route.action === 'consent' ? ['enabled'] : route.action === 'select' ? ['calendarId'] : []
     const body = exactObject(await boundedJsonBody(request, 4096), fields, true)
     switch (route.action) {

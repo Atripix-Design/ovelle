@@ -147,10 +147,13 @@ it('denies wrong origin, CSRF, transport, runtime binding, owner freshness and b
   expect(await f.execute('SELECT count(*) AS n FROM volunteer_calendar_oauth_transactions').first('n')).toBe(0)
 })
 
-it('records consent only for the volunteer’s verified own placement and uses normal browser CSRF', async () => {
+it('reads and records consent only for the volunteer’s verified own placement, with CSRF on writes', async () => {
   const now = f.ctx.clock.now()
   const volunteer = await issueSession(f.ctx, { accountId: 'c', method: 'password' }, 'browser')
-  const api = backend()
+  const foreign = await issueSession(f.ctx, { accountId: 'd', method: 'password' }, 'browser')
+  const api = backend({ organizations: 'org-a,org-b' })
+  expect((await send(backend({ enabled: false }), volunteerPath, volunteer)).status).toBe(404)
+  expect((await send(api, volunteerPath, volunteer)).status).toBe(404)
   expect((await send(api, volunteerPath, volunteer, { enabled: true })).status).toBe(404)
   await f.db.batch([
     f.execute("INSERT INTO volunteer_occurrences VALUES('shift','org-a','a1','ax','Fixture',?,?,1,'published')", now + 60_000, now + 120_000),
@@ -163,11 +166,30 @@ it('records consent only for the volunteer’s verified own placement and uses n
   const { url } = await createPortalInvite({ ...f.ctx, principal: staff.principal, idempotencyKey: 'calendar-route-invite' }, 'org-a', {
     programId: 'a1', locationId: 'ax', occurrenceId: 'shift', roleId: 'helper', personId: 'person', email: 'c@example.test',
   })
+  expect((await send(api, volunteerPath, volunteer)).status).toBe(404)
   await acceptPortalInvite({ ...f.ctx, principal: volunteer.principal, idempotencyKey: 'calendar-route-accept' }, new URL(url).hash.slice(1))
+  const unset = await send(api, volunteerPath, volunteer)
+  expect(unset.status).toBe(200)
+  expect(unset.headers.get('Cache-Control')).toBe('no-store')
+  expect(await unset.json()).toEqual({ enabled: false })
+  expect(await f.execute('SELECT count(*) AS n FROM volunteer_calendar_invitation_consents').first('n')).toBe(0)
+  expect((await send(api, volunteerPath, volunteer, undefined, { Origin: 'https://unexpected.example.test' })).status).toBe(403)
   expect((await send(api, volunteerPath, volunteer, { enabled: true }, { 'X-CSRF-Token': '' })).status).toBe(403)
   expect((await send(api, volunteerPath, volunteer, { enabled: true, email: 'different@example.test' })).status).toBe(400)
   expect(await (await send(api, volunteerPath, volunteer, { enabled: true })).json()).toEqual({ enabled: true })
+  expect(await (await send(api, volunteerPath, volunteer)).json()).toEqual({ enabled: true })
+  for (const denied of [await send(api, volunteerPath, foreign), await send(api, volunteerPath.replace('org-a', 'org-b'), volunteer)]) {
+    expect(denied.status).toBe(404)
+    expect(await denied.json()).toEqual({ error: 'not_found' })
+  }
+  await f.execute("UPDATE volunteer_calendar_invitation_consents SET email='former@example.test' WHERE account_id='c'").run()
+  expect(await (await send(api, volunteerPath, volunteer)).json()).toEqual({ enabled: false })
   expect(await (await send(api, volunteerPath, volunteer, { enabled: false })).json()).toEqual({ enabled: false })
+  expect(await (await send(api, volunteerPath, volunteer)).json()).toEqual({ enabled: false })
   expect(await f.execute('SELECT account_id,email,enabled FROM volunteer_calendar_invitation_consents').first())
     .toEqual({ account_id: 'c', email: 'c@example.test', enabled: 0 })
+  await f.execute("UPDATE accounts SET disabled_at=? WHERE id='c'", now).run()
+  const disabled = await send(api, volunteerPath, volunteer)
+  expect(disabled.status).toBe(401)
+  expect(await disabled.json()).toEqual({ error: 'unauthenticated' })
 })

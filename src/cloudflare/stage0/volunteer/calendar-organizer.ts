@@ -116,21 +116,36 @@ export async function getCalendarOrganizerStatus(ctx: CommandContext, organizati
   return { state, outstanding }
 }
 
-/** A volunteer may authorize invitations to their own verified mailbox after
- * accepting a placement in this organization. Revocation keeps the delivery
- * history so the existing provider event can be canceled. */
+function calendarConsentScope(ctx: Pick<CommandContext, 'clock' | 'principal'>, organizationId: string) {
+  const accountId = ctx.principal.accountId
+  const session = liveSessionCondition(ctx.principal, ctx.clock.now())
+  return {
+    sql: `a.id=? AND a.disabled_at IS NULL AND a.email_verified_at IS NOT NULL AND (${session.sql})
+      AND EXISTS(SELECT 1 FROM volunteer_portal_invitations p
+        WHERE p.organization_id=? AND p.account_id=a.id AND p.assignment_id IS NOT NULL)`,
+    values: [accountId, ...session.values, organizationId],
+  }
+}
+
+/** An accepted placement establishes the scope. Consent still belongs to the
+ * current verified mailbox, so a preference from an older address is off. */
+export async function getCalendarInvitationConsent(ctx: Pick<CommandContext, 'db' | 'clock' | 'principal'>, organizationId: string) {
+  const scope = calendarConsentScope(ctx, organizationId)
+  const enabled = await ctx.db.prepare(`SELECT EXISTS(SELECT 1 FROM volunteer_calendar_invitation_consents c
+      WHERE c.organization_id=? AND c.account_id=a.id AND c.email=a.email AND c.enabled=1) AS enabled
+    FROM accounts a WHERE ${scope.sql}`).bind(organizationId, ...scope.values).first<number>('enabled')
+  if (enabled === null) throw new Stage0Error('not_found')
+  return { enabled: enabled === 1 }
+}
+
+/** Revocation keeps the delivery history so the existing event can be canceled. */
 export async function setCalendarInvitationConsent(ctx: CommandContext, organizationId: string, enabled: boolean) {
   if (typeof enabled !== 'boolean') throw new Stage0Error('invalid_input')
   const accountId = ctx.principal.accountId
-  const session = liveSessionCondition(ctx.principal, ctx.clock.now())
-  const placement = `EXISTS(SELECT 1 FROM volunteer_portal_invitations WHERE organization_id=? AND account_id=? AND assignment_id IS NOT NULL)`
-  const email = await ctx.db.prepare(`SELECT email FROM accounts WHERE id=? AND disabled_at IS NULL
-    AND email_verified_at IS NOT NULL AND (${session.sql}) AND ${placement}`)
-    .bind(accountId, ...session.values, organizationId, accountId).first<string>('email')
+  const scope = calendarConsentScope(ctx, organizationId)
+  const email = await ctx.db.prepare(`SELECT a.email FROM accounts a WHERE ${scope.sql}`).bind(...scope.values).first<string>('email')
   if (!email) throw new Stage0Error('not_found')
-  await guardedBatch(ctx, `(${session.sql}) AND ${placement} AND EXISTS(SELECT 1 FROM accounts WHERE id=?
-    AND email=? AND email_verified_at IS NOT NULL AND disabled_at IS NULL)`,
-  [...session.values, organizationId, accountId, accountId, email], [
+  await guardedBatch(ctx, `EXISTS(SELECT 1 FROM accounts a WHERE ${scope.sql} AND a.email=?)`, [...scope.values, email], [
     ctx.db.prepare(`INSERT INTO volunteer_calendar_invitation_consents(organization_id,account_id,email,enabled) VALUES (?,?,?,?)
       ON CONFLICT (organization_id,account_id) DO UPDATE SET email=excluded.email,enabled=excluded.enabled`).bind(organizationId, accountId, email, Number(enabled)),
   ])
