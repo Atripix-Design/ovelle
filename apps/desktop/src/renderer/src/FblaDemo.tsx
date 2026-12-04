@@ -148,20 +148,22 @@ export function FblaDemo() {
   }
   if (!canStart) return <LiveWorkspace />
   const demoToggle = <Button ref={toggle} className="desktop-corner-dock__button" variant="secondary" material="liquid-glass"
-    onClick={active ? exit : start}>
-    {active ? 'Exit sample workspace' : 'Sample workspace'}
-  </Button>
+    onClick={start}>Sample workspace</Button>
+  const demoExit = <Button className="fbla-exit" size="compact" variant="secondary" material="solid"
+    onClick={exit}>Exit sample workspace</Button>
   return <>
     <div hidden={active} inert={active}><LiveWorkspace demoToggle={active ? undefined : demoToggle} /></div>
     {active && (scope
-      ? <LiveWorkspace demo={{ request: api.request, scope }} />
+      ? <LiveWorkspace demo={{ request: api.request, scope }} demoExit={demoExit} />
       : <div className="workflow-app fbla-setup" data-organization-setup data-dev-update-safe="false"
           onClickCapture={playing ? event => exitOnPlaybackClick(event, exit) : undefined}
           onKeyDownCapture={event => { if (event.key !== 'Escape') setPlaying(false) }}>
-          <header className="workflow-topbar" data-fbla-autoplay={playing || undefined}><strong className="workflow-brand">ovelle</strong></header>
+          <header className="workflow-topbar" data-fbla-autoplay={playing || undefined}>
+            <strong className="workflow-brand">ovelle</strong>
+            {demoExit}
+          </header>
           <OrganizationSetup key={run} mode="demo" playing={playing} busy={working} error={error} onAuthenticate={authenticate}
             onPlaybackFailure={() => setPlaying(false)} />
         </div>)}
-    {active && <div className="desktop-corner-dock">{demoToggle}</div>}
   </>
 }

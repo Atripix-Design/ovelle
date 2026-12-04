@@ -26,7 +26,20 @@
   white-space: nowrap;
 }
 .fbla-setup .organization-setup { padding-bottom: 56px; }
-.workflow-app[data-fbla-demo] .workspace-content { padding-bottom: 62px; }
+.fbla-exit.ov-button {
+  flex: none;
+  margin-inline-start: auto;
+  width: auto;
+  min-width: 0;
+  height: 32px;
+  min-height: 0;
+  padding: 2px;
+}
+.fbla-exit.ov-button > .ov-action-surface {
+  height: 28px;
+  padding-inline: 10px;
+  white-space: nowrap;
+}
 .fbla-auth {
   min-height: 100vh;
   padding: 26px 28px;
