@@ -403,8 +403,8 @@ test('encrypted retention requires only a public key and restores from a separat
 
 const snapshotDay = '2026-12-03'
 
-function scheduledFixture(t) {
-  const existing = fixture(t)
+function scheduledFixture(t, { createFixture = fixture, copyRawSource = true } = {}) {
+  const existing = createFixture(t)
   const { dir } = existing
   const { publicKey, privateKey } = generateKeyPairSync('rsa', {
     modulusLength: 3072,
@@ -414,7 +414,9 @@ function scheduledFixture(t) {
   const backupDir = mkdtempSync(join(tmpdir(), 'ovelle-schedule-writer-'))
   t.after(() => rmSync(backupDir, { force: true, recursive: true }))
   writeFileSync(join(backupDir, 'recipient.pem'), publicKey, { mode: 0o600 })
-  writeFileSync(join(backupDir, `source-${snapshotDay}.sqlite`), readFileSync(join(dir, 'source.sqlite')), { mode: 0o600 })
+  if (copyRawSource) {
+    writeFileSync(join(backupDir, `source-${snapshotDay}.sqlite`), readFileSync(join(dir, 'source.sqlite')), { mode: 0o600 })
+  }
   const environment = {
     OVELLE_BACKUP_ORGANIZATION: 'food-bank', OVELLE_BACKUP_OWNER: 'owner',
     OVELLE_BACKUP_PUBLIC_KEY_SHA256: hash(publicKey), OVELLE_BACKUP_R2_ACCOUNT_ID: 'a'.repeat(32),
@@ -518,6 +520,107 @@ test('scheduled encrypted backup verifies lost responses, concurrent retries and
     assert.deepEqual(docs.map(row => row.created_at), [2, null])
     assert.equal(db.prepare("SELECT count(*) AS count FROM volunteer_email_outbox WHERE event_key='old-event'").get().count, 0)
   })
+})
+
+test('owner-approved detached SQLite produces a dated scoped handoff and recovers documents and corrected hours', async t => {
+  const { dir, backupDir, environment, privateKey, run, database } = scheduledFixture(t, {
+    createFixture: historyFixture, copyRawSource: false,
+  })
+  const original = readFileSync(join(dir, 'source.sqlite'))
+  const filename = `source-${snapshotDay}.sqlite`
+  const prepare = () => run('prepare-backup-source', 'source.sqlite', [backupDir], 'food-bank', 'owner', dir, snapshotDay)
+  const prepared = prepare()
+  assert.equal(prepared.filename, filename)
+  assert.equal(prepared.rows.volunteer_document_versions, 2)
+  assert.equal(prepared.rows.volunteer_hours_decisions, 2)
+  const scopedPath = join(backupDir, filename)
+  assert.equal(statSync(backupDir).mode & 0o777, 0o700)
+  assert.equal(statSync(scopedPath).mode & 0o777, 0o600)
+  assert.deepEqual(readdirSync(backupDir).sort(), ['recipient.pem', filename])
+  assert.deepEqual(readFileSync(join(dir, 'source.sqlite')), original)
+  const first = readFileSync(scopedPath)
+  failure(prepare, /EEXIST/)
+  assert.deepEqual(readFileSync(scopedPath), first)
+  const staged = new DatabaseSync(scopedPath, { readOnly: true })
+  try {
+    assert.deepEqual(staged.prepare('SELECT name FROM sqlite_schema').all().map(row => row.name), ['ovelle_scheduled_source'])
+    const row = staged.prepare('SELECT utc_date, archive FROM ovelle_scheduled_source').get()
+    assert.equal(row.utc_date, snapshotDay)
+    const payload = Buffer.from(row.archive).toString('utf8')
+    for (const excluded of ['other-private-assignment', 'Private Out-of-Scope Person', 'private-owner@example.test',
+      'reviewer@example.test', 'd'.repeat(64), 'Private Gift', 'old-event']) assert.equal(payload.includes(excluded), false)
+    const { data } = JSON.parse(payload)
+    assert.deepEqual(data.records.volunteer_hours_decisions.map(row => row[5]), [180, 165])
+    assert.equal(data.records.volunteer_document_versions.length, 2)
+  } finally {
+    staged.close()
+  }
+  const storage = s3Fixture()
+  const result = await runScheduledBackup(backupDir, snapshotDay, { environment, ...storage })
+  assert.equal(result.rows.volunteer_hours_decisions, 2)
+  assert.deepEqual(storage.attempts, ['PUT', 'GET'])
+  const [object] = storage.objects.values()
+  for (const text of ['Fictional Volunteer', firstPdf, secondPdf]) assert.equal(object.bytes.includes(text), false)
+  writeFileSync(join(dir, 'scoped-backup.ovelle'), object.bytes, { mode: 0o600 })
+  writeFileSync(join(dir, 'recipient-private.pem'), privateKey, { mode: 0o600 })
+  run('unlock-backup', 'scoped-backup.ovelle', ['recipient-private.pem'])
+  const preview = run('preview', 'target.sqlite')
+  assert.equal(preview.ready, true)
+  assert.equal(run('restore', 'target.sqlite', ['scoped-restored.sqlite', preview.planSha256]).restored, true)
+  database('scoped-restored.sqlite', db => {
+    assert.equal(db.prepare("SELECT approved_minutes FROM volunteer_hours_decisions WHERE submission_id='service-hours' ORDER BY rowid DESC LIMIT 1").get().approved_minutes, 165)
+    assert.deepEqual(db.prepare('SELECT content_sha256 FROM volunteer_document_versions ORDER BY version_number').all().map(row => row.content_sha256),
+      [hash(firstPdf), hash(secondPdf)])
+    assert.equal(db.prepare('SELECT count(*) AS total FROM volunteer_email_outbox').get().total, 0)
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
+  })
+})
+
+test('the scoped handoff rejects unauthorized, mutable, corrupt or mismatched source data', async t => {
+  const { dir, backupDir, environment, run, database } = scheduledFixture(t, { copyRawSource: false })
+  const filename = `source-${snapshotDay}.sqlite`
+  const prepare = (owner = 'owner', day = snapshotDay, destination = backupDir) =>
+    run('prepare-backup-source', 'source.sqlite', [destination], 'food-bank', owner, dir, day)
+  const sourcePath = join(dir, 'source.sqlite')
+  const original = readFileSync(sourcePath)
+  failure(() => prepare('other-owner'), /organization and active owner/)
+  failure(() => prepare('owner', '2026-02-30'), /valid UTC snapshot date/)
+  failure(() => prepare('owner', snapshotDay, dir), /separate private directory/)
+  symlinkSync(dir, join(dir, 'source-directory-alias'))
+  failure(() => prepare('owner', snapshotDay, join(dir, 'source-directory-alias')), /separate private directory/)
+  symlinkSync(sourcePath, join(dir, 'source-alias.sqlite'))
+  failure(() => run('prepare-backup-source', 'source-alias.sqlite', [backupDir], 'food-bank', 'owner', dir, snapshotDay), /ELOOP/)
+  symlinkSync(sourcePath, join(backupDir, filename))
+  failure(prepare, /EEXIST/)
+  assert.deepEqual(readFileSync(sourcePath), original)
+  rmSync(join(backupDir, filename))
+  chmodSync(backupDir, 0o750)
+  failure(prepare, /must be owned by the operator and private/)
+  chmodSync(backupDir, 0o700)
+  writeFileSync(join(dir, 'source.sqlite-wal'), 'fixture sidecar', { mode: 0o600 })
+  failure(prepare, /detached source/)
+  rmSync(join(dir, 'source.sqlite-wal'))
+  writeFileSync(join(dir, 'wal-input.sqlite'), original, { mode: 0o600 })
+  database('wal-input.sqlite', db => assert.equal(db.prepare('PRAGMA journal_mode=WAL').get().journal_mode, 'wal'))
+  failure(() => run('prepare-backup-source', 'wal-input.sqlite', [backupDir], 'food-bank', 'owner', dir, snapshotDay), /detached rollback-journal SQLite copy/)
+  assert.equal(existsSync(join(dir, 'wal-input.sqlite-wal')), false)
+  assert.equal(existsSync(join(dir, 'wal-input.sqlite-shm')), false)
+  assert.deepEqual(readdirSync(backupDir), ['recipient.pem'])
+  prepare()
+  const forbidRequest = () => assert.fail('Rejected backup reached the network.')
+  const options = { environment, request: forbidRequest, requestHandler: { handle: forbidRequest } }
+  await assert.rejects(runScheduledBackup(backupDir, snapshotDay, {
+    ...options, environment: { ...environment, OVELLE_BACKUP_ORGANIZATION: 'other-org' },
+  }), /organization, owner or format mismatch/)
+  const db = new DatabaseSync(join(backupDir, filename))
+  try {
+    db.prepare("UPDATE ovelle_scheduled_source SET utc_date='2026-12-04'").run()
+    await assert.rejects(runScheduledBackup(backupDir, snapshotDay, options), /does not match the UTC date/)
+    const payload = JSON.parse(Buffer.from(db.prepare('SELECT archive FROM ovelle_scheduled_source').get().archive).toString('utf8'))
+    payload.data.records.programs[0][2] = 'Tampered title'
+    db.prepare('UPDATE ovelle_scheduled_source SET utc_date=?, archive=?').run(snapshotDay, Buffer.from(JSON.stringify(payload)))
+    await assert.rejects(runScheduledBackup(backupDir, snapshotDay, options), /snapshot integrity/)
+  } finally { db.close() }
 })
 
 test('scheduled backup signs its create-only upload and readback with temporary R2 credentials', async t => {

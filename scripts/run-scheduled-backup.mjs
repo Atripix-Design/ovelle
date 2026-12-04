@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { addAbortSignal } from 'node:stream'
 import { pathToFileURL } from 'node:url'
 import { backupOverhead } from './organization-backup-envelope.mjs'
+import { requireBackupDay } from './organization-recovery-source.mjs'
 import { sealRecoveryArchive } from './recover-organization.mjs'
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -29,13 +30,6 @@ function requireProfile(environment) {
     organizationId, ownerAccountId, keySha256, bucket, managedHost,
     endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
     credentials: { accessKeyId, secretAccessKey, sessionToken: sessionToken || undefined },
-  }
-}
-
-function requireDay(day) {
-  const midnight = new Date(`${day}T00:00:00.000Z`)
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(+midnight) || midnight.toISOString().slice(0, 10) !== day) {
-    throw new Error('Select a valid UTC snapshot date (YYYY-MM-DD).')
   }
 }
 
@@ -127,11 +121,11 @@ async function publishAndVerify(client, target, { sealed, receipt, snapshotSha25
 export async function runScheduledBackup(workDir, day, {
   environment = process.env, request = fetch, requestHandler,
 } = {}) {
-  requireDay(day)
+  requireBackupDay(day)
   const profile = requireProfile(environment)
   const { organizationId, ownerAccountId, keySha256 } = profile
   const archive = sealRecoveryArchive(workDir, {
-    organizationId, ownerAccountId, keySha256, databaseFile: `source-${day}.sqlite`, publicKeyFile: 'recipient.pem',
+    organizationId, ownerAccountId, keySha256, databaseFile: `source-${day}.sqlite`, publicKeyFile: 'recipient.pem', scheduledDay: day,
   })
   const scope = sha256(JSON.stringify([organizationId, ownerAccountId, keySha256]))
   const key = `organization-recovery/v1/${scope}/${day}.ovelle`
@@ -151,9 +145,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   if (!directory || directory === '--help' || process.argv.length > 4) {
     console.log(`Usage: node scripts/run-scheduled-backup.mjs PRIVATE_DIR [UTC_DATE]
 
-Use Node 22.16+ with --experimental-sqlite. Run once per day after the approved
-scoped source producer delivers source-YYYY-MM-DD.sqlite. Keep that dated,
-detached file and recipient.pem in a private operator directory. Retries use
+Use Node 22.16+ with --experimental-sqlite. Use recover-organization.mjs
+prepare-backup-source to create source-YYYY-MM-DD.sqlite from an approved
+detached database. Keep the dated source and recipient.pem in a dedicated
+private writer directory. Retries use
 the same date and source. The writer needs only the RSA-3072 public key.
 
 Set OVELLE_BACKUP_ORGANIZATION, OVELLE_BACKUP_OWNER, and
