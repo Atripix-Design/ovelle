@@ -19,12 +19,11 @@ export function accessPredicate(b: Bindings, principal: Principal, organizationI
   // Capability candidates keep each stored intersection intact in one SELECT.
   const program = rowKind === 'capability' ? 'capability.program_id' : rowKind === 'program' ? 'p.id' : scope.kind === 'program_location' && scope.programId !== undefined ? b.add(scope.programId) : 'NULL'
   const location = rowKind === 'capability' ? 'capability.location_id' : rowKind === 'location' ? 'l.id' : scope.kind === 'program_location' && scope.locationId !== undefined ? b.add(scope.locationId) : 'NULL'
-  const requestedAction = b.add(action)
   const classification = actionPolicies[action]
   const reserved = classification.grant === 'owner-only'
   const write = classification.write
   const coordinatorAction = classification.grant === 'coordinator'
-  const grant = `EXISTS(SELECT 1 FROM membership_grants g WHERE g.membership_id=m.id AND g.organization_id=o.id AND g.action=${requestedAction}
+  const grant = reserved || action === 'organization.read' ? '' : `EXISTS(SELECT 1 FROM membership_grants g WHERE g.membership_id=m.id AND g.organization_id=o.id AND g.action=${b.add(action)}
     AND (g.scope_kind='organization' OR ((g.program_id IS NULL OR g.program_id=${program}) AND (g.location_id IS NULL OR g.location_id=${location}))))`
   return `EXISTS(SELECT 1 FROM organizations o
     JOIN organization_memberships m ON m.organization_id=o.id

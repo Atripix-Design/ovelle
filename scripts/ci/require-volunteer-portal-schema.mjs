@@ -16,6 +16,7 @@ const migrations = [
   '0040_participation_assistant_turns.sql',
   '0041_volunteer_intake_forms.sql',
   '0042_volunteer_availability.sql',
+  '0043_restricted_incidents.sql',
 ]
 const recruitmentTables = ['volunteer_recruitment_listings', 'volunteer_recruitment_applications']
 const noticeTable = 'volunteer_placement_notices'
@@ -33,6 +34,7 @@ const tables = [
   'participation_assistant_turns',
   'volunteer_intake_forms', 'volunteer_intake_responses',
   'volunteer_availability',
+  'incident_reviewer_events', 'incident_reports', 'incident_reviews',
 ]
 const triggers = [
   ...noticeTriggers, 'volunteer_shift_series_receipt_no_update', 'volunteer_shift_series_receipt_no_delete',
@@ -42,6 +44,8 @@ const triggers = [
   'volunteer_document_version_no_update', 'volunteer_document_version_no_delete',
   'volunteer_document_acknowledgement_no_update', 'volunteer_document_acknowledgement_no_delete',
   'volunteer_email_queue_placement', 'volunteer_email_queue_review',
+  'incident_reviewer_events_no_update', 'incident_reviewer_events_no_delete',
+  'incident_reports_no_update', 'incident_reports_no_delete', 'incident_reviews_no_update', 'incident_reviews_no_delete',
   'volunteer_group_signup_cutoff_no_update', 'organization_group_signup_policy_events_no_update', 'organization_group_signup_policy_events_no_delete',
   'volunteer_recognition_preserve_receipt', 'volunteer_recognition_keep_receipt',
   'volunteer_intake_form_no_update', 'volunteer_intake_form_no_delete',
@@ -49,7 +53,7 @@ const triggers = [
 ]
 const groupSignupIndexes = ['volunteer_group_signup_booking', 'volunteer_group_signup_pending']
 const views = ['volunteer_group_holds', 'volunteer_email_recipients',
-  'volunteer_recognition_accounts', 'volunteer_recognition_recipients', 'volunteer_recognition_approved', 'volunteer_availability_links']
+  'volunteer_recognition_accounts', 'volunteer_recognition_recipients', 'volunteer_recognition_approved', 'volunteer_availability_links', 'incident_current_reviewers', 'incident_eligible_reviewers']
 const indexes = ['volunteer_portal_assignment', 'volunteer_portal_one_pending', 'volunteer_portal_account', 'volunteer_portal_account_placement']
 const emailIndexes = ['volunteer_email_outbox_ready', 'volunteer_email_outbox_stale', 'volunteer_email_outbox_recipient']
 const eventIndex = 'volunteer_email_outbox_event'

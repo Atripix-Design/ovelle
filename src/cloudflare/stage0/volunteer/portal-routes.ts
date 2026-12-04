@@ -1,4 +1,5 @@
 import { listOwnAvailability, saveOwnAvailability } from './availability'
+import { getIncident, incidentAccess, listIncidentReportDestinations, listIncidents, reviewIncident, setIncidentReviewer, submitIncidentReport } from './incidents'
 import { listLedGroupBookings } from './group-bookings'
 import { previewGroupSignup, requestGroupRelease, requestGroupSignup } from './group-signup'
 import { applyForOpportunity, getOwnApplications, getRecruitmentReview, listPublicOpportunities, saveRecruitmentForm, setRecruitmentListing } from './recruitment'
@@ -15,6 +16,10 @@ import { acceptPortalInvite, createPortalInvite, listPortalPlacements, previewPo
 
 export async function handleVolunteerPortal(ctx: RequestContext, request: Request, transport: Principal['transport'], emailAvailable = false, recognitionAvailable = false) {
   const path = new URL(request.url).pathname
+  const incident = transport === 'desktop'
+    ? /^\/api\/v1\/organizations\/([^/]+)\/incidents(?:\/([^/]+)(\/review)?)?$/.exec(path)
+    : /^\/api\/v1\/volunteer\/incidents(?:\/([^/]+))?$/.exec(path)
+  if (incident) return incidentRequest(ctx, request, transport, incident)
   const native = /^\/api\/v1\/organizations\/([^/]+)\/volunteer-invitations$/.exec(path)
   const recruitment = /^\/api\/v1\/organizations\/([^/]+)\/volunteer-recruitment\/([^/]+)\/(overview|listing|form)$/.exec(path)
   const opportunity = /^\/api\/v1\/volunteer\/opportunities\/([^/]+)\/apply$/.exec(path)
@@ -74,4 +79,35 @@ export async function handleVolunteerPortal(ctx: RequestContext, request: Reques
   const { token } = exactObject(body, ['token'], true)
   if (groupSignup) return authResponse(ctx, await (groupSignup[1] === 'request' ? requestGroupSignup : previewGroupSignup)(command, token))
   return authResponse(ctx, await (invite?.[1] === 'accept' ? acceptPortalInvite : previewPortalInvite)(command, token))
+}
+
+async function incidentRequest(ctx: RequestContext, request: Request, transport: Principal['transport'], route: RegExpExecArray) {
+  if (ctx.config.environment === 'local') return authResponse(ctx, { error: 'not_found' }, 404)
+  const principal = await authenticateRequest(ctx, request, transport)
+  if (principal.assurance === 'enrollment') return authResponse(ctx, { error: 'not_found' }, 404)
+  const command = { ...ctx, principal, idempotencyKey: request.headers.get('Idempotency-Key') ?? '' }
+  const method = (expected: string) => authResponse(ctx, { error: 'method_not_allowed' }, 405, { Allow: expected })
+  if (transport === 'browser' && !route[1]) {
+    return request.method === 'GET' ? authResponse(ctx, await listIncidentReportDestinations(command)) : method('GET')
+  }
+  const organization = segment(route[1])
+  if (transport === 'browser' || route[2] === 'report' && !route[3]) {
+    if (request.method !== 'POST') return method('POST')
+    const input = exactObject(await boundedJsonBody(request, 16000), ['facts','occurredAt'], true)
+    return authResponse(ctx, await submitIncidentReport(command, organization, input), 201)
+  }
+  if (route[3]) {
+    if (request.method !== 'POST') return method('POST')
+    const input = exactObject(await boundedJsonBody(request, 8000), ['assessment'], true)
+    return authResponse(ctx, await reviewIncident(command, organization, segment(route[2]), input))
+  }
+  if (route[2] === 'reviewer') {
+    if (request.method !== 'POST') return method('POST')
+    const input = exactObject(await boundedJsonBody(request, 2048), ['membershipId','expectedVersion'], true)
+    return authResponse(ctx, await setIncidentReviewer(command, organization, input))
+  }
+  if (request.method !== 'GET') return method('GET')
+  if (route[2] === 'access') return authResponse(ctx, await incidentAccess(command, organization))
+  if (route[2]) return authResponse(ctx, await getIncident(command, organization, segment(route[2])))
+  return authResponse(ctx, await listIncidents(command, organization))
 }

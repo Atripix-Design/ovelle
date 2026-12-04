@@ -16,6 +16,7 @@ interface Env { APP_ENV: string; DB: D1Database; AUTH_EMAIL?: SendEmail; [key: s
 /** Hosted entry points expose only the reviewed account, workflow and staff routes.
  * Identity linking, recovery and unrelated administration remain separate. */
 function workflowPath(path: string): boolean {
+  if (/^\/api\/v1\/(?:volunteer\/incidents(?:\/[^/]+)?|native\/organizations\/[^/]+\/incidents(?:\/[^/]+(?:\/review)?)?)$/.test(path)) return true
   if (donorPath(path)) return true
   if (['/api/v1/auth/prelogin', '/api/v1/auth/enrollment', '/api/v1/auth/enrollment/contact', '/api/v1/auth/enrollment/confirm', '/api/v1/me', '/api/v1/auth/logout', '/api/v1/auth/logout-all', '/api/v1/auth/desktop/requests', '/api/v1/auth/desktop/exchange', '/api/v1/auth/desktop/approve', '/api/v1/native/me', '/api/v1/native/auth/logout', '/api/v1/native/me/organizations', '/api/v1/native/organizations'].includes(path)) return true
   if (/^\/api\/v1\/auth\/oidc\/(google|microsoft)\/(start|callback)$/.test(path)) return true

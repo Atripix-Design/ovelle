@@ -9,6 +9,8 @@ const execute = (sql, ...values) => db.prepare(sql).bind(...values)
 try {
   await db.batch([
     execute("INSERT INTO accounts(id,email,display_name,email_verified_at,created_at) VALUES('owner','staff@example.test','Coordinator',?,?)", now, now),
+    execute("INSERT INTO passkey_users(account_id,user_handle) VALUES('owner','ooooooooooooooooooooooooooooooooooooooooooo')"),
+    execute("INSERT INTO passkey_credentials(id,account_id,public_key,counter,device_type,backed_up,transports,name,created_at) VALUES('owner-key','owner','AA',0,'singleDevice',0,'[]','Fixture',?)",now),
     execute("INSERT INTO accounts(id,email,display_name,email_verified_at,created_at) VALUES('participant','volunteer@example.test','Volunteer',?,?)", now, now),
     execute("INSERT INTO organizations(id,name,owner_account_id,created_by_account_id,created_at) VALUES('food-bank','Community Food Bank','owner','owner',?)", now),
     execute("INSERT INTO programs(id,organization_id,name) VALUES('outreach','food-bank','Outreach')"),
@@ -125,6 +127,18 @@ try {
   assert.deepEqual(JSON.parse(savedAvailability), {
     timeZone: 'America/New_York', weekly: [{ weekday: 1, start: 540, end: 1020 }], overrides: [{ date, hours: null }],
   })
+  assert.equal((await staff('incidents/reviewer', { membershipId:'owner:food-bank', expectedVersion:0 })).status, 200)
+  const reporting=page.getByRole('region',{name:'Incident reporting'})
+  await reporting.getByRole('button',{name:'Report a concern'}).press('Enter')
+  await reporting.getByText(/no real-time monitoring/).waitFor()
+  await reporting.getByRole('button',{name:'Send report'}).press('Enter')
+  await reporting.getByRole('alert').filter({hasText:'enter what happened'}).waitFor()
+  const privateFacts='Fictional incident report for the reviewer'
+  await reporting.getByRole('textbox',{name:'What happened?'}).fill(privateFacts)
+  await reporting.getByRole('button',{name:'Send report'}).press('Enter')
+  await reporting.getByRole('status').filter({hasText:'received your report'}).waitFor()
+  assert.equal(await execute("SELECT facts FROM incident_reports WHERE organization_id='food-bank'").first('facts'),privateFacts)
+  assert.equal(await page.getByText(privateFacts).count(),0)
   const updates = page.getByRole('region', { name: 'Shift updates' })
   await updates.getByText('Shift confirmed', { exact: true }).waitFor()
   await emailSettings.getByText('Queued', { exact: true }).waitFor()

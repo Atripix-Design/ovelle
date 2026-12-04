@@ -42,6 +42,8 @@ fixture: try {
  const now=Date.now()
  await db.batch([
   db.prepare("INSERT INTO accounts(id,email,display_name,email_verified_at,created_at) VALUES('owner','owner@example.test','Owner',?,?)").bind(now,now),
+    db.prepare("INSERT INTO passkey_users(account_id,user_handle) VALUES('owner','ooooooooooooooooooooooooooooooooooooooooooo')"),
+    db.prepare("INSERT INTO passkey_credentials(id,account_id,public_key,counter,device_type,backed_up,transports,name,created_at) VALUES('owner-key','owner','AA',0,'singleDevice',0,'[]','Fixture',?)").bind(now),
   db.prepare("INSERT INTO accounts(id,email,display_name,email_verified_at,created_at) VALUES('coordinator','coordinator@example.test','Coordinator',?,?)").bind(now,now),
   db.prepare("INSERT INTO accounts(id,email,display_name,email_verified_at,created_at) VALUES('new-owner','new-owner@example.test','New Owner',?,?)").bind(now,now),
   db.prepare("INSERT INTO organizations(id,name,owner_account_id,created_by_account_id,created_at) VALUES('org-a','Fixture','owner','owner',?)").bind(now),
@@ -329,6 +331,26 @@ fixture: try {
  await page.getByRole('heading',{name:'Service hours',exact:true}).waitFor()
  await page.getByRole('button',{name:'Approved',exact:true}).click()
  await page.getByRole('listitem').getByRole('button',{name:'Fixture volunteer',exact:true}).waitFor()
+ await rail.getByRole('button',{name:'Administration',exact:true}).click()
+ await page.getByRole('navigation',{name:'Administration views'}).getByRole('button',{name:'Staff',exact:true}).click()
+ assert.equal((await page.evaluate(()=>window.ovelleWorkflow.request({operation:'incidentAccess',organizationId:'org-a'}))).manage,true)
+ const reporting=page.getByRole('region',{name:'Restricted incident reports'})
+ await reporting.getByRole('combobox',{name:'Assigned incident reviewer',exact:true}).click()
+ await page.getByRole('option',{name:'Owner',exact:true}).click()
+ await reporting.getByRole('button',{name:'Save reviewer'}).press('Enter')
+ await reporting.getByText('No cases to review.').waitFor()
+ const privateFacts='Restricted native reviewer test report'
+ await db.prepare(`INSERT INTO incident_reports(organization_id,id,reporter_account_id,reporter_transport,facts,occurred_at,reported_at,request_key)
+    VALUES('org-a','native-incident','coordinator','desktop',?,NULL,?,'native-incident-fixture')`).bind(privateFacts,Date.now()).run()
+ await reporting.getByRole('button',{name:'Refresh incident access'}).press('Enter')
+ await reporting.getByRole('button',{name:'Open case'}).press('Enter')
+ const reviewing=page.getByRole('dialog',{name:'Review incident'})
+ await reviewing.getByText(privateFacts,{exact:true}).waitFor()
+ await reviewing.getByLabel('Staff assessment',{exact:true}).fill('Reviewed in the isolated fixture')
+ await reviewing.getByRole('button',{name:'Record review'}).press('Enter')
+ await reviewing.waitFor({state:'hidden'})
+ assert.equal(await db.prepare("SELECT assessment FROM incident_reviews WHERE incident_id='native-incident'").first('assessment'),'Reviewed in the isolated fixture')
+ assert.equal(await page.getByText(privateFacts,{exact:true}).count(),0)
  assert.equal(await db.prepare('SELECT count(*) AS n FROM volunteer_hours_decisions').first('n'),4)
  const personForRecognition=await db.prepare("SELECT id FROM volunteer_people WHERE display_name='UI New Person Revised'").first('id')
  const stamp=Date.now()

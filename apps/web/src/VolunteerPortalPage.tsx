@@ -1,4 +1,5 @@
 import VolunteerAvailability from './VolunteerAvailability'
+import { VolunteerIncidentReport } from './VolunteerIncidentReport'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button, DateTimePicker, Field, LoadingBoundary } from '@ovelle/ui'
 import {
@@ -228,6 +229,7 @@ export default function VolunteerPortalPage() {
           {groupSignup.status === 'closed' && <p>Signup for this shift has closed.</p>}
           {groupSignup.status === 'filled' && <p>All group places have been assigned.</p>}
         </section>}
+        {csrf && <VolunteerIncidentReport key={csrf} csrf={csrf}/>}
         {csrf && updates === null && <p role="status">Shift updates could not load. Refresh your shifts to try again.</p>}
         {csrf && updates && updates.length > 0 && <section aria-labelledby="shift-updates" className="desktop-approval-account">
           <h2 id="shift-updates">Shift updates</h2>
