@@ -76,8 +76,8 @@ function route(path: string, transport: Principal['transport']): Kind | null {
     if (/^\/api\/v1\/volunteer\/(?:incidents|accommodations|support)(?:\/[^/]+)?$/.test(path)) return 'volunteer-portal'
     if (donorPath(path)) return 'donor'
     if (/^\/api\/v1\/volunteer\/(?:invitation\/(?:preview|accept)|placements(?:\/[^/]+\/hours)?|opportunities(?:\/[^/]+\/apply)?|applications)$/.test(path)) return 'volunteer-portal'
-    if (/^\/api\/v1\/volunteer\/(?:group-bookings(?:\/[^/]+\/release-request)?|group-signup\/(?:preview|request))$/.test(path)) return 'volunteer-portal'
-    if (/^\/api\/v1\/volunteer\/(?:updates|placements\/[^/]+\/calendar)$/.test(path)) return 'volunteer-portal'
+    if (/^\/api\/v1\/volunteer\/(?:group-bookings(?:\/[^/]+\/(?:release|increase|move)-request)?|group-signup\/(?:preview|request))$/.test(path)) return 'volunteer-portal'
+    if (/^\/api\/v1\/volunteer\/(?:updates|placements\/[^/]+\/calendar|calendar-subscription(?:\/[^/]+\.ics)?)$/.test(path)) return 'volunteer-portal'
     if (path === '/api/v1/volunteer/email-preferences' || path === '/api/v1/volunteer/recognition-preference') return 'volunteer-portal'
     if (path === '/api/v1/volunteer/availability') return 'volunteer-portal'
     if (/^\/api\/v1\/auth\/oidc\/(google|microsoft)\/(start|link|recovery|callback)$/.test(path)
@@ -93,7 +93,7 @@ function route(path: string, transport: Principal['transport']): Kind | null {
   if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/volunteer-support(?:\/[^/]+)?$/.test(path)) return 'volunteer-portal'
   if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/(?:incidents(?:\/[^/]+(?:\/review)?)?|accommodations(?:\/[^/]+(?:\/respond)?)?)$/.test(path)) return 'volunteer-portal'
   if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/staff-continuity$/.test(path)) return 'staff'
-  if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/(?:volunteer-invitations|volunteer-recruitment\/[^/]+\/(?:overview|listing|form))$/.test(path)) return 'volunteer-portal'
+  if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/(?:volunteer-invitations|volunteer-recruitment\/[^/]+\/(?:overview|listing|form|decision))$/.test(path)) return 'volunteer-portal'
   if (path === '/api/v1/me' || /^\/api\/v1\/auth\/(logout|logout-all)$/.test(path)) return 'session'
   if (/^\/api\/v1\/invitations\/(preview|accept)$/.test(path)
     || /^\/api\/v1\/organizations\/[^/]+\/invitations(?:\/[^/]+(?:\/(resend|revoke))?)?$/.test(path)) return 'invitation'
@@ -103,7 +103,7 @@ function route(path: string, transport: Principal['transport']): Kind | null {
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteers(?:\/[^/]+)?$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-readiness(?:\/(?:decision|evidence))?$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-hours(?:\/[^/]+\/(?:review|history|clarification))?$/.test(path)) return 'organization'
-  if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/volunteer-groups\/[^/]+(?:\/[^/]+\/(?:assign|admit|release|leader|signup-link|revoke-signup-link))?$/.test(path)) return 'organization'
+  if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/volunteer-groups\/[^/]+(?:\/[^/]+\/(?:assign|admit|release|release-decision|increase-decision|move-decision|leader|signup-link|revoke-signup-link))?$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-(?:service-history|participation-report(?:\/(?:explain|assistant))?)$/.test(path)) return 'organization'
   if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/volunteer-recognition\/[^/]+$/.test(path)) return 'organization'
   if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/volunteer-documents\/[^/]+(?:\/[^/]+(?:\/acknowledge)?)?$/.test(path)) return 'organization'

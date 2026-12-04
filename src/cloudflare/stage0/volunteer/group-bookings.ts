@@ -6,11 +6,13 @@ import { Bindings, guardedBatch } from '../db'
 import { exactObject } from '../domain/input'
 import { Stage0Error } from '../errors'
 import { prepareAssignment } from './assignment'
-import { createGroupSignupLink, groupReleaseRequested, groupSignupProjection, prepareGroupSignupAdmission, revokeGroupSignupLink } from './group-signup'
+import { createGroupSignupLink, groupSignupProjection, prepareGroupSignupAdmission, revokeGroupSignupLink } from './group-signup'
+import { groupChangeProjection, pendingChange, type GroupChange } from './group-booking-changes'
+import { decideGroupMove, moveProjection, parseMove, pendingMove } from './group-moves'
 import { volunteerWritePredicate, type VolunteerAction } from './policy'
 
 type Scope = { kind: 'program_location'; programId: string; locationId: string }
-export type GroupBookingOperation = 'reserve' | 'assign' | 'admit' | 'release' | 'leader' | 'signup-link' | 'revoke-signup-link'
+export type GroupBookingOperation = 'reserve' | 'assign' | 'admit' | 'release' | 'release-decision' | 'increase-decision' | 'move-decision' | 'leader' | 'signup-link' | 'revoke-signup-link'
 type BookingReference = { id: string; assignmentId: string | null; releasedPlaces: number | null }
 
 function requiredText(value: unknown, limit = 256): string {
@@ -32,6 +34,8 @@ function staffScope(b: Bindings, ctx: RequestContext, principal: Principal, orga
 function resolveInput(operation: GroupBookingOperation, value: unknown) {
   const fields = operation === 'reserve' ? ['roleId', 'name', 'places']
     : operation === 'assign' ? ['personId'] : operation === 'admit' ? ['personId', 'applicantId']
+    : operation === 'move-decision' ? ['changeId', 'decision', 'targetOccurrenceId', 'targetRoleId']
+    : operation === 'release-decision' || operation === 'increase-decision' ? ['changeId', 'decision']
     : operation === 'leader' ? ['email'] : operation === 'signup-link' ? ['token']
       : operation === 'revoke-signup-link' ? ['linkId'] : []
   const input = exactObject(value, ['programId', 'locationId', ...fields], true)
@@ -67,6 +71,9 @@ export async function mutateGroupBooking(
   const allowedValues = [...b.values]
   if (!await ctx.db.prepare(`SELECT 1 WHERE ${allowed}`).bind(...allowedValues).first()) throw new Stage0Error('not_found')
 
+  if (operation === 'move-decision') return decideGroupMove(ctx, {
+    organizationId, occurrenceId, bookingId: id, programId: scope.programId, locationId: scope.locationId, allowed, bindings: b,
+  }, input)
   const linkScope = { organizationId, occurrenceId, bookingId: id, allowed, bindings: b }
   if (operation === 'signup-link') return createGroupSignupLink(ctx, linkScope, input.token)
   if (operation === 'revoke-signup-link') return revokeGroupSignupLink(ctx, linkScope, requiredText(input.linkId))
@@ -141,16 +148,67 @@ export async function mutateGroupBooking(
       return { id, assignmentId, releasedPlaces: null }
     }
 
+    const releaseHolds = () => [
+      event('released'),
+      ctx.db.prepare('UPDATE volunteer_group_bookings SET held_places=0,released_at=? WHERE organization_id=? AND id=?')
+        .bind(now, organizationId, id),
+    ]
     if (operation === 'release') {
-      const releasable = `EXISTS(SELECT 1 FROM volunteer_group_bookings g WHERE ${inBooking} AND g.released_at IS NULL)`
-      await guardedBatch(ctx, `(${allowed}) AND ${releasable}`, b.values, [
-        event('released'),
-        ctx.db.prepare('UPDATE volunteer_group_bookings SET held_places=0,released_at=? WHERE organization_id=? AND id=?')
-          .bind(now, organizationId, id),
-      ])
+      const releasable = `EXISTS(SELECT 1 FROM volunteer_group_bookings g
+        WHERE ${inBooking} AND g.released_at IS NULL AND NOT ${pendingChange} AND NOT ${pendingMove})`
+      await guardedBatch(ctx, `(${allowed}) AND ${releasable}`, b.values, releaseHolds())
       const receipt = await replay()
       if (!receipt) throw new Stage0Error('configuration')
       return receipt
+    }
+
+    if (operation === 'release-decision' || operation === 'increase-decision') {
+      const kind = operation === 'release-decision' ? 'release' : 'increase'
+      const changeId = requiredText(input.changeId)
+      const decision = input.decision
+      if (decision !== 'approved' && decision !== 'declined') throw new Stage0Error('invalid_input')
+      const load = () => ctx.db.prepare(`SELECT id,kind,outcome,requested_places AS requestedPlaces FROM volunteer_group_booking_changes
+        WHERE organization_id=? AND booking_id=? AND id=?`).bind(organizationId, id, changeId).first<GroupChange>()
+      const reviewed = (change: GroupChange) => {
+        if (change.outcome !== decision) throw new Stage0Error('conflict')
+        const places = decision === 'approved' ? change.requestedPlaces : null
+        return { id, assignmentId: null, releasedPlaces: kind === 'release' ? places : null,
+          ...(kind === 'increase' ? { addedPlaces: places } : {}) }
+      }
+      const existing = await load()
+      if (!existing || existing.kind !== kind) throw new Stage0Error('not_found')
+      if (existing.outcome !== 'pending') return reviewed(existing)
+      // A stale count requires a new request. The capacity trigger also checks
+      // remaining shift and role space after expiring obsolete holds.
+      const countMatches = kind === 'release' ? 'g.held_places=q.requested_places' : 'g.reserved_places=q.expected_reserved_places'
+      const currentHold = decision === 'approved' ? `AND g.released_at IS NULL AND ${countMatches}
+        AND EXISTS(SELECT 1 FROM volunteer_occurrences o WHERE o.organization_id=g.organization_id AND o.id=g.occurrence_id
+          AND o.status='published' AND o.starts_at>${b.add(now)})` : ''
+      const pending = `EXISTS(SELECT 1 FROM volunteer_group_bookings g JOIN volunteer_group_booking_changes q
+        ON q.organization_id=g.organization_id AND q.booking_id=g.id AND q.leader_account_id=g.leader_account_id
+        WHERE ${inBooking} AND q.id=${b.add(changeId)} AND q.outcome='pending' ${currentHold})`
+      const approved = decision === 'declined' ? [] : kind === 'release' ? releaseHolds() : [
+        ctx.db.prepare(`UPDATE volunteer_offers SET state='expired' WHERE organization_id=? AND occurrence_id=?
+          AND state='offered' AND expires_at<=?`).bind(organizationId, occurrenceId, now),
+        ctx.db.prepare(`UPDATE volunteer_group_bookings SET reserved_places=reserved_places+?,held_places=held_places+?,
+          capacity_change_id=? WHERE organization_id=? AND id=?`)
+          .bind(existing.requestedPlaces, existing.requestedPlaces, changeId, organizationId, id),
+      ]
+      try {
+        await guardedBatch(ctx, `(${allowed}) AND ${pending}`, b.values, [
+          ctx.db.prepare(`UPDATE volunteer_group_booking_changes SET outcome=?,decided_at=?,coordinator_account_id=?,
+            coordinator_session_id=?,coordinator_request_id=? WHERE id=?`)
+            .bind(decision, now, account, ctx.principal.sessionId, ctx.requestId, changeId),
+          ...approved,
+        ])
+      } catch (error) {
+        if (!isConflict(error)) throw error
+        if (!await ctx.db.prepare(`SELECT 1 WHERE ${allowed}`).bind(...allowedValues).first()) throw new Stage0Error('not_found')
+        const committed = await load()
+        if (!committed || committed.outcome === 'pending') throw error
+        return reviewed(committed)
+      }
+      return reviewed({ ...existing, outcome: decision })
     }
 
     const email = input.email === null ? null : normalizedEmail(input.email)
@@ -160,6 +218,14 @@ export async function mutateGroupBooking(
     await guardedBatch(ctx, `(${allowed}) AND ${leaderExists} AND EXISTS(SELECT 1 FROM volunteer_group_bookings g WHERE ${inBooking})`, b.values, [
       ctx.db.prepare(`UPDATE volunteer_group_bookings SET leader_account_id=${leader} WHERE organization_id=? AND id=?`)
         .bind(...(email === null ? [] : [email]), organizationId, id),
+      ctx.db.prepare(`UPDATE volunteer_group_booking_changes SET outcome='declined',decided_at=?,coordinator_account_id=?,
+        coordinator_session_id=?,coordinator_request_id=? WHERE organization_id=? AND booking_id=? AND outcome='pending'
+        AND leader_account_id IS NOT (SELECT leader_account_id FROM volunteer_group_bookings WHERE organization_id=? AND id=?)`)
+        .bind(now, account, ctx.principal.sessionId, ctx.requestId, organizationId, id, organizationId, id),
+      ctx.db.prepare(`UPDATE volunteer_group_moves SET outcome='declined',decided_at=?,coordinator_account_id=?,
+        coordinator_session_id=?,coordinator_request_id=? WHERE organization_id=? AND source_booking_id=? AND outcome='pending'
+        AND leader_account_id IS NOT (SELECT leader_account_id FROM volunteer_group_bookings WHERE organization_id=? AND id=?)`)
+        .bind(now, account, ctx.principal.sessionId, ctx.requestId, organizationId, id, organizationId, id),
       event('leader_changed'),
     ])
     return { id, assignmentId: null, releasedPlaces: null }
@@ -209,11 +275,11 @@ export async function listGroupBookings(
   const allowed = `(${policy}) AND ${scopedShift}`
   if (!await ctx.db.prepare(`SELECT 1 FROM volunteer_occurrences o WHERE ${allowed}`).bind(...b.values).first()) throw new Stage0Error('not_found')
   const rows = await ctx.db.prepare(`SELECT ${bookingProjection},g.role_id AS roleId,
-    (g.leader_account_id IS NOT NULL) AS hasLeader,${groupReleaseRequested},${groupSignupProjection(b.add(ctx.clock.now()))},${memberSummary}
+    (g.leader_account_id IS NOT NULL) AS hasLeader,${groupChangeProjection},${moveProjection},${groupSignupProjection(b.add(ctx.clock.now()))},${memberSummary}
     ${bookingFrom} WHERE ${allowed} ORDER BY g.created_at,g.id LIMIT 101`)
-    .bind(...b.values).all<BookingRow & { roleId: string; hasLeader: number; releaseRequested: number; signupLinkId: string | null; signupClosesAt: number | null; newSignupClosesAt: number; canIssueSignupLink: number; applicants: string }>()
+    .bind(...b.values).all<BookingRow & { roleId: string; hasLeader: number; releaseRequested: number; changeRequest: string | null; moveRequest: string | null; signupLinkId: string | null; signupClosesAt: number | null; newSignupClosesAt: number; canIssueSignupLink: number; applicants: string }>()
   return {
-    bookings: rows.results.slice(0, 100).map(row => ({ ...row, hasLeader: row.hasLeader === 1, canIssueSignupLink: row.canIssueSignupLink === 1, releaseRequested: row.releaseRequested === 1, applicants: JSON.parse(row.applicants), members: JSON.parse(row.members) })),
+    bookings: rows.results.slice(0, 100).map(row => ({ ...row, hasLeader: row.hasLeader === 1, canIssueSignupLink: row.canIssueSignupLink === 1, releaseRequested: row.releaseRequested === 1, changeRequest: row.changeRequest ? JSON.parse(row.changeRequest) as GroupChange : null, applicants: JSON.parse(row.applicants), moveRequest: parseMove(row.moveRequest), members: JSON.parse(row.members) })),
     truncated: rows.results.length > 100,
   }
 }
@@ -223,11 +289,12 @@ export async function listLedGroupBookings(ctx: CommandContext) {
   await loadLiveSession(ctx, ctx.principal)
   const live = liveSessionCondition(ctx.principal, ctx.clock.now())
   const rows = await ctx.db.prepare(`SELECT ${bookingProjection},org.name AS organization,org.time_zone AS timeZone,
-    (g.released_at IS NULL AND g.held_places>0 AND o.status='published' AND o.starts_at>?) AS canRequestRelease,
-    ${groupReleaseRequested},${memberSummary}
+    (g.released_at IS NULL AND g.held_places>0 AND o.starts_at>?1) AS canRequestRelease,
+    (g.released_at IS NULL AND o.starts_at>?1) AS canRequestIncrease,
+    ${groupChangeProjection},${moveProjection},${memberSummary}
     ${bookingFrom} JOIN organizations org ON org.id=g.organization_id
     JOIN accounts leader ON leader.id=g.leader_account_id AND leader.disabled_at IS NULL AND leader.email_verified_at IS NOT NULL
-    WHERE g.leader_account_id=? AND (${live.sql}) ORDER BY o.starts_at DESC,g.id LIMIT 101`)
-    .bind(ctx.clock.now(), ctx.principal.accountId, ...live.values).all<BookingRow & { organization: string; timeZone: string; releaseRequested: number; canRequestRelease: number }>()
-  return { bookings: rows.results.slice(0, 100).map(row => ({ ...row, canRequestRelease: row.canRequestRelease === 1, releaseRequested: row.releaseRequested === 1, members: JSON.parse(row.members) })), truncated: rows.results.length > 100 }
+    WHERE g.leader_account_id=? AND (${live.sql}) AND o.status='published' AND o.ends_at>? ORDER BY o.starts_at DESC,g.id LIMIT 101`)
+    .bind(ctx.clock.now(), ctx.principal.accountId, ...live.values, ctx.clock.now()).all<BookingRow & { organization: string; timeZone: string; releaseRequested: number; changeRequest: string | null; moveRequest: string | null; canRequestRelease: number; canRequestIncrease: number }>()
+  return { bookings: rows.results.slice(0, 100).map(row => ({ ...row, canRequestRelease: row.canRequestRelease === 1, canRequestIncrease: row.canRequestIncrease === 1, releaseRequested: row.releaseRequested === 1, changeRequest: row.changeRequest ? JSON.parse(row.changeRequest) as GroupChange : null, moveRequest: parseMove(row.moveRequest), members: JSON.parse(row.members) })), truncated: rows.results.length > 100 }
 }

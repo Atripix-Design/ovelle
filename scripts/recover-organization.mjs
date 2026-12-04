@@ -6,6 +6,7 @@ import {
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { backup, DatabaseSync } from 'node:sqlite'
+import { backupOverhead, openOrganizationBackup, sealOrganizationBackup } from './organization-backup-envelope.mjs'
 
 const format = 'ovelle-organization-recovery-v1'
 const maximumBytes = 64 * 1024 * 1024
@@ -54,9 +55,13 @@ function privateFile(info) {
   }
 }
 
-function packFile(path, value) {
-  const bytes = Buffer.from(JSON.stringify(value))
+function archiveBytes(archive) {
+  const bytes = Buffer.from(JSON.stringify(archive))
   if (bytes.length > maximumBytes) throw new Error('Recovery snapshot exceeds 64 MiB.')
+  return bytes
+}
+
+function writePrivateFile(path, bytes) {
   const output = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)
   try {
     writeFileSync(output, bytes)
@@ -69,35 +74,45 @@ function packFile(path, value) {
   }
 }
 
-function readSnapshot(path, organizationId, ownerAccountId) {
+function readPrivateFile(path, maximum) {
   const file = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
     const info = fstatSync(file)
     privateFile(info)
-    if (info.size > maximumBytes) throw new Error('Recovery snapshot exceeds 64 MiB.')
-    const { data, sha256: checksum } = JSON.parse(readFileSync(file, 'utf8'))
-    if (checksum !== digest(data)) throw new Error('Recovery snapshot integrity check failed.')
-    if (data.format !== format || data.organizationId !== organizationId || data.ownerAccountId !== ownerAccountId) {
-      throw new Error('Recovery snapshot organization, owner or format mismatch.')
-    }
-    if (Object.keys(data.records).join(',') !== tableNames.join(',')) throw new Error('Unexpected recovery table list.')
-    for (const spec of tables) {
-      const seen = new Set()
-      const records = data.records[spec.name]
-      if (!Array.isArray(records) || records.length > maximumRows) throw new Error('Invalid recovery row list.')
-      for (const values of records) {
-        if (!Array.isArray(values) || values.length !== spec.columns.length) throw new Error('Invalid recovery row shape.')
-        const row = unpack(spec, values, organizationId)
-        const key = JSON.stringify(spec.key.map(column => row[column]))
-        if (seen.has(key)) throw new Error('Duplicate recovery row key.')
-        seen.add(key)
-      }
-    }
-    validateDocumentLineage(data.records, organizationId)
-    return { data, sha256: checksum }
+    if (info.size > maximum) throw new Error('Recovery file exceeds its allowed size.')
+    const bytes = readFileSync(file)
+    if (bytes.length > maximum) throw new Error('Recovery file exceeds its allowed size.')
+    return bytes
   } finally {
     closeSync(file)
   }
+}
+
+function parseSnapshot(bytes, organizationId, ownerAccountId) {
+  const { data, sha256: checksum } = JSON.parse(bytes.toString('utf8'))
+  if (checksum !== digest(data)) throw new Error('Recovery snapshot integrity check failed.')
+  if (data.format !== format || data.organizationId !== organizationId || data.ownerAccountId !== ownerAccountId) {
+    throw new Error('Recovery snapshot organization, owner or format mismatch.')
+  }
+  if (Object.keys(data.records).join(',') !== tableNames.join(',')) throw new Error('Unexpected recovery table list.')
+  for (const spec of tables) {
+    const seen = new Set()
+    const records = data.records[spec.name]
+    if (!Array.isArray(records) || records.length > maximumRows) throw new Error('Invalid recovery row list.')
+    for (const values of records) {
+      if (!Array.isArray(values) || values.length !== spec.columns.length) throw new Error('Invalid recovery row shape.')
+      const row = unpack(spec, values, organizationId)
+      const key = JSON.stringify(spec.key.map(column => row[column]))
+      if (seen.has(key)) throw new Error('Duplicate recovery row key.')
+      seen.add(key)
+    }
+  }
+  validateDocumentLineage(data.records, organizationId)
+  return { data, sha256: checksum }
+}
+
+function archiveSummary({ data, sha256 }) {
+  return { sha256, rows: Object.fromEntries(tables.map(({ name }) => [name, data.records[name].length])) }
 }
 
 function requireOwner(database, organizationId, ownerAccountId) {
@@ -263,25 +278,53 @@ async function withClone(directory, target, output, operation) {
   }
 }
 
+function createArchive(path, organizationId, ownerAccountId) {
+  const db = privateDatabase(path, true)
+  try {
+    db.exec('BEGIN')
+    return snapshot(db, organizationId, ownerAccountId)
+  } finally {
+    if (db.isTransaction) db.exec('ROLLBACK')
+    db.close()
+  }
+}
+
+function readKey(directory, filename) {
+  return readPrivateFile(member(directory, filename), 8 * 1024)
+}
+
 async function runRecoveryCommand([action, workDir, databaseFile, organizationId, ownerAccountId, snapshotFile, ...extra]) {
-  if (!['export', 'preview', 'restore'].includes(action) || ![organizationId, ownerAccountId].every(id =>
+  if (!['export', 'preview', 'restore', 'backup', 'unlock-backup'].includes(action) || ![organizationId, ownerAccountId].every(id =>
     typeof id === 'string' && id.length > 0 && id.length <= 256 && !/\p{Cc}/u.test(id))) {
-    throw new Error('Usage: export|preview|restore PRIVATE_DIR DATABASE ORGANIZATION OWNER SNAPSHOT [RECOVERED_DATABASE PLAN_SHA256]')
+    throw new Error('Run --help for supported recovery commands and required arguments.')
   }
   const directory = privateDirectory(workDir)
   const sourcePath = member(directory, databaseFile)
   const snapshotPath = member(directory, snapshotFile)
-  if (action === 'export') {
-    if (extra.length) throw new Error('Unexpected export arguments.')
-    const db = privateDatabase(sourcePath, true)
+  if (action === 'export' || action === 'backup') {
+    const encrypted = action === 'backup'
+    if (extra.length !== Number(encrypted)) throw new Error('An encrypted backup requires one public recovery recipient PEM.')
+    const archived = createArchive(sourcePath, organizationId, ownerAccountId)
+    const bytes = archiveBytes(archived)
+    if (!encrypted) {
+      writePrivateFile(snapshotPath, bytes)
+      return archiveSummary(archived)
+    }
+    const sealed = sealOrganizationBackup(bytes, readKey(directory, extra[0]))
+    writePrivateFile(snapshotPath, sealed)
+    return { ...archiveSummary(archived), encryptedSha256: sha256(sealed), encryptedBytes: sealed.length }
+  }
+  if (action === 'unlock-backup') {
+    if (extra.length !== 1) throw new Error('Unlocking a backup requires one private recovery recipient PEM.')
+    const sealed = readPrivateFile(sourcePath, maximumBytes + backupOverhead)
+    const privateKey = readKey(directory, extra[0])
     try {
-      db.exec('BEGIN')
-      const archived = snapshot(db, organizationId, ownerAccountId)
-      db.exec('ROLLBACK')
-      packFile(snapshotPath, archived)
-      return { sha256: archived.sha256, rows: Object.fromEntries(tables.map(({ name }) => [name, archived.data.records[name].length])) }
+      const opened = openOrganizationBackup(sealed, privateKey)
+      const archived = parseSnapshot(opened, organizationId, ownerAccountId)
+      writePrivateFile(snapshotPath, opened)
+      return { ...archiveSummary(archived), encryptedSha256: sha256(sealed), encryptedBytes: sealed.length }
     } finally {
-      db.close()
+      privateKey.fill(0)
     }
   }
   const [output, confirmation] = extra
@@ -289,7 +332,7 @@ async function runRecoveryCommand([action, workDir, databaseFile, organizationId
   if (restore ? (extra.length !== 2 || !/^[a-f0-9]{64}$/.test(confirmation)) : extra.length !== 0) {
     throw new Error('Restore requires a new database filename and the reviewed preview hash.')
   }
-  const archived = readSnapshot(snapshotPath, organizationId, ownerAccountId)
+  const archived = parseSnapshot(readPrivateFile(snapshotPath, maximumBytes), organizationId, ownerAccountId)
   return withClone(directory, sourcePath, restore && member(directory, output), (db, sourceIdentity) => {
     db.exec('BEGIN IMMEDIATE')
     try {
@@ -316,12 +359,21 @@ Node 22.16+ with --experimental-sqlite is required.
 export  PRIVATE_DIR SOURCE.sqlite ORGANIZATION OWNER SNAPSHOT.json
 preview PRIVATE_DIR TARGET.sqlite ORGANIZATION OWNER SNAPSHOT.json
 restore PRIVATE_DIR TARGET.sqlite ORGANIZATION OWNER SNAPSHOT.json NEW.sqlite PLAN_SHA256
+backup PRIVATE_DIR SOURCE.sqlite ORGANIZATION OWNER SEALED.ovelle PUBLIC.pem
+unlock-backup PRIVATE_DIR SEALED.ovelle ORGANIZATION OWNER SNAPSHOT.json PRIVATE.pem
 
 Export includes programs, locations, people, scopes, shifts, roles, and private PDF
 versions and acknowledgements. Audit account and session references must already
 exist in the destination. Protect files containing volunteer records as private data.
 Preview checks actual constraints on a temporary clone. Review counts and use its
 plan hash to create a new database. The original target is the recovery point.
+Encrypted backup uses a separate RSA-3072 recipient in PEM format. Retain only
+the encrypted file. Store and use the private recovery key separately from backup
+execution. Unlock only in a private recovery workspace, then preview and restore.
+A development schedule needs a protected runner with read-only source access and
+a bucket-scoped object writer. Keep the schedule disabled until the private bucket
+and an independent restore have both been verified.
+
 Keep the recovered copy detached while reviewing it. This script uses no provider
 credentials, makes no network requests, and cannot switch application storage.`)
       process.exit(0)

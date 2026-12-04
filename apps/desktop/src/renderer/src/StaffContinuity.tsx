@@ -11,7 +11,7 @@ type Event = {
   actorName: string | null
 }
 type Work = {
-  kind: 'shift' | 'hours' | 'onboarding' | 'correction' | 'group-contact'
+  kind: 'shift' | 'hours' | 'onboarding' | 'correction' | 'group-contact' | 'intake'
   workId: string
   title: string
   volunteerName: string | null
@@ -31,6 +31,7 @@ const workLabels: Record<Work['kind'], string> = {
   onboarding: 'Onboarding review',
   correction: 'Attendance correction',
   'group-contact': 'Group contact',
+  intake: 'Recruitment intake',
 }
 const label = (item: Work) => item.volunteerName ? `${workLabels[item.kind]} for ${item.volunteerName}` : workLabels[item.kind]
 const context = (item: Work) => `${label(item)} · ${item.program} · ${item.location} · ${when(item.activityAt)}`

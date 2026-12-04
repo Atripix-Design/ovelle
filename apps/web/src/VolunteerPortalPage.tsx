@@ -1,20 +1,19 @@
+import { CalendarSubscription } from './CalendarSubscription'
 import { VolunteerSupport } from './VolunteerSupport'
 import VolunteerAvailability from './VolunteerAvailability'
 import { VolunteerAccommodations } from './VolunteerAccommodations'
 import { VolunteerIncidentReport } from './VolunteerIncidentReport'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { Button, DateTimePicker, Field, LoadingBoundary } from '@ovelle/ui'
+import { Button, DatePicker, DateTimePicker, Field, LoadingBoundary } from '@ovelle/ui'
 import {
   acceptInvitation, emailPreferences, formatVolunteerTime, ledGroupBookings, placementCalendarHref, placements, previewInvitation, shiftUpdates, submitVolunteerHours,
-  previewGroupSignup, requestGroupRelease, requestGroupSignup, takeVolunteerInvite, updateEmailPreference, volunteerSession, VolunteerRequestError,
-  type GroupSignup, type Invitation, type Placement, type ShiftUpdate, type VolunteerEmailPreference,
+  previewGroupSignup, requestGroupChange, requestGroupMove, requestGroupSignup, takeVolunteerInvite, updateEmailPreference, volunteerSession, VolunteerRequestError,
+  type GroupChangeKind, type GroupSignup, type Invitation, type Placement, type ShiftUpdate, type VolunteerEmailPreference,
 } from './volunteer-portal-client'
 import { RecognitionPreference } from './RecognitionPreference'
 import './desktop-approval.css'
 
-const signupLink = takeVolunteerInvite(window.location, window.history)
-const invitationToken = signupLink?.kind === 'invitation' ? signupLink.token : null
-const groupToken = signupLink?.kind === 'group' ? signupLink.token : null
+const initialSignupLink = takeVolunteerInvite(window.location, window.history)
 const minute = 60_000
 const sampleLayout: Placement = {
   id: 'loading', title: 'Community service shift', organizationName: 'Organization',
@@ -95,10 +94,16 @@ const emailState = {
 } as const
 
 export default function VolunteerPortalPage() {
+  const [signupLink, setSignupLink] = useState(initialSignupLink)
+  const invitationToken = signupLink?.kind === 'invitation' ? signupLink.token : null
+  const groupToken = signupLink?.kind === 'group' ? signupLink.token : null
   const [csrf, setCsrf] = useState<string|null|undefined>()
   const [groupSignup, setGroupSignup] = useState<GroupSignup|null>(null)
-  const [releasePending, setReleasePending] = useState<string|null>(null)
-  const [releaseError, setReleaseError] = useState('')
+  const groupChangeAttempts = useRef(new Map<string, { kind: GroupChangeKind; count: number; key: string }>())
+  const [increase, setIncrease] = useState<{ booking: string; places: string } | null>(null)
+  const [moveDraft, setMoveDraft] = useState<{ booking: string; date: string; role: string; key: string } | null>(null)
+  const [changePending, setChangePending] = useState<string|null>(null)
+  const [changeError, setChangeError] = useState('')
   const [invitation, setInvitation] = useState<Invitation|null>(null)
   const [rows, setRows] = useState<Placement[]|null>(null)
   const [updates, setUpdates] = useState<ShiftUpdate[]|null>([])
@@ -112,6 +117,20 @@ export default function VolunteerPortalPage() {
   const [linkError, setLinkError] = useState('')
   const [joined, setJoined] = useState(false)
   const refreshSequence = useRef(0)
+  const linkSequence = useRef(0)
+  useEffect(() => {
+    function selectLink() {
+      const nextLink = takeVolunteerInvite(window.location, window.history)
+      if (!nextLink) return
+      linkSequence.current++
+      refreshSequence.current++
+      setSignupLink(nextLink)
+      setLoading(true); setJoining(false); setJoined(false); setError(''); setLinkError('')
+      setInvitation(null); setGroupSignup(null)
+    }
+    window.addEventListener('hashchange', selectLink)
+    return () => window.removeEventListener('hashchange', selectLink)
+  }, [])
   const load = useCallback(async (skipInvitation: boolean) => {
     const sequence = ++refreshSequence.current
     try {
@@ -145,7 +164,7 @@ export default function VolunteerPortalPage() {
     } finally {
       if (sequence === refreshSequence.current) setLoading(false)
     }
-  }, [])
+  }, [groupToken, invitationToken, signupLink])
   useEffect(() => {
     void load(false)
     return () => { refreshSequence.current++ }
@@ -156,37 +175,58 @@ export default function VolunteerPortalPage() {
   }
   async function join() {
     if (!csrf || !invitationToken || joining) return
+    const sequence = linkSequence.current
     setJoining(true); setLinkError('')
     try {
       await acceptInvitation(csrf, invitationToken)
+      if (sequence !== linkSequence.current) return
       setJoined(true); setInvitation(null)
       void check(true)
     } catch (failure) {
+      if (sequence !== linkSequence.current) return
       setLinkError(failure instanceof VolunteerRequestError && failure.status === 409
         ? 'A place is no longer available. Ask your coordinator about another shift.'
         : 'Your shift could not be confirmed. Check with your coordinator or retry.')
-    } finally { setJoining(false) }
+    } finally { if (sequence === linkSequence.current) setJoining(false) }
   }
   async function joinGroup() {
     if (!csrf || !groupToken || joining || !groupSignup) return
+    const sequence = linkSequence.current
     setJoining(true); setLinkError('')
     try {
       const { status } = await requestGroupSignup(csrf, groupToken)
-      setGroupSignup({ ...groupSignup, status })
+      if (sequence === linkSequence.current) setGroupSignup({ ...groupSignup, status })
     } catch {
-      setLinkError('Your request could not be saved. Refresh shifts to check the link or contact the coordinator.')
-    } finally { setJoining(false) }
+      if (sequence === linkSequence.current) setLinkError('Your request could not be saved. Refresh shifts to check the link or contact the coordinator.')
+    } finally { if (sequence === linkSequence.current) setJoining(false) }
   }
-  async function askForRelease(groupId: string) {
-    if (!csrf || releasePending) return
-    setReleasePending(groupId); setReleaseError('')
+  async function askForChange(groupId: string, kind: GroupChangeKind, count: number) {
+    if (!csrf || changePending) return
+    setChangePending(groupId); setChangeError('')
+    const previousAttempt = groupChangeAttempts.current.get(groupId)
+    const key = previousAttempt?.kind === kind && previousAttempt.count === count ? previousAttempt.key : crypto.randomUUID()
+    groupChangeAttempts.current.set(groupId, { kind, count, key })
     try {
-      await requestGroupRelease(csrf, groupId)
+      const { changeRequest } = await requestGroupChange(csrf, groupId, kind, count, key)
+      groupChangeAttempts.current.delete(groupId)
+      setIncrease(null)
       setGroups(previous => previous && ({ ...previous, bookings: previous.bookings.map(group =>
-        group.id === groupId ? { ...group, releaseRequested: true } : group) }))
+        group.id === groupId ? { ...group, changeRequest } : group) }))
     } catch {
-      setReleaseError('Your release request could not be saved. Refresh shifts and try again.')
-    } finally { setReleasePending(null) }
+      setChangeError('Your booking change request could not be saved. Refresh shifts and try again.')
+    } finally { setChangePending(null) }
+  }
+  async function askForMove() {
+    if (!csrf || !moveDraft || changePending || (!moveDraft.date && !moveDraft.role.trim())) return
+    const { booking, date, role, key } = moveDraft
+    setChangePending(booking); setChangeError('')
+    try {
+      const { moveRequest } = await requestGroupMove(csrf, booking, date || null, role.trim() || null, key)
+      setGroups(previous => previous && ({ ...previous, bookings: previous.bookings.map(group =>
+        group.id === booking ? { ...group, moveRequest } : group) }))
+      setMoveDraft(null)
+    } catch { setChangeError('Your group move request could not be saved. Refresh shifts and try again.') }
+    finally { setChangePending(null) }
   }
   async function toggleEmail() {
     if (!csrf || !email || emailPending) return
@@ -216,7 +256,8 @@ export default function VolunteerPortalPage() {
       {(csrf || csrf === undefined && loading) && <LoadingBoundary loading={loading} label="Loading your shifts">
         {invitation && !invitation.accepted && <section aria-label="Shift invitation">
           <ShiftDetails shift={invitation}/>
-          <Button disabled={joining || emailPending} onClick={() => void join()}>{joining ? 'Confirming…' : 'Confirm shift'}</Button>
+          {invitation.offerDeadline !== undefined && <p>Accept by {formatVolunteerTime(invitation.offerDeadline, invitation.timeZone)}.</p>}
+          <Button disabled={joining || emailPending} onClick={() => void join()}>{joining ? 'Confirming…' : invitation.replacement ? 'Accept replacement offer' : 'Confirm shift'}</Button>
         </section>}
         {groupSignup && <section aria-label="Group signup">
           <h2>{groupSignup.title}</h2>
@@ -246,19 +287,60 @@ export default function VolunteerPortalPage() {
         {csrf && groups === null && <p role="status">Group bookings could not load. Refresh your shifts to try again.</p>}
         {csrf && groups && groups.bookings.length > 0 && <section aria-labelledby="led-groups" className="desktop-approval-account">
           <h2 id="led-groups">Groups you lead</h2>
-          {releaseError && <p role="alert">{releaseError}</p>}
+          {changeError && <p role="alert">{changeError}</p>}
           {groups.truncated && <p>Showing the 100 most recent bookings.</p>}
-          {groups.bookings.map(group => <section key={group.id} aria-label={group.name}>
-            <h3>{group.name}</h3>
-            <p>{group.organization} · {group.shift} · {group.role} · {formatVolunteerTime(group.startsAt, group.timeZone)}</p>
-            <p>{group.confirmedPlaces} confirmed · {group.heldPlaces} held</p>
-            {group.canRequestRelease && (group.releaseRequested ? <p role="status">Release requested. The coordinator can return the unused places.</p>
-              : <Button variant="secondary" disabled={releasePending !== null} onClick={() => void askForRelease(group.id)}>Ask to release unused places</Button>)}
-            {group.confirmedPlaces > group.members.length && <p>Showing the first 100 confirmed participants.</p>}
-            {!!group.members.length && <ul>{group.members.map((person, position) => <li key={`${person.name}:${position}`}>
-              {person.name} · {person.readiness === 'ready' ? 'Ready' : person.readiness === 'blocked' ? 'Needs coordinator review' : 'Requirements pending'}
-            </li>)}</ul>}
-          </section>)}
+          {groups.bookings.map(group => {
+            const change = group.changeRequest
+            const placeLabel = change?.requestedPlaces === 1 ? 'place' : 'places'
+            const increasePlaces = Number(increase?.places)
+            const validIncrease = !!increase && /^[1-9]\d{0,5}$/.test(increase.places) && increasePlaces <= 100_000
+            return <section key={group.id} aria-label={group.name}>
+              <h3>{group.name}</h3>
+              <p>{group.organization} · {group.shift} · {group.role} · {formatVolunteerTime(group.startsAt, group.timeZone)}</p>
+              <p>{group.reservedPlaces} reserved · {group.confirmedPlaces} confirmed · {group.heldPlaces} held</p>
+              {change?.kind === 'increase' && <p role="status">
+                {change.outcome === 'pending' ? `Capacity increase requested for ${change.requestedPlaces} ${placeLabel}. Waiting for the coordinator.`
+                  : change.outcome === 'approved' ? `Capacity increase approved. ${change.requestedPlaces} ${placeLabel} added to the reservation.`
+                    : 'Capacity increase declined by the coordinator.'}
+              </p>}
+              {change?.kind === 'release' && <p role="status">
+                {change.outcome === 'pending' ? `Release requested for ${change.requestedPlaces} ${placeLabel}. Waiting for the coordinator.`
+                  : change.outcome === 'approved' ? `Release approved. ${change.requestedPlaces} ${placeLabel} returned to the shift.`
+                    : 'Release declined by the coordinator.'}
+              </p>}
+              {group.canRequestRelease && group.changeRequest?.outcome !== 'pending' && group.moveRequest?.outcome !== 'pending' &&
+                <Button variant="secondary" disabled={changePending !== null} onClick={() => void askForChange(group.id, 'release', group.heldPlaces)}>Ask to release unused places</Button>}
+              {group.canRequestIncrease && change?.outcome !== 'pending' && group.moveRequest?.outcome !== 'pending' && (increase?.booking === group.id
+                ? <form onSubmit={event => { event.preventDefault(); if (validIncrease) void askForChange(group.id, 'increase', increasePlaces) }}>
+                  <Field label="Additional group places" inputMode="numeric" value={increase.places}
+                    onChange={event => setIncrease({ booking: group.id, places: event.target.value })} maxLength={6} disabled={changePending !== null}/>
+                  <Button type="submit" disabled={!validIncrease || changePending !== null}>Send capacity increase request</Button>
+                  <Button variant="quiet" disabled={changePending !== null} onClick={() => setIncrease(null)}>Cancel request setup</Button>
+                </form>
+                : <Button variant="secondary" disabled={changePending !== null} onClick={() =>
+                  setIncrease({ booking: group.id, places: '' })}>Ask for more places</Button>)}
+              {group.moveRequest?.outcome === 'pending' && <p role="status">Group move requested. Waiting for the coordinator.</p>}
+              {group.moveRequest?.outcome === 'declined' && <p role="status">Group move declined by the coordinator.</p>}
+              {group.moveRequest?.outcome === 'approved' && <p role="status">Group move approved.
+                {group.moveRequest.targetTitle && ` ${group.moveRequest.targetTitle} · ${group.moveRequest.targetRole}`}
+                {group.moveRequest.targetStartsAt && ` · ${formatVolunteerTime(group.moveRequest.targetStartsAt, group.timeZone)}`}</p>}
+              {group.canRequestIncrease && change?.outcome !== 'pending' && group.moveRequest?.outcome !== 'pending' &&
+                (moveDraft?.booking === group.id ? <form onSubmit={event => { event.preventDefault(); void askForMove() }}>
+                  <p>Enter a preferred date, role, or both. The coordinator confirms an eligible shift in the same program and location.</p>
+                  <DatePicker label="Preferred shift date" value={moveDraft.date} disabled={changePending !== null}
+                    onValueChange={date => setMoveDraft({ ...moveDraft, date, key: crypto.randomUUID() })}/>
+                  <Field label="Preferred role name" value={moveDraft.role} maxLength={200} disabled={changePending !== null}
+                    onChange={event => setMoveDraft({ ...moveDraft, role: event.target.value, key: crypto.randomUUID() })}/>
+                  <Button type="submit" disabled={changePending !== null || (!moveDraft.date && !moveDraft.role.trim())}>Send group move request</Button>
+                  <Button variant="quiet" disabled={changePending !== null} onClick={() => setMoveDraft(null)}>Cancel move request setup</Button>
+                </form> : <Button variant="secondary" disabled={changePending !== null} onClick={() =>
+                  setMoveDraft({ booking: group.id, date: '', role: '', key: crypto.randomUUID() })}>Ask to change date or role</Button>)}
+              {group.confirmedPlaces > group.members.length && <p>Showing the first 100 confirmed participants.</p>}
+              {!!group.members.length && <ul>{group.members.map((person, position) => <li key={`${person.name}:${position}`}>
+                {person.name} · {person.readiness === 'ready' ? 'Ready' : person.readiness === 'blocked' ? 'Needs coordinator review' : 'Requirements pending'}
+              </li>)}</ul>}
+            </section>
+          })}
         </section>}
         {rows?.length === 0 && <p>You have no confirmed shifts. Open a private signup link from your coordinator to get started.</p>}
         {(rows ?? [sampleLayout]).map(row => <section key={row.id} aria-label={row.title} className="desktop-approval-account">
@@ -271,6 +353,7 @@ export default function VolunteerPortalPage() {
               ? <VolunteerHoursForm csrf={csrf} placement={row} onSubmitted={() => void check()}/>
               : <p>Confirmed. Submit hours after your coordinator records check-out.</p>}
         </section>)}
+        {csrf && <CalendarSubscription key={'calendar:' + csrf} csrf={csrf} />}
         {csrf && <RecognitionPreference key={'recognition:' + csrf} csrf={csrf} />}
         {csrf && <VolunteerSupport key={'support:' + csrf} csrf={csrf} />}
         {csrf && <VolunteerAvailability key={'availability:' + csrf} csrf={csrf}/>}

@@ -97,7 +97,7 @@ it('accepts only independently authorized recipients for onboarding, corrections
     f.execute("INSERT INTO volunteer_readiness_open_events VALUES('open-case','org-a','shift','onboard-role','p','a',?,'opened',?)",owner.principal.sessionId,now),
     f.execute("INSERT INTO volunteer_attendance VALUES('org-a','assignment',100,200)"),
     f.execute("INSERT INTO volunteer_correction_requests VALUES('filed-correction','org-a','assignment','Clock error','a',?,'filed',?)",owner.principal.sessionId,now),
-    f.execute("INSERT INTO volunteer_group_bookings VALUES('org-a','contact-booking','shift','onboard-role','North group',1,1,'b',NULL,?),('org-a','outside-booking','out-of-scope','outside-role','West group',1,1,'b',NULL,?)",now,now),
+    f.execute("INSERT INTO volunteer_group_bookings(organization_id,id,occurrence_id,role_id,name,reserved_places,held_places,leader_account_id,released_at,created_at) VALUES('org-a','contact-booking','shift','onboard-role','North group',1,1,'b',NULL,?),('org-a','outside-booking','out-of-scope','outside-role','West group',1,1,'b',NULL,?)",now,now),
   ])
   const origin = 'https://dev.ovelle.org'
   const app = createStage0Backend({
@@ -172,7 +172,7 @@ it('preserves existing shift assignment order and receipts when expanding the wo
     (organization_id,id,occurrence_id,source_membership_id,actor_account_id,session_id,request_id,idempotency_key,request_digest,created_at)
     VALUES('org-a','clear','shift','md-a','a',?,'clear-request','continuity-original-clear',?,?)`,f.owner.sessionId,'f'.repeat(64),now)
   await f.db.batch([first,clear])
-  await applyD1Migrations(f.db, [migrations[index]])
+  await applyD1Migrations(f.db, migrations.slice(index))
   expect((await f.list()).items.find(item=>item.workId==='shift')?.event).toMatchObject({
     id:'clear',sourceName:'D',recipientId:null,active:0,
   })

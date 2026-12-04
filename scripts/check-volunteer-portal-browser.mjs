@@ -191,6 +191,33 @@ try {
   for await (const chunk of stream) calendar += chunk.toString()
   assert.match(calendar, /BEGIN:VCALENDAR\r\n/)
   assert.match(calendar, /STATUS:CONFIRMED\r\nSUMMARY:Food sorting\r\n/)
+  const subscription = page.getByRole('region', { name: 'Calendar subscription' })
+  await subscription.getByRole('button', { name: 'Create calendar link' }).press('Enter')
+  const calendarLink = subscription.getByRole('textbox', { name: 'Private calendar link' })
+  await calendarLink.waitFor()
+  const privateUrl = new URL(await calendarLink.inputValue())
+  assert.equal(privateUrl.origin, 'https://dev.ovelle.org')
+  assert.match(privateUrl.pathname, /calendar-subscription\/[A-Za-z0-9_-]{43}\.ics$/)
+
+  const guest = await pageAt({ width: 390, height: 844 }, false)
+  await guest.page.goto(origin + '/volunteer')
+  const fetchCalendar = (path) => guest.page.evaluate(async pathname => {
+    const response = await fetch(pathname, { credentials: 'omit' })
+    return { status: response.status, calendar: await response.text() }
+  }, path)
+  const subscribed = await fetchCalendar(privateUrl.pathname)
+  assert.equal(subscribed.status, 200)
+  assert.equal(subscribed.calendar, calendar)
+  assert.equal((await fetchCalendar(privateUrl.pathname.replace(/[^/]+\.ics$/, `${'Z'.repeat(43)}.ics`))).status, 404)
+
+  await page.reload()
+  await subscription.getByText('Your subscription is active.', { exact: false }).waitFor()
+  assert.equal(await calendarLink.count(), 0)
+  await subscription.getByRole('button', { name: 'Revoke calendar link' }).press('Enter')
+  await subscription.getByRole('status').getByText('Calendar link revoked.').waitFor()
+  assert.equal((await fetchCalendar(privateUrl.pathname)).status, 404)
+  await guest.context.close()
+  console.log('Volunteer browser created a private calendar link, matched the event download, and revoked an anonymous subscription.')
   assert.equal(new URL(page.url()).hash, '')
   const assignment = await execute("SELECT id FROM volunteer_assignments WHERE organization_id='food-bank'").first('id')
   assert.equal((await controlRequest('advance', {})).status, 204)
@@ -223,8 +250,8 @@ try {
 
   // A booking leader can view their assigned participants without staff access.
   await db.batch([
-    execute("INSERT INTO volunteer_occurrences VALUES('group-shift','food-bank','outreach','pantry','Group food sorting',?,?,3,'published')", now + 4 * 3_600_000, now + 5 * 3_600_000),
-    execute("INSERT INTO volunteer_role_requirements VALUES('food-bank','group-shift','sorting','Sorter',3)"),
+    execute("INSERT INTO volunteer_occurrences VALUES('group-shift','food-bank','outreach','pantry','Group food sorting',?,?,5,'published')", now + 4 * 3_600_000, now + 5 * 3_600_000),
+    execute("INSERT INTO volunteer_role_requirements VALUES('food-bank','group-shift','sorting','Sorter',5)"),
   ])
   const groupMember = await staff('volunteers', { ...scoped, displayName: 'Group participant' })
   assert.equal(groupMember.status, 201)
@@ -282,13 +309,105 @@ try {
   const group = wide.getByRole('region', { name: 'Neighborhood crew', exact: true })
   await group.getByText('Group participant · Ready', { exact: true }).waitFor()
   assert.equal(await group.getByText('Private intake review').count(), 0)
+  const askForIncrease = async places => {
+    await group.getByRole('button', { name: 'Ask for more places' }).click()
+    await group.getByRole('textbox', { name: 'Additional group places' }).fill(String(places))
+    await group.getByRole('button', { name: 'Send capacity increase request' }).click()
+    await group.getByText('Capacity increase requested', { exact: false }).waitFor()
+    return execute("SELECT id FROM volunteer_group_booking_changes WHERE booking_id=? AND outcome='pending'", bookingId).first('id')
+  }
+  const deniedIncrease = await askForIncrease(2)
+  assert.equal((await staff(groupPath + '/increase-decision', { ...scoped, changeId: deniedIncrease, decision: 'declined' })).status, 200)
+  await wide.getByRole('button', { name: 'Refresh shifts' }).click()
+  await group.getByText('Capacity increase declined by the coordinator.').waitFor()
+  const approvedIncrease = await askForIncrease(1)
+  assert.equal((await staff(groupPath + '/increase-decision', { ...scoped, changeId: approvedIncrease, decision: 'approved' })).status, 200)
+  await wide.getByRole('button', { name: 'Refresh shifts' }).click()
+  await group.getByText('Capacity increase approved.', { exact: false }).waitFor()
+  await group.getByText('4 reserved · 2 confirmed · 2 held', { exact: true }).waitFor()
   await group.getByRole('button', { name: 'Ask to release unused places' }).click()
-  await group.getByText('Release requested.', { exact: false }).waitFor()
-  assert.equal(await execute("SELECT held_places FROM volunteer_group_bookings WHERE id=?", bookingId).first('held_places'), 1)
+  await group.getByText('Release requested for 2 places', { exact: false }).waitFor()
+  assert.equal(await execute("SELECT held_places FROM volunteer_group_bookings WHERE id=?", bookingId).first('held_places'), 2)
+  const change = await execute("SELECT id FROM volunteer_group_booking_changes WHERE booking_id=? AND outcome='pending'", bookingId).first('id')
+  assert.equal((await staff(groupPath + '/release-decision', { ...scoped, changeId: change, decision: 'declined' })).status, 200)
+  await wide.getByRole('button', { name: 'Refresh shifts' }).click()
+  await group.getByText('Release declined by the coordinator.').waitFor()
+  await group.getByRole('button', { name: 'Ask to release unused places' }).click()
+  await group.getByText('Release requested for 2 places', { exact: false }).waitFor()
+  const followup = await execute("SELECT id FROM volunteer_group_booking_changes WHERE booking_id=? AND outcome='pending'", bookingId).first('id')
+  assert.equal((await staff(groupPath + '/release-decision', { ...scoped, changeId: followup, decision: 'approved' })).status, 200)
+  await wide.getByRole('button', { name: 'Refresh shifts' }).click()
+  await group.getByText('Release approved.', { exact: false }).waitFor()
+  assert.equal(await execute("SELECT held_places FROM volunteer_group_bookings WHERE id=?", bookingId).first('held_places'), 0)
   assert.equal((await staff(groupPath + '/leader', { ...scoped, email: null })).status, 200)
   await wide.getByRole('button', { name: 'Refresh shifts' }).click()
   await group.waitFor({ state: 'hidden' })
   assert.ok(await wide.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  const destinationTime = now + 24 * 3_600_000
+  await db.batch([
+    execute("INSERT INTO volunteer_occurrences VALUES('moved-group','food-bank','outreach','pantry','Next day delivery',?,?,2,'published')",
+      destinationTime, destinationTime + 3_600_000),
+    execute("INSERT INTO volunteer_role_requirements VALUES('food-bank','moved-group','delivery','Box loader',2)"),
+  ])
+  const moveBooking = await staff('volunteer-groups/group-shift', { ...scoped, roleId: 'sorting', name: 'Saturday group', places: 1 })
+  assert.equal(moveBooking.status, 201)
+  const { id: moveBookingId } = await moveBooking.json()
+  const movePath = `volunteer-groups/group-shift/${moveBookingId}`
+  assert.equal((await staff(movePath + '/leader', { ...scoped, email: 'volunteer@example.test' })).status, 200)
+  await wide.getByRole('button', { name: 'Refresh shifts' }).click()
+  const moving = wide.getByRole('region', { name: 'Saturday group', exact: true })
+  await moving.getByRole('button', { name: 'Ask to change date or role' }).click()
+  await moving.getByRole('button', { name: /^Preferred shift date/ }).click()
+  const dateDialog = wide.getByRole('dialog', { name: 'Preferred shift date: choose a date', exact: true })
+  const requestedDate = new Date(destinationTime).toISOString().slice(0, 10)
+  const toMonth = date => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7))
+  const currentDay = dateDialog.locator('button[data-date][tabindex="0"]')
+  const shownMonth = toMonth(await currentDay.getAttribute('data-date'))
+  if (shownMonth !== toMonth(requestedDate)) await dateDialog.getByRole('button', { name: 'Next month' }).click()
+  await dateDialog.locator(`button[data-date="${requestedDate}"]`).click()
+  await moving.getByRole('textbox', { name: 'Preferred role name' }).fill('Box loader')
+  await moving.getByRole('button', { name: 'Send group move request' }).click()
+  await moving.getByText('Group move requested.', { exact: false }).waitFor()
+  assert.equal(await execute("SELECT held_places FROM volunteer_group_bookings WHERE id=?", moveBookingId).first('held_places'), 1)
+  const requestedMove = await execute("SELECT id FROM volunteer_group_moves WHERE source_booking_id=?", moveBookingId).first('id')
+  assert.equal((await staff(movePath + '/move-decision', { ...scoped, changeId: requestedMove, decision: 'approved',
+    targetOccurrenceId: 'moved-group', targetRoleId: 'delivery' })).status, 200)
+  await wide.getByRole('button', { name: 'Refresh shifts' }).click()
+  await wide.getByText('Group move approved.', { exact: false }).waitFor()
+  await wide.getByRole('region', { name: 'Saturday group', exact: true }).filter({ hasText: 'Next day delivery · Box loader' })
+    .getByText('1 reserved · 0 confirmed · 1 held', { exact: true }).waitFor()
+  const replacementShift = 'replacement-shift'
+  await db.batch([
+    execute("INSERT INTO volunteer_occurrences VALUES(?,'food-bank','outreach','pantry','Replacement food sorting',?,?,1,'published')",
+      replacementShift, now + 6 * 3_600_000, now + 7 * 3_600_000),
+    execute("INSERT INTO volunteer_role_requirements VALUES('food-bank',?,'sorting','Sorter',1)", replacementShift),
+  ])
+  for (const candidateId of [groupPerson, applicantPerson]) {
+    const candidateSlot = { ...scoped, personId: candidateId, occurrenceId: replacementShift, roleId: 'sorting' }
+    assert.equal((await staff('volunteer-readiness', candidateSlot)).status, 201)
+    assert.equal((await staff('volunteer-readiness/decision', { ...candidateSlot, state: 'ready', evidenceNote: 'Reviewed' })).status, 200)
+  }
+  const original = await staff('volunteer-assignments', { ...scoped, personId: groupPerson, occurrenceId: replacementShift, roleId: 'sorting' })
+  assert.equal(original.status, 201)
+  const { id: originalId } = await original.json()
+  const queued = await staff(`volunteer-occurrences/${replacementShift}/waitlist`, { ...scoped, personId: applicantPerson, roleId: 'sorting' })
+  assert.equal(queued.status, 201)
+  const { id: waitlistId } = await queued.json()
+  assert.equal((await staff(`volunteer-assignments/${originalId}/cancel`, { ...scoped, reason: 'Unavailable' })).status, 200)
+  const offer = await staff(`volunteer-waitlist/${waitlistId}/offers`, { ...scoped, expiresAt: now + 5 * 3_600_000 })
+  assert.equal(offer.status, 201)
+  const { id: offerId } = await offer.json()
+  const replace = await staff('volunteer-invitations', { ...scoped, personId: applicantPerson, occurrenceId: replacementShift,
+    roleId: 'sorting', email: 'volunteer@example.test', offerId })
+  assert.equal(replace.status, 201)
+  const replacementHash = new URL((await replace.json()).url).hash
+  await wide.goto(origin + '/volunteer' + replacementHash)
+  await wide.getByRole('button', { name: 'Accept replacement offer' }).press('Enter')
+  await wide.getByText('Shift confirmed.', { exact: true }).waitFor()
+  await wide.getByRole('region', { name: 'Replacement food sorting' }).getByRole('link', { name: 'Download calendar event' }).waitFor()
+  assert.equal(await execute("SELECT state FROM volunteer_offers WHERE id=?", offerId).first('state'), 'accepted')
+  assert.equal(await execute("SELECT status FROM volunteer_assignments WHERE id=?", originalId).first('status'), 'canceled')
+  assert.equal(harness.urlContains(replacementHash.slice(1)), false, 'Replacement secret never enters the request URL')
   await desktop.close()
   assert.equal(harness.urlContains(hash.slice(1)), false, 'Invitation secret never enters the request URL')
   assert.equal(harness.urlContains(token), false, 'Group signup secret never enters the request URL')

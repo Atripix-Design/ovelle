@@ -28,7 +28,7 @@ it('answers through the hosted desktop boundary and reserves at most one provide
     ])
   }
   await execute("INSERT INTO volunteer_hours_submissions VALUES('hours','org-a','pending',?,?,0,'pending')", start, start + hour).run()
-  const model = vi.fn(async (_model: string, _input: { messages: { role: string; content: string }[] }) =>
+  const model = vi.fn(async (_model: string, _input: { messages: { role: string; content: string }[] }): Promise<unknown> =>
     ({ response: { priority: 'awaitingReview' } }))
   const rate = vi.fn(async () => ({ success: true }))
   const env = {
@@ -94,6 +94,9 @@ it('answers through the hosted desktop boundary and reserves at most one provide
   expect(model).toHaveBeenCalledTimes(1)
   expect(await count()).toBe(1)
 
+  // Older provider responses can be strings. An unsolicited zero-count choice
+  // is still rejected if the model does not comply with the requested schema.
+  model.mockResolvedValueOnce({ response: '{"priority":"awaitingReview"}' })
   const duplicate = await Promise.all([
     send('prioritize', 'assistant-same-turn'), send('prioritize', 'assistant-same-turn'),
   ])
@@ -103,18 +106,35 @@ it('answers through the hosted desktop boundary and reserves at most one provide
   expect(model.mock.calls[1][1].messages.filter(message => message.role === 'user')).toEqual([
     { role: 'user', content: '{"openCheckouts":1,"awaitingReview":1,"noShows":0}' },
   ])
+  const [selectedModel, input] = model.mock.calls[1]
+  expect(selectedModel).toBe('@cf/meta/llama-3.3-70b-instruct-fp8-fast')
+  expect(input).toMatchObject({
+    max_tokens: 40,
+    temperature: 0,
+    response_format: {
+      type: 'json_schema',
+      json_schema: {
+        type: 'object', required: ['priority'], additionalProperties: false,
+        properties: { priority: { type: 'string', enum: ['openCheckouts', 'awaitingReview'] } },
+      },
+    },
+  })
+  model.mockResolvedValueOnce({ response: { priority: 'noShows' } })
+  expect(await (await send('prioritize', 'assistant-unsupported-priority')).json()).toEqual(rules)
+  expect(model).toHaveBeenCalledTimes(3)
+  expect(await count()).toBe(3)
 
   const month = new Date().toISOString().slice(0, 7)
-  await execute(`WITH RECURSIVE seed(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seed WHERE n<1997)
+  await execute(`WITH RECURSIVE seed(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seed WHERE n<1996)
     INSERT INTO participation_assistant_turns(organization_id,account_id,month_utc,request_key)
     SELECT 'org-a','d',?,'seed-turn-'||n FROM seed`, month).run()
   const finalSlot = await Promise.all(['a', 'b', 'c'].map(suffix => send('prioritize', 'assistant-final-turn-' + suffix)))
   const answers = await Promise.all(finalSlot.map(response => response.json()))
   expect(answers.filter(value => (value as { source: string }).source === 'ai')).toEqual([managed])
-  expect(model).toHaveBeenCalledTimes(3)
+  expect(model).toHaveBeenCalledTimes(4)
   expect(await count()).toBe(2000)
   expect(await (await send('prioritize', 'assistant-over-budget')).json()).toEqual(rules)
-  expect(model).toHaveBeenCalledTimes(3)
+  expect(model).toHaveBeenCalledTimes(4)
   expect(await execute('SELECT checked_out_at AS time FROM volunteer_attendance WHERE assignment_id=?', 'pending').first('time')).toBe(canary)
   expect(await execute('SELECT count(*) AS total FROM volunteer_hours_decisions').first('total')).toBe(0)
   await execute("UPDATE organization_memberships SET state='revoked',version=version+1 WHERE id='md-a'").run()

@@ -5,6 +5,7 @@ import { secretDigest } from '../auth/secrets'
 import { Bindings, guardedBatch } from '../db'
 import { exactObject } from '../domain/input'
 import { Stage0Error } from '../errors'
+import { recruitmentReviewActions } from '../volunteer/recruitment'
 import { groupBookingStaffActions } from '../volunteer/group-bookings'
 import { decodeWorkflowCursor, encodeWorkflowCursor } from '../volunteer/pagination'
 import { volunteerCapabilityPredicate, volunteerEntitlementPredicate, type VolunteerAction } from '../volunteer/policy'
@@ -12,7 +13,8 @@ import { identifier } from './validation'
 
 const day = 86_400_000
 const pageSize = 12
-const workKinds = ['shift', 'hours', 'onboarding', 'correction', 'group-contact'] as const
+const singleKeyWorkKinds = ['shift', 'hours', 'onboarding', 'correction', 'group-contact'] as const
+const workKinds = [...singleKeyWorkKinds, 'intake'] as const
 type WorkKind = typeof workKinds[number]
 type Event = { id: string; sourceId: string | null; sourceName: string | null; recipientId: string | null; recipientName: string | null; expiresAt: number | null; active: number; actorName: string | null }
 type Work = { kind: WorkKind; workId: string; title: string; volunteerName: string | null; program: string; location: string; activityAt: number; canManage: number; event: string | null; recipients: string }
@@ -25,11 +27,25 @@ function management(ctx: RequestContext, principal: Principal, b: Bindings, org:
 }
 
 function workflowRules(check: (action: VolunteerAction) => string): string {
+  // Share bound predicates across work types so expanded work does not spend
+  // one D1 parameter slot on the same action every time it is referenced.
+  const predicates = new Map<VolunteerAction, string>()
+  function required(actions: readonly VolunteerAction[]) {
+    return actions.map(action => {
+      let predicate = predicates.get(action)
+      if (!predicate) {
+        predicate = check(action)
+        predicates.set(action, predicate)
+      }
+      return `(${predicate})`
+    }).join(' AND ')
+  }
   return `(CASE
-    WHEN capability.kind='shift' THEN (${check('schedule.manage')})
-    WHEN capability.kind='onboarding' THEN (${check('readiness.review')})
-    WHEN capability.kind='group-contact' THEN (${groupBookingStaffActions.map(action => `(${check(action)})`).join(' AND ')})
-    WHEN capability.kind IN ('hours','correction') THEN (${check('hours.review')})
+    WHEN capability.kind='shift' THEN (${required(['schedule.manage'])})
+    WHEN capability.kind='onboarding' THEN (${required(['readiness.review'])})
+    WHEN capability.kind='group-contact' THEN (${required(groupBookingStaffActions)})
+    WHEN capability.kind='intake' THEN (${required(recruitmentReviewActions)})
+    WHEN capability.kind IN ('hours','correction') THEN (${required(['hours.review'])})
     ELSE 0 END)`
 }
 
@@ -57,7 +73,7 @@ const candidates = `FROM organization_memberships vm
   JOIN accounts account ON account.id=vm.account_id
   WHERE vm.organization_id=capability.organization_id`
 
-const work = `FROM staff_continuity_work capability
+const work = `FROM (SELECT * FROM staff_continuity_work UNION ALL SELECT * FROM staff_continuity_intake_work) capability
   LEFT JOIN staff_continuity_events e ON e.rowid=(SELECT rowid FROM staff_continuity_events previous
     WHERE previous.organization_id=capability.organization_id AND previous.work_kind=capability.kind
       AND previous.work_id=capability.work_id ORDER BY rowid DESC LIMIT 1)`
@@ -142,12 +158,13 @@ export async function changeStaffContinuity(ctx: CommandContext, org: string, va
   const id = ctx.ids.next()
   try {
     const priorSql = 'SELECT recipient_membership_id FROM staff_continuity_events WHERE organization_id=? AND id=?'
+    const intake = kind === 'intake' ? workId : null
     const recipientVersion = 'SELECT version FROM organization_memberships WHERE organization_id=? AND id=?'
     await guardedBatch(ctx, condition, b.values, [
-      ctx.db.prepare(`INSERT INTO staff_continuity_events (organization_id,id,occurrence_id,submission_id,readiness_open_event_id,correction_id,group_booking_id,source_membership_id,
+      ctx.db.prepare(`INSERT INTO staff_continuity_events (organization_id,id,occurrence_id,submission_id,readiness_open_event_id,correction_id,group_booking_id,intake_listing_id,intake_account_id,source_membership_id,
         recipient_membership_id,recipient_membership_version,expires_at,actor_account_id,session_id,request_id,idempotency_key,request_digest,created_at)
-        VALUES(?,?,?,?,?,?,?,(${priorSql}),?,(${recipientVersion}),?,?,?,?,?,?,?)`).bind(org, id, ...workKinds.map(value => value===kind ? workId : null),
-        org, expected, recipient, org, recipient, expires, ctx.principal.accountId, ctx.principal.sessionId, ctx.requestId, ctx.idempotencyKey, digest, now),
+        VALUES(?,?,?,?,?,?,?,json_extract(?, '$[0]'),json_extract(?, '$[1]'),(${priorSql}),?,(${recipientVersion}),?,?,?,?,?,?,?)`)
+        .bind(org, id, ...singleKeyWorkKinds.map(value => value===kind ? workId : null), intake, intake, org, expected, recipient, org, recipient, expires, ctx.principal.accountId, ctx.principal.sessionId, ctx.requestId, ctx.idempotencyKey, digest, now),
     ])
   } catch (error) {
     if ((error instanceof Stage0Error && error.code === 'conflict') || (error instanceof Error && error.message.includes('UNIQUE constraint failed'))) {

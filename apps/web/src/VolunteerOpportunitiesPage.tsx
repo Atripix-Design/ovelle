@@ -10,7 +10,7 @@ import './desktop-approval.css'
 const sample: Opportunity = {
   id: 'loading', title: 'Community service shift', organizationName: 'Organization', timeZone: 'UTC', startsAt: 0, endsAt: 3600000,
 }
-const status = { pending: 'Awaiting coordinator review', confirmed: 'Shift confirmed', closed: 'Applications closed' } as const
+const status = { pending: 'Awaiting coordinator review', confirmed: 'Shift confirmed', closed: 'Applications closed', next_step: 'Next step from the coordinator', declined: 'Application declined' } as const
 
 export default function VolunteerOpportunitiesPage() {
   const [rows, setRows] = useState<Opportunity[]|null>(null)
@@ -122,7 +122,7 @@ export default function VolunteerOpportunitiesPage() {
       </section>}
       {responses.length > 0 && <section aria-label="My applications">
         <h2>My applications</h2>
-        {responses.map(entry => <p key={entry.id}><strong>{entry.title}</strong> · {entry.organizationName} · {status[entry.status]}</p>)}
+        {responses.map(entry => <div key={entry.id}><p><strong>{entry.title}</strong> · {entry.organizationName} · {status[entry.status]}</p>{entry.message && <p>{entry.message}</p>}</div>)}
       </section>}
     </section>
   </main>

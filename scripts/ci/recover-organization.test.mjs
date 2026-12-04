@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, generateKeyPairSync } from 'node:crypto'
 import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -62,9 +62,9 @@ function fixture(t) {
     addDocument.run('a-second', 2, secondPdf, hash(secondPdf), 'second-request', 'second-upload')
     db.exec("INSERT INTO volunteer_document_acknowledgements VALUES('z-first','owner','audit-session','review-request',2)")
   })
-  function run(action, filename, extra = [], organization = 'food-bank', owner = 'owner') {
+  function run(action, filename, extra = [], organization = 'food-bank', owner = 'owner', workspace = dir, output = 'backup.json') {
     return JSON.parse(execFileSync(process.execPath, [
-      '--experimental-sqlite', command, action, dir, filename, organization, owner, 'backup.json', ...extra,
+      '--experimental-sqlite', command, action, workspace, filename, organization, owner, output, ...extra,
     ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))
   }
   return { dir, database, run }
@@ -175,4 +175,61 @@ test('altered PDF bytes and missing audit session are never accepted', t => {
       DELETE FROM giving_square_attempts; DELETE FROM giving_records; DELETE FROM sessions;`)
   })
   failure(() => run('preview', 'target.sqlite'), /FOREIGN KEY constraint failed/)
+})
+
+test('encrypted retention requires only a public key and restores from a separate recovery workspace', t => {
+  const { dir, run } = fixture(t)
+  const recoveryDir = mkdtempSync(join(tmpdir(), 'ovelle-backup-recovery-'))
+  t.after(() => rmSync(recoveryDir, { recursive: true, force: true }))
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', {
+    modulusLength: 3072,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  })
+  writeFileSync(join(dir, 'recipient.pem'), publicKey, { mode: 0o600 })
+  writeFileSync(join(recoveryDir, 'private.pem'), privateKey, { mode: 0o600 })
+  writeFileSync(join(recoveryDir, 'target.sqlite'), readFileSync(join(dir, 'target.sqlite')), { mode: 0o600 })
+
+  const receipt = run('backup', 'source.sqlite', ['recipient.pem'], 'food-bank', 'owner', dir, 'sealed.ovelle')
+  assert.equal(receipt.rows.volunteer_document_versions, 2)
+  assert.equal(existsSync(join(dir, 'backup.json')), false)
+  assert.equal(existsSync(join(dir, 'private.pem')), false)
+  const bytes = readFileSync(join(dir, 'sealed.ovelle'))
+  assert.equal(bytes.length, receipt.encryptedBytes)
+  assert.equal(hash(bytes), receipt.encryptedSha256)
+  for (const plaintext of ['food-bank', 'Fictional Volunteer', firstPdf, secondPdf]) assert.equal(bytes.includes(plaintext), false)
+  assert.equal(statSync(join(dir, 'sealed.ovelle')).mode & 0o777, 0o600)
+  failure(() => run('backup', 'source.sqlite', ['recipient.pem'], 'food-bank', 'owner', dir, 'sealed.ovelle'), /EEXIST/)
+
+  const tampered = Buffer.from(bytes)
+  tampered[tampered.length - 1] ^= 1
+  writeFileSync(join(recoveryDir, 'sealed.ovelle'), tampered, { mode: 0o600 })
+  const unlock = (organization = 'food-bank', key = 'private.pem') =>
+    run('unlock-backup', 'sealed.ovelle', [key], organization, 'owner', recoveryDir)
+  failure(unlock, /authentication failed/)
+  assert.equal(existsSync(join(recoveryDir, 'backup.json')), false)
+  writeFileSync(join(recoveryDir, 'sealed.ovelle'), bytes)
+  writeFileSync(join(recoveryDir, 'wrong.pem'), publicKey, { mode: 0o600 })
+  failure(() => unlock('food-bank', 'wrong.pem'), /expected type/)
+  const alternate = generateKeyPairSync('rsa', {
+    modulusLength: 3072,
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  })
+  writeFileSync(join(recoveryDir, 'other-recipient.pem'), alternate.privateKey, { mode: 0o600 })
+  failure(() => unlock('food-bank', 'other-recipient.pem'), /different recovery recipient/)
+  failure(() => unlock('wrong-org'), /organization, owner or format mismatch/)
+  assert.deepEqual(unlock(), receipt)
+
+  const preview = run('preview', 'target.sqlite', [], 'food-bank', 'owner', recoveryDir)
+  assert.equal(preview.ready, true)
+  assert.equal(run('restore', 'target.sqlite', ['recovered.sqlite', preview.planSha256], 'food-bank', 'owner', recoveryDir).inserts, 9)
+  const db = new DatabaseSync(join(recoveryDir, 'recovered.sqlite'), { readOnly: true })
+  try {
+    const rows = db.prepare(`SELECT version_number, content, content_sha256, a.created_at FROM volunteer_document_versions v
+      LEFT JOIN volunteer_document_acknowledgements a ON a.version_id=v.id ORDER BY v.version_number`).all()
+    assert.deepEqual(rows.map(row => hash(row.content)), [hash(firstPdf), hash(secondPdf)])
+    assert.deepEqual(rows.map(row => row.content_sha256), [hash(firstPdf), hash(secondPdf)])
+    assert.deepEqual(rows.map(row => row.created_at), [2, null])
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
+  } finally { db.close() }
 })

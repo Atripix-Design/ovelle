@@ -42,7 +42,9 @@ export function reportExplanationRuntime(env: Record<string, unknown>, environme
     choose: async ({ openCheckouts, awaitingReview, noShows }) => {
       // Project again at the final provider boundary.
       const signals = { openCheckouts, awaitingReview, noShows }
-      const guidance = reportPriorities.filter(priority => signals[priority] > 0).map(priority => playbook[priority]).join(' ')
+      const actionable = reportPriorities.filter(priority => signals[priority] > 0)
+      if (!actionable.length) return null
+      const guidance = actionable.map(priority => playbook[priority]).join(' ')
       const value = await ai.run(model, {
         messages: [
           { role: 'system', content: system + ' ' + guidance },
@@ -52,7 +54,7 @@ export function reportExplanationRuntime(env: Record<string, unknown>, environme
           type: 'json_schema',
           json_schema: {
             type: 'object',
-            properties: { priority: { type: 'string', enum: reportPriorities } },
+            properties: { priority: { type: 'string', enum: actionable } },
             required: ['priority'],
             additionalProperties: false,
           },

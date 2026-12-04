@@ -9,7 +9,7 @@ type Shift = {
   endsAt: number
   timeZone: string
 }
-export type Invitation = Shift & { accepted: boolean }
+export type Invitation = Shift & { accepted: boolean; replacement?: true; offerDeadline?: number }
 export type Placement = Shift & {
   id: string
   assignmentStatus: 'confirmed'|'canceled'
@@ -72,6 +72,12 @@ export function emailPreferences() { return request<VolunteerEmailPreference>('/
 export function updateEmailPreference(csrf: string, enabled: boolean) {
   return request<VolunteerEmailPreference>('/email-preferences', csrf, { enabled })
 }
+export function calendarSubscription() {
+  return request<{ active: boolean }>('/calendar-subscription')
+}
+export function changeCalendarSubscription(csrf: string, enabled: boolean) {
+  return request<{ active: boolean; url?: string }>('/calendar-subscription', csrf, { enabled })
+}
 export function getRecognitionPreference() {
   return request<{ available: boolean; enabled: boolean }>('/recognition-preference')
 }
@@ -97,6 +103,12 @@ export function ownAvailability() {
 export function saveAvailability(csrf: string, input: Pick<OrganizationAvailability, 'organizationId' | 'revision' | 'settings'>) {
   return request<Pick<OrganizationAvailability, 'revision' | 'settings'>>('/availability', csrf, input)
 }
+export type GroupChangeKind = 'release' | 'increase'
+export type GroupChange = { id: string; kind: GroupChangeKind; outcome: 'pending'|'approved'|'declined'; requestedPlaces: number }
+export type GroupMove = {
+  id: string; outcome: 'pending'|'approved'|'declined'; preferredDate: string | null; preferredRole: string | null
+  targetTitle: string | null; targetRole: string | null; targetStartsAt: number | null
+}
 export type LedGroupBooking = {
   id: string
   name: string
@@ -105,8 +117,11 @@ export type LedGroupBooking = {
   role: string
   startsAt: number
   timeZone: string
+  reservedPlaces: number
   canRequestRelease: boolean
-  releaseRequested: boolean
+  canRequestIncrease: boolean
+  changeRequest: GroupChange | null
+  moveRequest: GroupMove | null
   heldPlaces: number
   confirmedPlaces: number
   members: { name: string; readiness: 'ready'|'pending'|'blocked' }[]
@@ -121,8 +136,12 @@ export function previewGroupSignup(csrf: string, token: string) {
 export function requestGroupSignup(csrf: string, token: string) {
   return request<{ status: 'requested'|'confirmed' }>('/group-signup/request', csrf, { token })
 }
-export function requestGroupRelease(csrf: string, bookingId: string) {
-  return request<{ requested: true }>(`/group-bookings/${encodeURIComponent(bookingId)}/release-request`, csrf, {})
+export function requestGroupChange(csrf: string, bookingId: string, kind: GroupChangeKind, count: number, key: string) {
+  const payload = kind === 'release' ? { expectedHeldPlaces: count } : { additionalPlaces: count }
+  return request<{ changeRequest: GroupChange }>(`/group-bookings/${encodeURIComponent(bookingId)}/${kind}-request`, csrf, payload, key)
+}
+export function requestGroupMove(csrf: string, bookingId: string, preferredDate: string | null, preferredRole: string | null, key: string) {
+  return request<{ moveRequest: GroupMove }>(`/group-bookings/${encodeURIComponent(bookingId)}/move-request`, csrf, { preferredDate, preferredRole }, key)
 }
 export function placementCalendarHref(id: string) {
   return `/api/v1/volunteer/placements/${encodeURIComponent(id)}/calendar`
@@ -138,7 +157,7 @@ export function submitVolunteerHours(csrf: string, id: string, hours: { startAt:
 }
 
 export type Opportunity = Omit<Shift, 'role'> & { id: string; form?: IntakeForm }
-export type Application = Pick<Shift, 'organizationName'|'title'> & { id: string; status: 'pending'|'confirmed'|'closed' }
+export type Application = Pick<Shift, 'organizationName'|'title'> & { id: string; status: 'pending'|'confirmed'|'closed'|'next_step'|'declined'; message?:string }
 export function opportunities() { return request<{ opportunities: Opportunity[] }>('/opportunities') }
 export function applications() { return request<{ applications: Application[] }>('/applications') }
 export function applyToOpportunity(csrf: string, id: string, intake?: { version: number; answers: IntakeAnswer[] }) {

@@ -301,3 +301,264 @@ it('keeps cutoff changes scoped to organization policy editors', async () => {
   expect(await (await call(policy, owner)).json()).toMatchObject({ cutoffMinutes: 60, version: 1 })
   expect(await (await call('/api/v1/organizations/org-b/group-signup-policy', outsider)).json()).toMatchObject({ cutoffMinutes: 0, version: 0 })
 })
+
+it('records both coordinator outcomes and returns only explicitly approved unused places once', async () => {
+  const booking = await reserve(3)
+  expect((await call(`${groups}/${booking}/leader`, owner, { ...scope, email: 'b@example.test' })).status).toBe(200)
+  expect((await call(`${groups}/${booking}/assign`, owner, { ...scope, personId: 'p1' })).status).toBe(201)
+  const ask = (actor: IssuedSession, count: number, key: string) => call(`${leaderPage}/${booking}/release-request`, actor, { expectedHeldPlaces: count }, key)
+  const requestKey = 'group-initial-release-request'
+  expect((await ask(other, 2, requestKey)).status).toBe(404)
+  expect((await ask(leader, 3, requestKey)).status).toBe(409)
+  const requests = await Promise.all([ask(leader, 2, requestKey), ask(leader, 2, requestKey)])
+  expect(requests.map(response => response.status)).toEqual([200, 200])
+  const first = await requests[0].json() as { changeRequest: { id: string } }
+  expect(await requests[1].json()).toEqual(first)
+  expect(await groupList(leader)).toMatchObject([{ heldPlaces: 2, confirmedPlaces: 1, changeRequest: { outcome: 'pending', requestedPlaces: 2 } }])
+  expect(await groupList(other)).toEqual([])
+  const choose = (actor: IssuedSession, changeId: string, decision: string, key?: string) =>
+    call(`${groups}/${booking}/release-decision`, actor, { ...scope, changeId, decision }, key)
+  const crossTenant = await issueSession(f.ctx, { accountId: 'b', method: 'passkey' }, 'desktop')
+  expect((await choose(leader, first.changeRequest.id, 'approved')).status).toBe(404)
+  expect((await choose(crossTenant, first.changeRequest.id, 'approved')).status).toBe(404)
+  expect((await call(`${groups}/${booking}/release`, owner, scope)).status).toBe(409)
+  expect((await choose(owner, first.changeRequest.id, 'declined')).status).toBe(200)
+  expect((await choose(owner, first.changeRequest.id, 'approved')).status).toBe(409)
+  expect(await (await ask(leader, 2, requestKey)).json()).toMatchObject({ changeRequest: { id: first.changeRequest.id, outcome: 'declined' } })
+  expect(await groupList(leader)).toMatchObject([{ heldPlaces: 2, confirmedPlaces: 1, changeRequest: { outcome: 'declined' } }])
+  const { changeRequest: second } = await (await ask(leader, 2, 'group-new-release-request')).json() as { changeRequest: { id: string } }
+  expect(second.id).not.toBe(first.changeRequest.id)
+  const approvals = await Promise.all([
+    choose(owner, second.id, 'approved', 'group-approve-repeat-key'),
+    choose(owner, second.id, 'approved', 'group-approve-repeat-key'),
+  ])
+  expect(approvals.map(response => response.status)).toEqual([200, 200])
+  expect(await groupList(leader)).toMatchObject([{ heldPlaces: 0, confirmedPlaces: 1, changeRequest: { outcome: 'approved', requestedPlaces: 2 } }])
+  const audit = await f.execute(`SELECT outcome,leader_account_id AS leader,coordinator_account_id AS coordinator
+    FROM volunteer_group_booking_changes WHERE booking_id=? ORDER BY rowid`, booking).all()
+  expect(audit.results).toEqual([{ outcome: 'declined', leader: 'b', coordinator: 'a' }, { outcome: 'approved', leader: 'b', coordinator: 'a' }])
+  expect(await f.execute("SELECT count(*) AS n FROM volunteer_group_booking_events WHERE booking_id=? AND kind='released'", booking).first('n')).toBe(1)
+  await expect(f.execute("UPDATE volunteer_group_booking_changes SET outcome='declined' WHERE id=?", second.id).run()).rejects.toThrow('volunteer_group_change_immutable')
+})
+
+it('rejects a stale approval and retires the pending request when the leader is revoked', async () => {
+  const booking = await reserve(2)
+  expect((await call(`${groups}/${booking}/leader`, owner, { ...scope, email: 'b@example.test' })).status).toBe(200)
+  const path = `${leaderPage}/${booking}/release-request`
+  const requested = await call(path, leader, { expectedHeldPlaces: 2 })
+  expect(requested.status).toBe(200)
+  const { changeRequest } = await requested.json() as { changeRequest: { id: string } }
+  expect((await call(`${groups}/${booking}/assign`, owner, { ...scope, personId: 'p1' })).status).toBe(201)
+  const approve = () => call(`${groups}/${booking}/release-decision`, owner, { ...scope, changeId: changeRequest.id, decision: 'approved' })
+  expect((await approve()).status).toBe(409)
+  expect(await groupList(leader)).toMatchObject([{ heldPlaces: 1, confirmedPlaces: 1, changeRequest: { outcome: 'pending' } }])
+  expect((await call(`${groups}/${booking}/leader`, owner, { ...scope, email: 'c@example.test' })).status).toBe(200)
+  expect((await call(path, leader, { expectedHeldPlaces: 1 })).status).toBe(404)
+  expect(await groupList(leader)).toEqual([])
+  expect(await groupList(other)).toMatchObject([{ heldPlaces: 1, changeRequest: null, releaseRequested: false }])
+  expect((await approve()).status).toBe(409)
+  expect(await f.execute('SELECT outcome FROM volunteer_group_booking_changes WHERE id=?', changeRequest.id).first('outcome')).toBe('declined')
+  f.advance(3 * hour)
+  expect(await groupList(other)).toEqual([])
+})
+
+it('adds only staff-approved places and preserves confirmed assignments and the release workflow', async () => {
+  const id = await reserve(2)
+  expect((await call(`${groups}/${id}/leader`, owner, { ...scope, email: 'b@example.test' })).status).toBe(200)
+  const initial = await call(`${groups}/${id}/assign`, owner, { ...scope, personId: 'p1' })
+  expect(initial.status).toBe(201)
+  const { assignmentId } = await initial.json() as { assignmentId: string }
+  const readAssignment = () => f.execute('SELECT * FROM volunteer_assignments WHERE organization_id=? AND id=?', 'org-a', assignmentId).first()
+  expect((await call(`${api}/volunteer-assignments/${assignmentId}/check-in`, owner, scope)).status).toBe(200)
+  const readAttendance = () => f.execute('SELECT * FROM volunteer_attendance WHERE organization_id=? AND assignment_id=?', 'org-a', assignmentId).first()
+  const attendance = await readAttendance()
+  expect(attendance).not.toBeNull()
+  const before = await readAssignment()
+  const ask = (actor: IssuedSession, key: string, additionalPlaces = 2) =>
+    call(`${leaderPage}/${id}/increase-request`, actor, { additionalPlaces }, key)
+  expect((await ask(other, 'capacity-unauthorized')).status).toBe(404)
+  for (const value of [0, -1, 1.5, 100_001]) expect((await ask(leader, 'capacity-invalid-value', value)).status).toBe(400)
+  const pending = await ask(leader, 'first-capacity-request')
+  expect(pending.status).toBe(200)
+  const { changeRequest: first } = await pending.json() as { changeRequest: { id: string } }
+  expect(await groupList(leader)).toMatchObject([{ reservedPlaces: 2, heldPlaces: 1, confirmedPlaces: 1, changeRequest: {
+    kind: 'increase', outcome: 'pending', requestedPlaces: 2,
+  } }])
+  expect((await ask(leader, 'first-capacity-request', 3)).status).toBe(409)
+  const decide = (actor: IssuedSession, changeId: string, decision: string, key?: string) =>
+    call(`${groups}/${id}/increase-decision`, actor, { ...scope, changeId, decision }, key)
+  expect((await decide(leader, first.id, 'approved')).status).toBe(404)
+  const otherTenant = await issueSession(f.ctx, { accountId: 'b', method: 'passkey' }, 'desktop')
+  expect((await decide(otherTenant, first.id, 'approved')).status).toBe(404)
+  expect((await call(`${groups}/${id}/release-decision`, owner, { ...scope, changeId: first.id, decision: 'approved' })).status).toBe(404)
+  expect((await decide(owner, first.id, 'declined')).status).toBe(200)
+  expect(await groupList(leader)).toMatchObject([{ reservedPlaces: 2, heldPlaces: 1, confirmedPlaces: 1, changeRequest: { outcome: 'declined' } }])
+  const { changeRequest: second } = await (await ask(leader, 'second-capacity-request')).json() as { changeRequest: { id: string } }
+  const approve = () => decide(owner, second.id, 'approved', 'capacity-approval-retry')
+  const approvals = await Promise.all([approve(), approve()])
+  expect(approvals.map(response => response.status)).toEqual([200, 200])
+  for (const response of approvals) expect(await response.json()).toMatchObject({ addedPlaces: 2, releasedPlaces: null })
+  expect(await readAssignment()).toEqual(before)
+  expect(await readAttendance()).toEqual(attendance)
+  expect(await groupList(leader)).toMatchObject([{ reservedPlaces: 4, heldPlaces: 3, confirmedPlaces: 1, changeRequest: { outcome: 'approved' } }])
+  await expect(f.execute(`UPDATE volunteer_group_bookings SET reserved_places=reserved_places+2,held_places=held_places+2
+    WHERE id=?`, id).run()).rejects.toThrow('volunteer_group_capacity_unavailable')
+
+  const laterAssignment = await call(`${groups}/${id}/assign`, owner, { ...scope, personId: 'p2' })
+  expect(laterAssignment.status).toBe(201)
+  expect((await call(`${groups}/${id}/release`, owner, scope)).status).toBe(200)
+  expect(await groupList()).toMatchObject([{ reservedPlaces: 4, heldPlaces: 0, confirmedPlaces: 2 }])
+  expect(await readAssignment()).toEqual(before)
+  expect(await readAttendance()).toEqual(attendance)
+})
+
+it('lets only one group take the last open place when two scoped approvals compete', async () => {
+  const ids = [await reserve(5, 'North group'), await reserve(6, 'South group')]
+  const requests: string[] = []
+  for (const booking of ids) {
+    expect((await call(`${groups}/${booking}/leader`, owner, { ...scope, email: 'b@example.test' })).status).toBe(200)
+    const request = await call(`${leaderPage}/${booking}/increase-request`, leader, { additionalPlaces: 1 })
+    expect(request.status).toBe(200)
+    requests.push((await request.json() as { changeRequest: { id: string } }).changeRequest.id)
+  }
+  const results = await Promise.all(ids.map((id, index) => call(`${groups}/${id}/increase-decision`, owner, {
+    ...scope, changeId: requests[index], decision: 'approved',
+  })))
+  expect(results.map(response => response.status).sort()).toEqual([200, 409])
+  expect(await f.execute('SELECT sum(held_places) AS n FROM volunteer_group_bookings').first('n')).toBe(12)
+  expect(await f.execute("SELECT count(*) AS n FROM volunteer_group_booking_changes WHERE outcome='approved'").first('n')).toBe(1)
+  expect(await f.execute("SELECT count(*) AS n FROM volunteer_group_booking_changes WHERE outcome='pending'").first('n')).toBe(1)
+})
+
+it('rejects a stale increase when role capacity shrinks even though the shift has room', async () => {
+  const booking = await reserve(2)
+  expect((await call(`${groups}/${booking}/leader`, owner, { ...scope, email: 'b@example.test' })).status).toBe(200)
+  const request = await call(`${leaderPage}/${booking}/increase-request`, leader, { additionalPlaces: 2 })
+  expect(request.status).toBe(200)
+  const { changeRequest } = await request.json() as { changeRequest: { id: string } }
+  await f.execute("UPDATE volunteer_role_requirements SET capacity=3 WHERE occurrence_id='shift' AND role_id='pack'").run()
+  const decide = (decision: string) => call(`${groups}/${booking}/increase-decision`, owner, { ...scope, changeId: changeRequest.id, decision })
+  expect((await decide('approved')).status).toBe(409)
+  expect(await groupList()).toMatchObject([{ reservedPlaces: 2, heldPlaces: 2, changeRequest: { outcome: 'pending' } }])
+  expect((await decide('declined')).status).toBe(200)
+  expect(await groupList()).toMatchObject([{ reservedPlaces: 2, heldPlaces: 2, changeRequest: { outcome: 'declined' } }])
+})
+
+async function moveDestination(id: string, capacity: number, programId = 'a1', locationId = 'ax') {
+  const startsAt = f.ctx.clock.now() + 24 * hour
+  await f.db.batch([
+    f.execute("INSERT INTO volunteer_occurrences VALUES(?,'org-a',?,?,'Next food sorting',?,?,?,'published')", id, programId, locationId, startsAt, startsAt + hour, capacity),
+    f.execute("INSERT INTO volunteer_role_requirements VALUES('org-a',?,'load','Loader',?)", id, capacity),
+  ])
+  return new Date(startsAt).toISOString().slice(0, 10)
+}
+async function appointForMove(bookingId: string) {
+  expect((await call(`${groups}/${bookingId}/leader`, owner, { ...scope, email: 'b@example.test' })).status).toBe(200)
+}
+const askForMove = (bookingId: string, actor: IssuedSession, preferredDate: string | null, preferredRole: string | null, key?: string) =>
+  call(`${leaderPage}/${bookingId}/move-request`, actor, { preferredDate, preferredRole }, key)
+const moveDecision = (bookingId: string, changeId: string, actor: IssuedSession, targetOccurrenceId: string | null, key?: string) =>
+  call(`${groups}/${bookingId}/move-decision`, actor, { ...scope, changeId, decision: targetOccurrenceId ? 'approved' : 'declined',
+    targetOccurrenceId, targetRoleId: targetOccurrenceId ? 'load' : null }, key)
+async function requestedMove(booking: string, preferredDate: string | null, key?: string) {
+  const response = await askForMove(booking, leader, preferredDate, 'Loader', key)
+  expect(response.status).toBe(200)
+  return (await response.json() as { moveRequest: { id: string } }).moveRequest.id
+}
+
+it('moves an empty group to a different date and role once, closing the old link and retaining approval history', async () => {
+  const date = await moveDestination('target', 4)
+  await moveDestination('other-program', 5, 'a2')
+  const id = await reserve(2)
+  await appointForMove(id)
+  const token = 'Q'.repeat(43)
+  await openSignup(id, token)
+  expect((await askForMove(id, other, date, 'Loader')).status).toBe(404)
+  const changeId = await requestedMove(id, date, 'group-move-fixed-request')
+  expect(await requestedMove(id, date, 'group-move-fixed-request')).toBe(changeId)
+  expect((await askForMove(id, leader, date, 'Guide', 'group-move-fixed-request')).status).toBe(409)
+  expect((await call(`${groups}/${id}/release`, owner, scope)).status).toBe(409)
+  expect(await groupList(leader)).toMatchObject([{ heldPlaces: 2, confirmedPlaces: 0, moveRequest: { outcome: 'pending' } }])
+  const otherTenant = await issueSession(f.ctx, { accountId: 'b', method: 'passkey' }, 'desktop')
+  expect((await moveDecision(id, changeId, leader, 'target')).status).toBe(404)
+  expect((await moveDecision(id, changeId, otherTenant, 'target')).status).toBe(404)
+  expect((await moveDecision(id, changeId, owner, 'other-program')).status).toBe(404)
+  const approve = () => moveDecision(id, changeId, owner, 'target', 'group-move-fixed-approval')
+  await f.execute("UPDATE volunteer_occurrences SET starts_at=starts_at+?,ends_at=ends_at+? WHERE id='target'", 24 * hour, 24 * hour).run()
+  expect((await approve()).status).toBe(409)
+  await f.execute("UPDATE volunteer_occurrences SET starts_at=starts_at-?,ends_at=ends_at-? WHERE id='target'", 24 * hour, 24 * hour).run()
+
+  const approvals = await Promise.all([approve(), approve()])
+  expect(approvals.map(response => response.status)).toEqual([200, 200])
+  const approved = await approvals[0].json() as { targetBookingId: string }
+  expect(await approvals[1].json()).toEqual(approved)
+  expect((await moveDecision(id, changeId, owner, null)).status).toBe(409)
+  expect((await call(`${signup}/preview`, other, { token })).status).toBe(404)
+  expect(await groupList(leader)).toMatchObject([
+    { id: approved.targetBookingId, role: 'Loader', heldPlaces: 2 },
+    { id, role: 'Packer', heldPlaces: 0, moveRequest: { outcome: 'approved', targetRole: 'Loader', targetTitle: 'Next food sorting' } },
+  ])
+  expect(await f.execute("SELECT sum(held_places) AS n FROM volunteer_group_bookings").first('n')).toBe(2)
+})
+
+it('allows one of two competing moves into a full target and rolls back the losing source hold', async () => {
+  const date = await moveDestination('target', 2)
+  const ids = [await reserve(2, 'North group'), await reserve(2, 'South group')]
+  const changes: string[] = []
+  for (const booking of ids) {
+    await appointForMove(booking)
+    changes.push(await requestedMove(booking, date))
+  }
+  const decisions = await Promise.all(ids.map((booking, index) => moveDecision(booking, changes[index], owner, 'target')))
+  expect(decisions.map(response => response.status).sort()).toEqual([200, 409])
+  expect(await f.execute("SELECT count(*) AS n FROM volunteer_group_moves WHERE outcome='pending'").first('n')).toBe(1)
+  expect(await f.execute("SELECT sum(held_places) AS n FROM volunteer_group_bookings WHERE occurrence_id='shift'").first('n')).toBe(2)
+  expect(await f.execute("SELECT sum(held_places) AS n FROM volunteer_group_bookings WHERE occurrence_id='target'").first('n')).toBe(2)
+  const rejected = decisions.findIndex(response => response.status === 409)
+  expect((await moveDecision(ids[rejected], changes[rejected], owner, null)).status).toBe(200)
+  expect(await f.execute("SELECT outcome FROM volunteer_group_moves WHERE id=?", changes[rejected]).first('outcome')).toBe('declined')
+
+})
+
+it('requires explicit cancellation and fresh reconfirmation, and preserves the original assignment', async () => {
+  const date = await moveDestination('target', 3)
+  const id = await reserve(2)
+  await appointForMove(id)
+  const assign = await call(`${groups}/${id}/assign`, owner, { ...scope, personId: 'p1' })
+  expect(assign.status).toBe(201)
+  const { assignmentId } = await assign.json() as { assignmentId: string }
+  const change = await requestedMove(id, date)
+  const approve = () => moveDecision(id, change, owner, 'target')
+  expect((await approve()).status).toBe(409)
+  expect(await f.execute("SELECT status FROM volunteer_assignments WHERE id=?", assignmentId).first('status')).toBe('confirmed')
+  expect((await call(`${api}/volunteer-assignments/${assignmentId}/cancel`, owner, { ...scope, reason: 'Group is changing shifts' })).status).toBe(200)
+  const approval = await approve()
+  expect(approval.status).toBe(200)
+  const { targetBookingId } = await approval.json() as { targetBookingId: string }
+  expect(await f.execute("SELECT occurrence_id,status FROM volunteer_assignments WHERE id=?", assignmentId).first())
+    .toEqual({ occurrence_id: 'shift', status: 'canceled' })
+  const targetAssign = () => call(`${api}/volunteer-groups/target/${targetBookingId}/assign`, owner, { ...scope, personId: 'p1' })
+  expect((await targetAssign()).status).toBe(409)
+  await f.execute("INSERT INTO volunteer_readiness VALUES('org-a','target','load','p1','ready','a',?)", f.ctx.clock.now()).run()
+  expect((await targetAssign()).status).toBe(201)
+  const history = await f.execute("SELECT occurrence_id,status FROM volunteer_assignments WHERE person_id='p1' ORDER BY occurrence_id").all()
+  expect(history.results).toEqual([{ occurrence_id: 'shift', status: 'canceled' }, { occurrence_id: 'target', status: 'confirmed' }])
+})
+
+it('leaves attended assignments in place and retires stale requests when the leader loses access', async () => {
+  const date = await moveDestination('target', 2)
+  const id = await reserve(1)
+  await appointForMove(id)
+  const assigned = await call(`${groups}/${id}/assign`, owner, { ...scope, personId: 'p1' })
+  expect(assigned.status).toBe(201)
+  const { assignmentId } = await assigned.json() as { assignmentId: string }
+  expect((await call(`${api}/volunteer-assignments/${assignmentId}/check-in`, owner, scope)).status).toBe(200)
+  const change = await requestedMove(id, date)
+  expect((await call(`${api}/volunteer-assignments/${assignmentId}/cancel`, owner, { ...scope, reason: 'Move requested' })).status).toBe(409)
+  expect((await moveDecision(id, change, owner, 'target')).status).toBe(409)
+  expect((await call(`${groups}/${id}/leader`, owner, { ...scope, email: null })).status).toBe(200)
+  expect((await askForMove(id, leader, date, 'Loader')).status).toBe(404)
+  expect((await moveDecision(id, change, owner, 'target')).status).toBe(409)
+  expect(await f.execute("SELECT status FROM volunteer_assignments WHERE id=?", assignmentId).first('status')).toBe('confirmed')
+  expect(await f.execute("SELECT checked_in_at FROM volunteer_attendance WHERE assignment_id=?", assignmentId).first('checked_in_at')).toBeTypeOf('number')
+})

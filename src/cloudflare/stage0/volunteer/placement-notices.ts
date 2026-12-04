@@ -1,5 +1,5 @@
 import { liveSessionCondition } from '../auth/sessions'
-import type { CommandContext } from '../contracts'
+import type { CommandContext, RequestContext } from '../contracts'
 import { Stage0Error } from '../errors'
 
 export type PlacementNotice = {
@@ -35,6 +35,24 @@ export async function latestPlacementNotice(ctx: CommandContext, placementId: st
     .bind(placementId, ctx.principal.accountId, ...session.values).first<PlacementNotice>()
   if (!notice) throw new Stage0Error('not_found')
   return notice
+}
+
+/** Read capability, account state and current revisions in one snapshot. The
+ * left joins preserve a valid empty feed and retain cancellation revisions. */
+export async function subscribedPlacementNotices(ctx: RequestContext, tokenDigest: string) {
+  const { results } = await ctx.db.prepare(`SELECT i.id AS placementId, ${noticeFields}
+    FROM volunteer_calendar_subscriptions s
+    JOIN accounts a ON a.id=s.account_id AND a.disabled_at IS NULL
+    LEFT JOIN volunteer_portal_invitations i ON i.account_id=s.account_id
+    LEFT JOIN volunteer_placement_notices n ON n.organization_id=i.organization_id AND n.assignment_id=i.assignment_id
+      AND n.sequence=(SELECT max(last.sequence) FROM volunteer_placement_notices last
+        WHERE last.organization_id=i.organization_id AND last.assignment_id=i.assignment_id)
+    WHERE s.token_digest=?
+    ORDER BY n.starts_at,i.id`).bind(tokenDigest)
+    .all<(PlacementNotice & { placementId: string }) | { placementId: string | null; sequence: null }>()
+  if (results.length === 0) throw new Stage0Error('not_found')
+  return results.filter((entry): entry is PlacementNotice & { placementId: string } =>
+    entry.placementId !== null && entry.sequence !== null)
 }
 
 /** Use after the guarded shift update, in the same transaction. Replays and

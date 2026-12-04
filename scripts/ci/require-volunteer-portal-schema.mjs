@@ -19,11 +19,18 @@ const migrations = [
   '0043_restricted_incidents.sql',
   '0044_volunteer_accommodations.sql',
   '0045_volunteer_support.sql',
+  '0048_volunteer_replacement_links.sql',
+  '0049_volunteer_intake_reviews.sql',
+  '0050_volunteer_group_change_requests.sql',
+  '0051_volunteer_group_capacity_increases.sql',
+  '0052_volunteer_group_moves.sql',
+  '0053_volunteer_calendar_subscriptions.sql',
 ]
 const recruitmentTables = ['volunteer_recruitment_listings', 'volunteer_recruitment_applications']
 const noticeTable = 'volunteer_placement_notices'
 const noticeTriggers = ['volunteer_placement_confirmed', 'volunteer_placement_canceled', 'volunteer_placement_notice_no_update', 'volunteer_placement_notice_no_delete']
 const tables = [
+  'volunteer_group_moves', 'volunteer_calendar_subscriptions',
   table, ...recruitmentTables, noticeTable,
   'volunteer_shift_series', 'volunteer_shift_series_members', 'volunteer_shift_series_receipts',
   'volunteer_group_bookings', 'volunteer_group_assignments', 'volunteer_group_booking_events',
@@ -34,13 +41,19 @@ const tables = [
   'organization_group_signup_policies', 'organization_group_signup_policy_events',
   'volunteer_recognition_preferences', 'volunteer_recognition_outbox',
   'participation_assistant_turns',
-  'volunteer_intake_forms', 'volunteer_intake_responses',
+  'volunteer_intake_forms', 'volunteer_intake_responses', 'volunteer_intake_review_events',
   'volunteer_availability',
+  'volunteer_replacement_links',
+  'volunteer_group_booking_changes',
   'volunteer_support_requests', 'volunteer_support_updates',
   'incident_reviewer_events', 'incident_reports', 'incident_reviews',
   'accommodation_reviewer_events', 'accommodation_requests', 'accommodation_responses',
 ]
 const triggers = [
+  'volunteer_group_move_transition', 'volunteer_group_move_no_delete',
+  'volunteer_group_capacity_increase',
+  'volunteer_group_change_transition', 'volunteer_group_change_no_delete',
+  'volunteer_replacement_link_matches_offer', 'volunteer_replacement_link_no_update', 'volunteer_replacement_link_no_delete',
   'volunteer_support_request_no_update', 'volunteer_support_request_no_delete',
   'volunteer_support_update_no_update', 'volunteer_support_update_no_delete',
   ...noticeTriggers, 'volunteer_shift_series_receipt_no_update', 'volunteer_shift_series_receipt_no_delete',
@@ -58,9 +71,10 @@ const triggers = [
   'volunteer_recognition_preserve_receipt', 'volunteer_recognition_keep_receipt',
   'volunteer_intake_form_no_update', 'volunteer_intake_form_no_delete',
   'volunteer_intake_response_no_update', 'volunteer_intake_response_no_delete',
+  'volunteer_intake_review_tenant', 'volunteer_intake_review_no_update', 'volunteer_intake_review_no_delete',
 ]
-const groupSignupIndexes = ['volunteer_group_signup_booking', 'volunteer_group_signup_pending']
-const views = ['volunteer_group_holds', 'volunteer_email_recipients',
+const groupBookingIndexes = ['volunteer_group_one_pending_move', 'volunteer_group_one_pending_change', 'volunteer_group_change_request_key', 'volunteer_group_signup_booking', 'volunteer_group_signup_pending']
+const views = ['volunteer_recruitment_review_state', 'volunteer_group_holds', 'volunteer_email_recipients',
   'volunteer_recognition_accounts', 'volunteer_recognition_recipients', 'volunteer_recognition_approved', 'volunteer_availability_links', 'incident_current_reviewers', 'incident_eligible_reviewers', 'accommodation_current_reviewers']
 const indexes = ['volunteer_portal_assignment', 'volunteer_portal_one_pending', 'volunteer_portal_account', 'volunteer_portal_account_placement']
 const emailIndexes = ['volunteer_email_outbox_ready', 'volunteer_email_outbox_stale', 'volunteer_email_outbox_recipient']
@@ -69,8 +83,8 @@ const recognitionIndexes = ['volunteer_recognition_milestone', 'volunteer_recogn
 const columns = ['token_digest', 'contact_proof', 'issuer_membership_id', 'issuer_membership_version', 'account_id', 'assignment_id']
 const documentRequirements = ['volunteer_document_versions_scope', 'document-content', 'document-review-primary-key']
 const required = [
-  ...documentRequirements, ...migrations, ...tables, ...indexes, ...groupSignupIndexes, ...columns, ...triggers, ...views, ...emailIndexes, eventIndex, ...recognitionIndexes,
-  'application-primary-key', 'volunteer_recruitment_account', 'notice-primary-key', 'group-signup-cutoff',
+  ...documentRequirements, ...migrations, ...tables, ...indexes, ...groupBookingIndexes, ...columns, ...triggers, ...views, ...emailIndexes, eventIndex, ...recognitionIndexes,
+  'application-primary-key', 'volunteer_recruitment_account', 'notice-primary-key', 'group-signup-cutoff', 'group-capacity-adjustment',
   'participation_assistant_turns_month', 'assistant-turn-primary-key',
   'intake-form-primary-key', 'intake-response-primary-key',
   'availability-primary-key',
@@ -103,12 +117,17 @@ WHERE CASE
   WHEN required.value IN (${quoted(indexes)}) THEN EXISTS
     (SELECT 1 FROM pragma_index_list('${table}') WHERE name=required.value AND partial=1
       AND "unique"=(required.value <> 'volunteer_portal_account'))
-  WHEN required.value IN (${quoted(groupSignupIndexes)}) THEN EXISTS
+  WHEN required.value IN (${quoted(groupBookingIndexes)}) THEN EXISTS
     (SELECT 1 FROM sqlite_master WHERE type='index' AND name=required.value)
   WHEN required.value IN (${quoted(columns)}) THEN EXISTS
     (SELECT 1 FROM pragma_table_info('${table}') WHERE name=required.value)
   WHEN required.value='group-signup-cutoff' THEN EXISTS
     (SELECT 1 FROM pragma_table_info('volunteer_group_signup_links') WHERE name='cutoff_minutes' AND "notnull"=1 AND dflt_value='0')
+  WHEN required.value='group-capacity-adjustment' THEN
+    EXISTS (SELECT 1 FROM pragma_table_info('volunteer_group_booking_changes') WHERE name='kind' AND "notnull"=1 AND dflt_value=quote('release'))
+    AND EXISTS (SELECT 1 FROM pragma_table_info('volunteer_group_booking_changes') WHERE name='expected_reserved_places')
+    AND EXISTS (SELECT 1 FROM pragma_foreign_key_list('volunteer_group_bookings') WHERE "from"='capacity_change_id'
+      AND "table"='volunteer_group_booking_changes' AND "to"='id')
   WHEN required.value='volunteer_recruitment_account' THEN EXISTS
     (SELECT 1 FROM pragma_index_list('volunteer_recruitment_applications') WHERE name=required.value)
   WHEN required.value='application-primary-key' THEN

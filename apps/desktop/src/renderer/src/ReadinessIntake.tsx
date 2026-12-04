@@ -4,12 +4,12 @@ import VolunteerSetup from './VolunteerSetup'
 import { useWorkspaceCommand, WorkspaceCommandError } from './useWorkspaceCommand'
 
 type Scope = { organizationId: string; programId: string; locationId: string }
-type Props = { request: (input: unknown) => Promise<unknown>; scope: Scope; occurrenceId: string; onOpened: (personId: string, roleId: string) => void; onBusyChange: (busy: boolean) => void }
+type Props = { request: (input: unknown) => Promise<unknown>; scope: Scope; occurrenceId: string; onOpened: (personId: string, roleId: string) => void; onQueued: () => void; onBusyChange: (busy: boolean) => void }
 type Option = { id: string; name: string }
 type VolunteerPage = { volunteers: { id: string; displayName: string }[]; nextCursor: string | null; truncated: boolean }
 
 /** Preparing an assignment opens a case; the server still verifies eligibility and capacity. */
-export default function ReadinessIntake({ request, scope, occurrenceId, onOpened, onBusyChange }: Props) {
+export default function ReadinessIntake({ request, scope, occurrenceId, onOpened, onQueued, onBusyChange }: Props) {
   const [roles, setRoles] = useState<Option[]>([]), [people, setPeople] = useState<Option[]>([])
   const [role, setRole] = useState(''), [person, setPerson] = useState(''), [search, setSearch] = useState('')
   const [cursor, setCursor] = useState<string | null>(null), [searchTerm, setSearchTerm] = useState('')
@@ -76,6 +76,11 @@ export default function ReadinessIntake({ request, scope, occurrenceId, onOpened
     {cursor && !person && <Button variant="quiet" disabled={searching || busy} onClick={() => void loadMore()}>Load more volunteers</Button>}
     {partialRoles && <p>Only some roles are available in this view.</p>}
     <div className="live-actions"><Button disabled={loading || busy || !!retry || !person || !role} onClick={open}>Continue</Button>
+      <Button variant="secondary" disabled={loading || busy || !!retry || !person || !role} onClick={() =>
+        void send({ operation: 'joinWaitlist', ...scope, occurrenceId, roleId: role, personId: person }, () => {
+          setNotice('Volunteer added to the waitlist.')
+          onQueued()
+        })}>Add to waitlist</Button>
       <Button variant="secondary" disabled={busy || !!retry} onClick={() => setAddingVolunteer(true)}>New volunteer</Button></div>
     {addingVolunteer && <VolunteerSetup request={request} scope={scope} onClose={() => setAddingVolunteer(false)}
       onSaved={created => { setAddingVolunteer(false); setPeople(previous => [...previous.filter(item => item.id !== created.id), { id: created.id, name: created.displayName }]); setPerson(created.id); setSearch(created.displayName) }} />}

@@ -1,4 +1,5 @@
-import { liveSessionCondition } from '../auth/sessions'
+import { secretDigest } from '../auth/secrets'
+import { liveSessionCondition, loadLiveSession } from '../auth/sessions'
 import type { CommandContext, RequestContext } from '../contracts'
 import { Bindings, guardedBatch } from '../db'
 import { exactObject } from '../domain/input'
@@ -16,13 +17,11 @@ const placeAvailable = `occurrence.capacity > (
 )`
 const selection = `FROM volunteer_recruitment_listings listing
   JOIN volunteer_occurrences occurrence ON occurrence.organization_id=listing.organization_id AND occurrence.id=listing.occurrence_id`
-const ownApplications = `FROM volunteer_recruitment_applications application
-  JOIN volunteer_recruitment_listings listing ON listing.id=application.listing_id
-  JOIN volunteer_occurrences occurrence ON occurrence.organization_id=listing.organization_id AND occurrence.id=listing.occurrence_id`
-const confirmed = `EXISTS(SELECT 1 FROM volunteer_portal_invitations invitation
-  JOIN volunteer_assignments assignment ON assignment.organization_id=invitation.organization_id AND assignment.id=invitation.assignment_id
-  WHERE invitation.organization_id=listing.organization_id AND invitation.occurrence_id=listing.occurrence_id
-    AND invitation.account_id=application.account_id AND assignment.status='confirmed')`
+const reviewSelection = `FROM volunteer_recruitment_review_state application
+  JOIN volunteer_occurrences occurrence ON occurrence.organization_id=application.organization_id AND occurrence.id=application.occurrence_id`
+export const recruitmentReviewActions = ['readiness.review','people.read'] as const
+type IntakeOutcome = 'next_step' | 'declined'
+type IntakeDecision = { id: string; outcome: IntakeOutcome; message: string; contributor: string; decidedAt: number }
 
 export async function listPublicOpportunities(ctx: RequestContext) {
   const now = ctx.clock.now()
@@ -42,11 +41,17 @@ export async function listPublicOpportunities(ctx: RequestContext) {
 
 export async function getOwnApplications(ctx: CommandContext) {
   const now = ctx.clock.now(), session = liveSessionCondition(ctx.principal, now)
-  return (await ctx.db.prepare(`SELECT listing.id,occurrence.title,organization.name AS organizationName,
-      CASE WHEN ${confirmed} THEN 'confirmed' WHEN ${open} THEN 'pending' ELSE 'closed' END AS status
-    ${ownApplications} JOIN organizations organization ON organization.id=listing.organization_id
-    WHERE application.account_id=? AND (${session.sql}) ORDER BY application.applied_at DESC LIMIT 50`)
-    .bind(now, ctx.principal.accountId, ...session.values).all()).results
+  const rows = (await ctx.db.prepare(`SELECT application.listing_id AS id,occurrence.title,organization.name AS organizationName,
+      CASE WHEN application.confirmed THEN 'confirmed' WHEN application.outcome IS NOT NULL THEN application.outcome
+        WHEN application.listed=1 AND occurrence.status='published' AND occurrence.starts_at>? THEN 'pending'
+        ELSE 'closed' END AS status,
+      CASE WHEN application.confirmed=0 THEN application.message END AS message
+    ${reviewSelection} JOIN organizations organization ON organization.id=application.organization_id
+    WHERE application.applicant_account_id=? AND (${session.sql}) ORDER BY application.applied_at DESC LIMIT 50`)
+    .bind(now, ctx.principal.accountId, ...session.values).all<{
+      id:string; title:string; organizationName:string; status:'confirmed'|'pending'|'closed'|IntakeOutcome; message:string|null
+    }>()).results
+  return rows.map(({message,...item}) => ({...item,...(message === null ? {} : {message})}))
 }
 
 export async function applyForOpportunity(ctx: CommandContext, listingId: string, body: unknown) {
@@ -82,14 +87,14 @@ export async function applyForOpportunity(ctx: CommandContext, listingId: string
   return { applied: true }
 }
 
-function staffSelection(ctx: CommandContext, organizationId: string, occurrenceId: string, { programId, locationId }: Record<string, unknown>) {
+function staffSelection(ctx: CommandContext, organizationId: string, occurrenceId: string, { programId, locationId }: Record<string, unknown>, includeManagement = true) {
   if (typeof programId !== 'string' || typeof locationId !== 'string' ||
     ![programId, locationId].every(id => id.length > 0 && id.length <= 256 && !/\p{Cc}/u.test(id))) throw new Stage0Error('invalid_input')
   const b = new Bindings(), now = ctx.clock.now()
   const scope = { kind: 'program_location' as const, programId, locationId }
   const target = `occurrence.organization_id=${b.add(organizationId)} AND occurrence.id=${b.add(occurrenceId)}
       AND occurrence.program_id=${b.add(programId)} AND occurrence.location_id=${b.add(locationId)}`
-  const manage = volunteerWritePredicate(b, ctx.principal, organizationId, scope, 'schedule.manage', now)
+  const manage = includeManagement ? volunteerWritePredicate(b, ctx.principal, organizationId, scope, 'schedule.manage', now) : '0'
   return { b, now, scope, target, manage }
 }
 
@@ -127,27 +132,38 @@ export async function saveRecruitmentForm(ctx: CommandContext, organizationId: s
   return { version: version + 1, fields }
 }
 
+function recruitmentReviewPolicy(b: Bindings, ctx: CommandContext, organizationId: string, scope: ReturnType<typeof staffSelection>['scope'], now: number) {
+  return recruitmentReviewActions.map(action => volunteerWritePredicate(b, ctx.principal, organizationId, scope, action, now))
+    .map(predicate => `(${predicate})`).join(' AND ')
+}
+
 export async function getRecruitmentReview(ctx: CommandContext, organizationId: string, occurrenceId: string, body: unknown) {
   const { b, now, scope, target, manage } = staffSelection(ctx, organizationId, occurrenceId, exactObject(body, ['programId','locationId'], true))
-  const review = volunteerWritePredicate(b, ctx.principal, organizationId, scope, 'readiness.review', now)
-  const readPeople = volunteerWritePredicate(b, ctx.principal, organizationId, scope, 'people.read', now)
+  const review = recruitmentReviewPolicy(b, ctx, organizationId, scope, now)
   const selected = await ctx.db.prepare(`SELECT coalesce(listing.listed,0) AS listed,(${manage}) AS canManage,
-      ((${review}) AND (${readPeople})) AS canReview,intake.version AS formVersion,intake.fields_json AS formFields FROM volunteer_occurrences occurrence
+      (${review}) AS canReview,intake.version AS formVersion,intake.fields_json AS formFields FROM volunteer_occurrences occurrence
     LEFT JOIN volunteer_recruitment_listings listing ON listing.organization_id=occurrence.organization_id AND listing.occurrence_id=occurrence.id
     ${latestIntakeForm}
-    WHERE ${target} AND ((${manage}) OR ((${review}) AND (${readPeople})))`).bind(...b.values)
+    WHERE ${target} AND ((${manage}) OR (${review}))`).bind(...b.values)
     .first<{ listed: number; canManage: number; canReview: number; formVersion: number|null; formFields: string|null }>()
   if (!selected) throw new Stage0Error('not_found')
   const rows = selected.canReview ? await ctx.db.prepare(`SELECT account.id,account.display_name AS name,account.email,
-      CASE WHEN ${confirmed} THEN 'confirmed' ELSE 'pending' END AS status,
-      submitted.form_version AS formVersion,submitted.answers_json AS formAnswers,original.fields_json AS formFields
-    ${ownApplications} JOIN accounts account ON account.id=application.account_id
-    LEFT JOIN volunteer_intake_responses submitted ON submitted.listing_id=application.listing_id AND submitted.account_id=application.account_id
+      CASE WHEN application.confirmed THEN 'confirmed' WHEN application.outcome IS NOT NULL THEN application.outcome ELSE 'pending' END AS status,
+      (application.confirmed=0 AND occurrence.status='published' AND occurrence.starts_at>${b.add(now)}) AS canDecide,
+      application.decision_id AS decisionId,application.outcome,application.message,contributor.display_name AS contributor,
+      application.created_at AS decidedAt,submitted.form_version AS formVersion,submitted.answers_json AS formAnswers,original.fields_json AS formFields
+    ${reviewSelection} JOIN accounts account ON account.id=application.applicant_account_id
+    LEFT JOIN accounts contributor ON contributor.id=application.actor_account_id
+    LEFT JOIN volunteer_intake_responses submitted ON submitted.listing_id=application.listing_id AND submitted.account_id=application.applicant_account_id
     LEFT JOIN volunteer_intake_forms original ON original.listing_id=submitted.listing_id AND original.version=submitted.form_version
-    WHERE ${target} AND (${review}) AND (${readPeople})
-    ORDER BY status DESC,application.applied_at,account.id LIMIT 50`).bind(...b.values)
-    .all<{ id: string; name: string; email: string; status: 'pending'|'confirmed'; formVersion: number|null; formFields: string|null; formAnswers: string|null }>() : null
-  const applicants = rows?.results.map(({ formVersion, formFields, formAnswers, ...applicant }) => {
+    WHERE ${target} AND (${review})
+    ORDER BY (application.decision_id IS NULL AND application.confirmed=0) DESC,application.applied_at,account.id LIMIT 50`).bind(...b.values)
+    .all<{ id: string; name: string; email: string; status: 'pending'|'confirmed'|IntakeOutcome; canDecide:number;
+      decisionId:string|null; outcome:IntakeOutcome|null; message:string|null; contributor:string|null; decidedAt:number|null;
+      formVersion: number|null; formFields: string|null; formAnswers: string|null }>() : null
+  const applicants = rows?.results.map(({ formVersion, formFields, formAnswers, decisionId, outcome, message, contributor, decidedAt, canDecide, ...row }) => {
+    const decision = decisionId && {id:decisionId,outcome,message,contributor,decidedAt} as IntakeDecision | null
+    const applicant = {...row, canDecide:Boolean(canDecide), ...(decision ? {decision} : {})}
     if (formAnswers === null) return applicant
     const answers = JSON.parse(formAnswers) as (string | boolean | null)[]
     const responses = intakeForm({ formVersion, formFields }).fields.map(({ label }, index) => ({ label, answer: answers[index] }))
@@ -155,4 +171,55 @@ export async function getRecruitmentReview(ctx: CommandContext, organizationId: 
   }) ?? []
   return { listed: !!selected.listed, canManage: !!selected.canManage, applicants,
     ...(selected.canManage ? { form: intakeForm(selected) } : {}) }
+}
+
+/** Record a volunteer-facing outcome while the application is unplaced.
+ * Receipt replay and the new decision both require the same live review scope. */
+export async function decideRecruitmentIntake(ctx: CommandContext, organizationId: string, occurrenceId: string, body: unknown) {
+  const input = exactObject(body, ['programId','locationId','applicantId','expectedDecisionId','outcome','message'], true)
+  const { applicantId, expectedDecisionId, outcome, message } = input
+  const validId = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 256 && !/\p{Cc}/u.test(value)
+  if (!validId(applicantId) || (expectedDecisionId !== null && !validId(expectedDecisionId)) ||
+      (outcome !== 'next_step' && outcome !== 'declined') || typeof message !== 'string' ||
+      !message.trim() || message.trim().length > 500 || /\p{Cc}/u.test(message) ||
+      !/^[A-Za-z0-9_-]{16,128}$/.test(ctx.idempotencyKey)) throw new Stage0Error('invalid_input')
+  await loadLiveSession(ctx, ctx.principal)
+  const { b, now, scope, target } = staffSelection(ctx, organizationId, occurrenceId, input, false)
+  const text = message.trim()
+  const review = recruitmentReviewPolicy(b, ctx, organizationId, scope, now)
+  const where = `${target} AND application.applicant_account_id=${b.add(applicantId)} AND (${review})`
+  const authorized = ctx.db.prepare(`SELECT application.listing_id AS listingId ${reviewSelection} WHERE ${where}`).bind(...b.values)
+  const application = await authorized.first<{listingId:string}>()
+  if (!application) throw new Stage0Error('not_found')
+  const digest = await secretDigest(JSON.stringify(['intake-review-v1',organizationId,occurrenceId,scope.programId,scope.locationId,applicantId,expectedDecisionId,outcome,text]))
+  const replay = async () => {
+    const saved = await ctx.db.prepare(`SELECT id,request_digest FROM volunteer_intake_review_events
+      WHERE organization_id=? AND actor_account_id=? AND idempotency_key=?`)
+      .bind(organizationId,ctx.principal.accountId,ctx.idempotencyKey).first<{id:string;request_digest:string}>()
+    if (!saved) return null
+    if (!await authorized.first()) throw new Stage0Error('not_found')
+    if (saved.request_digest !== digest) throw new Stage0Error('conflict')
+    return {id:saved.id}
+  }
+  const existing = await replay()
+  if (existing) return existing
+  const condition = `EXISTS(SELECT 1 ${reviewSelection} WHERE ${where} AND application.listing_id=${b.add(application.listingId)}
+    AND application.confirmed=0 AND occurrence.status='published' AND occurrence.starts_at>${b.add(now)}
+    AND application.decision_id IS ${b.add(expectedDecisionId)})`
+  const id = ctx.ids.next()
+  try {
+    await guardedBatch(ctx, condition,b.values,[ctx.db.prepare(`INSERT INTO volunteer_intake_review_events
+      (organization_id,id,listing_id,applicant_account_id,outcome,message,actor_account_id,session_id,request_id,idempotency_key,request_digest,created_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).bind(organizationId,id,application.listingId,applicantId,outcome,text,
+        ctx.principal.accountId,ctx.principal.sessionId,ctx.requestId,ctx.idempotencyKey,digest,now)])
+  } catch (error) {
+    if ((error instanceof Stage0Error && error.code === 'conflict') ||
+        (error instanceof Error && error.message.includes('UNIQUE constraint failed'))) {
+      const saved = await replay()
+      if (saved) return saved
+      throw new Stage0Error('conflict')
+    }
+    throw error
+  }
+  return {id}
 }
