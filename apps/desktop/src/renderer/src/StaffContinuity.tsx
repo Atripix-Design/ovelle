@@ -11,7 +11,7 @@ type Event = {
   actorName: string | null
 }
 type Work = {
-  kind: 'shift' | 'hours'
+  kind: 'shift' | 'hours' | 'onboarding' | 'correction' | 'group-contact'
   workId: string
   title: string
   volunteerName: string | null
@@ -25,7 +25,14 @@ type Work = {
 type Page = {items: Work[]; nextCursor: string | null}
 
 const when = (value: number) => new Date(value).toLocaleString()
-const label = (item: Work) => item.kind === 'shift' ? 'Shift coverage' : `Hours review for ${item.volunteerName}`
+const workLabels: Record<Work['kind'], string> = {
+  shift: 'Shift coverage',
+  hours: 'Hours review',
+  onboarding: 'Onboarding review',
+  correction: 'Attendance correction',
+  'group-contact': 'Group contact',
+}
+const label = (item: Work) => item.volunteerName ? `${workLabels[item.kind]} for ${item.volunteerName}` : workLabels[item.kind]
 const context = (item: Work) => `${label(item)} · ${item.program} · ${item.location} · ${when(item.activityAt)}`
 function responsibility(event: Event | null) {
   if (event?.active && event.expiresAt) return `${event.recipientName} until ${when(event.expiresAt)}`

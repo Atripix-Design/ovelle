@@ -1,12 +1,18 @@
+import { applyD1Migrations, env, type D1Migration } from 'cloudflare:test'
 import { expect, it } from 'vitest'
+import { createStage0Backend } from '../../../src/cloudflare/stage0/backend'
+import { secretDigest } from '../../../src/cloudflare/stage0/auth/secrets'
 import { issueSession } from '../../../src/cloudflare/stage0/auth/sessions'
 import { changeStaffContinuity, listStaffContinuity } from '../../../src/cloudflare/stage0/staff/continuity'
 import { revokeMembership } from '../../../src/cloudflare/stage0/staff/memberships'
+import { resolveCorrection } from '../../../src/cloudflare/stage0/volunteer/corrections'
+import { mutateGroupBooking } from '../../../src/cloudflare/stage0/volunteer/group-bookings'
+import { decideReadiness } from '../../../src/cloudflare/stage0/volunteer/readiness'
 import { reviewHours } from '../../../src/cloudflare/stage0/volunteer/hours'
 import { databaseFixture } from './database'
 
-async function continuityFixture() {
-  const f = await databaseFixture()
+async function continuityFixture(migrationLimit?: number) {
+  const f = await databaseFixture(migrationLimit)
   const now = f.ctx.clock.now()
   await f.db.batch([
     ...['a', 'c', 'd'].flatMap(id => [
@@ -77,4 +83,103 @@ it('expires pending hours coverage without rewriting the original review actor',
   expect(await changeStaffContinuity(f.command(manager), 'org-a', body)).toEqual(assigned)
   expect(await f.execute('SELECT reviewer_account_id FROM volunteer_hours_decisions WHERE id=?',decision.id).first('reviewer_account_id')).toBe('d')
   expect(await f.execute('SELECT actor_account_id FROM staff_continuity_events WHERE id=?',assigned.id).first('actor_account_id')).toBe('c')
+})
+
+it('accepts only independently authorized recipients for onboarding, corrections and group contacts through the Worker', async () => {
+  const f = await continuityFixture()
+  const now = f.ctx.clock.now()
+  const session = (accountId: string) => issueSession(f.ctx,{accountId,method:'passkey'},'desktop')
+  const owner = await session('a'), recipient = await session('d'), manager = await session('c')
+  await f.db.batch([
+    f.execute("INSERT INTO volunteer_grants VALUES('md-a','org-a','readiness.review','a1','ax'),('md-a','org-a','assignment.manage','a1','ax'),('md-a','org-a','people.read','a1','ax')"),
+    f.execute("INSERT INTO volunteer_role_requirements VALUES('org-a','shift','onboard-role','Check-in helper',1),('org-a','out-of-scope','outside-role','Greeter',1)"),
+    f.execute("INSERT INTO volunteer_readiness VALUES('org-a','shift','onboard-role','p','pending',NULL,NULL)"),
+    f.execute("INSERT INTO volunteer_readiness_open_events VALUES('open-case','org-a','shift','onboard-role','p','a',?,'opened',?)",owner.principal.sessionId,now),
+    f.execute("INSERT INTO volunteer_attendance VALUES('org-a','assignment',100,200)"),
+    f.execute("INSERT INTO volunteer_correction_requests VALUES('filed-correction','org-a','assignment','Clock error','a',?,'filed',?)",owner.principal.sessionId,now),
+    f.execute("INSERT INTO volunteer_group_bookings VALUES('org-a','contact-booking','shift','onboard-role','North group',1,1,'b',NULL,?),('org-a','outside-booking','out-of-scope','outside-role','West group',1,1,'b',NULL,?)",now,now),
+  ])
+  const origin = 'https://dev.ovelle.org'
+  const app = createStage0Backend({
+    APP_ENV:'development', AUTH_ORIGIN:origin, AUTH_RP_ID:'dev.ovelle.org', AUTH_EMAIL_FROM:'fixtures@example.test',
+    TURNSTILE_SITE_KEY:'fixture-site', TURNSTILE_SECRET_KEY:'fixture-secret',
+    AUTH_ADMISSION_KEY:'HR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0',
+    AUTH_GOOGLE_CONNECTION_ID:'google', AUTH_GOOGLE_CONNECTION_VERSION:'1', AUTH_GOOGLE_CLIENT_ID:'fixture-id', AUTH_GOOGLE_CLIENT_SECRET:'fixture-secret',
+  },{db:f.db,clock:f.ctx.clock,ids:f.ctx.ids,email:{async send(){throw new Error('Outbound mail disabled')}}})
+  const endpoint = `${origin}/api/v1/native/organizations/org-a/staff-continuity`
+  const call = async (token: string, key?: string, body?: object) => app.fetch(new Request(endpoint, {
+    method: body ? 'PATCH' : 'GET',
+    headers: {Authorization:`Bearer ${token}`, ...(body ? {'Content-Type':'application/json','Idempotency-Key':key!} : {})},
+    ...(body ? {body:JSON.stringify(body)} : {}),
+  }),'127.0.0.1')
+  const read = async (token: string) => {
+    const response = await call(token)
+    expect(response.status).toBe(200)
+    return (await response.json() as Awaited<ReturnType<typeof listStaffContinuity>>).items
+  }
+  const grants = (await f.execute('SELECT * FROM volunteer_grants ORDER BY membership_id,action').all()).results
+  const cases = [
+    ['onboarding','open-case'],
+    ['correction','filed-correction'],
+    ['group-contact','contact-booking'],
+  ] as const
+  for (const [kind,workId] of cases) {
+    const body = {...coverage,kind,workId}
+    const initial = (await read(owner.token)).find(item => item.workId === workId)
+    expect(initial?.recipients.map(member => member.id)).toContain('md-a')
+    // This coordinator has no group, readiness, or cross-tenant permission.
+    expect((await call(owner.token,`invalid-${kind}-request`,{...body,recipientId:'mc-b'})).status).toBe(409)
+    if (kind !== 'correction') {
+      expect((await call(manager.token,`delegated-${kind}-denied`,body)).status).toBe(404)
+      expect((await call(owner.token,`member-grant-missing-${kind}`,{...body,recipientId:'mc-a'})).status).toBe(409)
+    }
+    expect((await call(owner.token,`valid-${kind}-request`,body)).status).toBe(200)
+    expect((await read(recipient.token)).find(item => item.workId === workId)).toMatchObject({kind,canManage:false,event:{active:1}})
+  }
+  expect((await call(owner.token,'wrong-location-contact',{...coverage,kind:'group-contact',workId:'outside-booking'})).status).toBe(409)
+  expect((await read(recipient.token)).some(item => item.workId === 'outside-booking')).toBe(false)
+  expect((await f.execute('SELECT * FROM volunteer_grants ORDER BY membership_id,action').all()).results).toEqual(grants)
+
+  const scope = {organizationId:'org-a',programId:'a1',locationId:'ax'}
+  await decideReadiness(f.command(recipient.principal,'staff-ready-decision'),{
+    ...scope,occurrenceId:'shift',roleId:'onboard-role',personId:'p',state:'ready',evidenceNote:'Verified fixture readiness',
+  })
+  await resolveCorrection(f.command(recipient.principal,'staff-correction-decision'),{
+    ...scope,correctionId:'filed-correction',expectedDecisionId:null,checkedInAt:100,checkedOutAt:300,approvedMinutes:null,reason:'Corrected fixture evidence',
+  })
+  await mutateGroupBooking(f.command(recipient.principal,'staff-release-booking'),'org-a','shift','release','contact-booking',{
+    programId:'a1', locationId:'ax',
+  })
+  const closed = new Set(cases.map(([,id]) => String(id)))
+  expect((await read(owner.token)).some(item => closed.has(item.workId))).toBe(false)
+  expect(await f.execute("SELECT actor_account_id FROM volunteer_readiness_open_events WHERE id='open-case'").first('actor_account_id')).toBe('a')
+  expect(await f.execute("SELECT actor_account_id FROM volunteer_correction_requests WHERE id='filed-correction'").first('actor_account_id')).toBe('a')
+  expect(await f.execute("SELECT leader_account_id FROM volunteer_group_bookings WHERE id='contact-booking'").first('leader_account_id')).toBe('b')
+  expect(await f.execute("SELECT count(*) AS count FROM staff_continuity_events WHERE actor_account_id='a' AND recipient_membership_id='md-a'").first('count')).toBe(3)
+})
+
+it('preserves existing shift assignment order and receipts when expanding the work types', async () => {
+  const migrations = (env as unknown as {TEST_MIGRATIONS: D1Migration[]}).TEST_MIGRATIONS
+  const index = migrations.findIndex(migration => migration.name === '0047_staff_continuity_work_types.sql')
+  expect(index).toBeGreaterThan(0)
+  const f = await continuityFixture(index)
+  const now = f.ctx.clock.now()
+  const digest = await secretDigest(JSON.stringify(['staff-continuity-v1','org-a','shift','shift',null,'md-a',7]))
+  const first = f.execute(`INSERT INTO staff_continuity_events
+    (organization_id,id,occurrence_id,recipient_membership_id,recipient_membership_version,expires_at,actor_account_id,session_id,request_id,idempotency_key,request_digest,created_at)
+    VALUES('org-a','original','shift','md-a',1,?,'a',?,'original-request','continuity-command-1',?,?)`,now+604_800_000,f.owner.sessionId,digest,now)
+  const clear = f.execute(`INSERT INTO staff_continuity_events
+    (organization_id,id,occurrence_id,source_membership_id,actor_account_id,session_id,request_id,idempotency_key,request_digest,created_at)
+    VALUES('org-a','clear','shift','md-a','a',?,'clear-request','continuity-original-clear',?,?)`,f.owner.sessionId,'f'.repeat(64),now)
+  await f.db.batch([first,clear])
+  await applyD1Migrations(f.db, [migrations[index]])
+  expect((await f.list()).items.find(item=>item.workId==='shift')?.event).toMatchObject({
+    id:'clear',sourceName:'D',recipientId:null,active:0,
+  })
+  expect(await changeStaffContinuity(f.command(), 'org-a', coverage)).toEqual({id:'original'})
+  expect((await f.execute("SELECT id,work_kind,work_id,actor_account_id FROM staff_continuity_events ORDER BY rowid").all()).results).toEqual([
+    {id:'original',work_kind:'shift',work_id:'shift',actor_account_id:'a'},
+    {id:'clear',work_kind:'shift',work_id:'shift',actor_account_id:'a'},
+  ])
+  await expect(f.execute("DELETE FROM staff_continuity_events WHERE id='original'").run()).rejects.toThrow('staff_continuity_immutable')
 })

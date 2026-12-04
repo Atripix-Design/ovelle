@@ -20,10 +20,11 @@ function requiredText(value: unknown, limit = 256): string {
   return value.trim()
 }
 
+export const groupBookingStaffActions = ['assignment.manage', 'people.read', 'readiness.review'] as const satisfies readonly VolunteerAction[]
+
 function staffScope(b: Bindings, ctx: RequestContext, principal: Principal, organizationId: string, scope: Scope): string {
-  const grants: VolunteerAction[] = ['assignment.manage', 'people.read', 'readiness.review']
   const now = ctx.clock.now()
-  return grants.map(action => (
+  return groupBookingStaffActions.map(action => (
     volunteerWritePredicate(b, principal, organizationId, scope, action, now)
   )).map(predicate => `(${predicate})`).join(' AND ')
 }

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import {assertStaffSchema,query,requiresStaffSchema} from './require-staff-schema.mjs'
 
 test('requires all staff and username schema before development delivery',()=>{
- const names=['migration:0026_invitation_volunteer_grants.sql','migration:0027_account_usernames.sql', 'migration:0046_staff_continuity.sql',
+ const names=['migration:0026_invitation_volunteer_grants.sql','migration:0027_account_usernames.sql', 'migration:0046_staff_continuity.sql','migration:0047_staff_continuity_work_types.sql',
  'table:staff_continuity_events','view:staff_continuity_work','trigger:staff_continuity_no_update','trigger:staff_continuity_no_delete','table:invitation_volunteer_grants','trigger:invitation_volunteer_grant_sealed','trigger:invitation_volunteer_grant_no_update','trigger:invitation_volunteer_grant_no_delete','table:account_usernames','trigger:account_username_no_update','trigger:account_username_no_delete',...['invitation_id','organization_id','action','program_id','location_id'].map(name=>`invitation-column:${name}`),...['account_id','username','created_at'].map(name=>`username-column:${name}`)]
  const response=values=>[{success:true,results:values.map(name=>({name}))}]
  assert.doesNotThrow(()=>assertStaffSchema(response(names)))

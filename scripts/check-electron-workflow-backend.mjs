@@ -333,23 +333,46 @@ fixture: try {
  await page.getByRole('listitem').getByRole('button',{name:'Fixture volunteer',exact:true}).waitFor()
  await rail.getByRole('button',{name:'Administration',exact:true}).click()
  await page.getByRole('navigation',{name:'Administration views'}).getByRole('button',{name:'Staff',exact:true}).click()
- const coverageStart=Date.now()+3600000
- await db.prepare("INSERT INTO volunteer_occurrences VALUES('continuity-shift','org-a','program','site','Continuity fixture shift',?,?,1,'published')").bind(coverageStart,coverageStart+3600000).run()
+ const coverageNow=Date.now()
+ const coverageStart=coverageNow+60_000
+ const coverageSession=await db.prepare("SELECT id FROM stage0_live_sessions WHERE account_id='owner' AND transport='desktop' ORDER BY created_at DESC LIMIT 1").first('id')
+ await db.batch([
+  db.prepare("INSERT INTO volunteer_occurrences VALUES('continuity-shift','org-a','program','site','Continuity fixture shift',?,?,5,'published')").bind(coverageStart,coverageStart+3600000),
+  db.prepare("INSERT INTO volunteer_occurrences VALUES('continuity-past-shift','org-a','program','site','Continuity prior shift',?,?,2,'published')").bind(coverageNow-7200000,coverageNow-3600000),
+  db.prepare("INSERT INTO volunteer_people VALUES('continuity-pending','org-a','Onboarding volunteer',?),('continuity-attended','org-a','Attendance volunteer',?)").bind(coverageNow,coverageNow),
+  db.prepare("INSERT INTO volunteer_role_requirements VALUES('org-a','continuity-shift','coverage-role','Delivery',4),('org-a','continuity-past-shift','coverage-role','Delivery',2)"),
+  db.prepare("INSERT INTO volunteer_readiness VALUES('org-a','continuity-shift','coverage-role','continuity-pending','pending',NULL,NULL),('org-a','continuity-past-shift','coverage-role','continuity-attended','ready','owner',?)").bind(coverageNow),
+  db.prepare("INSERT INTO volunteer_readiness_open_events VALUES('continuity-readiness','org-a','continuity-shift','coverage-role','continuity-pending','owner',?,'coverage-opened',?)").bind(coverageSession,coverageNow),
+  db.prepare("INSERT INTO volunteer_assignments VALUES('continuity-assignment','org-a','continuity-past-shift','continuity-attended','coverage-role','confirmed',?)").bind(coverageNow),
+  db.prepare("INSERT INTO volunteer_attendance VALUES('org-a','continuity-assignment',?,?)").bind(coverageNow-7200000,coverageNow-3600000),
+  db.prepare("INSERT INTO volunteer_hours_submissions VALUES('continuity-hours','org-a','continuity-assignment',?,?,0,'pending')").bind(coverageNow-7200000,coverageNow-3600000),
+  db.prepare("INSERT INTO volunteer_correction_requests VALUES('continuity-correction','org-a','continuity-assignment','Correct fixture attendance','owner',?,'coverage-filed',?)").bind(coverageSession,coverageNow),
+  db.prepare("INSERT INTO volunteer_group_bookings VALUES('org-a','continuity-group','continuity-shift','coverage-role','Coverage contact group',1,1,'coordinator',NULL,?)").bind(coverageNow),
+ ])
  const coverage=page.getByRole('region',{name:'Staff coverage'})
  await coverage.getByRole('button',{name:'Refresh coverage'}).click()
- const continuityRow=coverage.getByRole('listitem').filter({hasText:'Continuity fixture shift'})
- await continuityRow.getByRole('button',{name:'Manage coverage'}).click()
  const continuityDialog=page.getByRole('dialog',{name:'Assign coverage'})
- await continuityDialog.getByRole('combobox',{name:'Replacement'}).click()
- await page.getByRole('option',{name:'Owner',exact:true}).click()
- await continuityDialog.getByRole('button',{name:'Assign coverage'}).click()
- await continuityRow.getByText(/Owner until/).waitFor()
- await continuityRow.getByRole('button',{name:'Manage coverage'}).click()
- await continuityDialog.getByRole('button',{name:'Clear coverage'}).click()
- await continuityRow.getByText(/Unassigned/).waitFor()
- const coverageHistory=await db.prepare("SELECT source_membership_id AS source, recipient_membership_id AS recipient, actor_account_id AS actor FROM staff_continuity_events WHERE occurrence_id='continuity-shift' ORDER BY rowid").all()
- assert.deepEqual(coverageHistory.results,[{source:null,recipient:'owner:org-a',actor:'owner'},{source:'owner:org-a',recipient:null,actor:'owner'}])
- console.log('Electron staff coverage assigned and cleared against the isolated Worker; historical actor and recipients retained.')
+ const workTypes=[
+  ['shift','continuity-shift','Continuity fixture shift','Shift coverage'],
+  ['hours','continuity-hours','Continuity prior shift','Hours review for Attendance volunteer'],
+  ['onboarding','continuity-readiness','Continuity fixture shift','Onboarding review for Onboarding volunteer'],
+  ['correction','continuity-correction','Continuity prior shift','Attendance correction for Attendance volunteer'],
+  ['group-contact','continuity-group','Coverage contact group','Group contact'],
+ ]
+ for(const [kind,workId,title,label] of workTypes){
+  const row=coverage.getByRole('listitem').filter({hasText:title}).filter({hasText:label})
+  await row.getByRole('button',{name:'Manage coverage'}).click()
+  await continuityDialog.getByRole('combobox',{name:'Replacement'}).click()
+  await page.getByRole('option',{name:'Owner',exact:true}).click()
+  await continuityDialog.getByRole('button',{name:'Assign coverage'}).click()
+  await row.getByText(/Owner until/).waitFor()
+  await row.getByRole('button',{name:'Manage coverage'}).click()
+  await continuityDialog.getByRole('button',{name:'Clear coverage'}).click()
+  await row.getByText(/Unassigned/).waitFor()
+  const history=await db.prepare("SELECT source_membership_id AS source, recipient_membership_id AS recipient, actor_account_id AS actor FROM staff_continuity_events WHERE work_kind=? AND work_id=? ORDER BY rowid").bind(kind,workId).all()
+  assert.deepEqual(history.results,[{source:null,recipient:'owner:org-a',actor:'owner'},{source:'owner:org-a',recipient:null,actor:'owner'}])
+ }
+ console.log('Electron assigned and cleared coverage for shifts, hours, onboarding, corrections and active group contacts against the isolated Worker.')
 
  assert.equal((await page.evaluate(()=>window.ovelleWorkflow.request({operation:'incidentAccess',organizationId:'org-a'}))).manage,true)
  const reporting=page.getByRole('region',{name:'Restricted incident reports'})

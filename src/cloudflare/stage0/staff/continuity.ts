@@ -5,13 +5,15 @@ import { secretDigest } from '../auth/secrets'
 import { Bindings, guardedBatch } from '../db'
 import { exactObject } from '../domain/input'
 import { Stage0Error } from '../errors'
+import { groupBookingStaffActions } from '../volunteer/group-bookings'
 import { decodeWorkflowCursor, encodeWorkflowCursor } from '../volunteer/pagination'
-import { volunteerCapabilityPredicate, volunteerEntitlementPredicate } from '../volunteer/policy'
+import { volunteerCapabilityPredicate, volunteerEntitlementPredicate, type VolunteerAction } from '../volunteer/policy'
 import { identifier } from './validation'
 
 const day = 86_400_000
 const pageSize = 12
-type WorkKind = 'shift' | 'hours'
+const workKinds = ['shift', 'hours', 'onboarding', 'correction', 'group-contact'] as const
+type WorkKind = typeof workKinds[number]
 type Event = { id: string; sourceId: string | null; sourceName: string | null; recipientId: string | null; recipientName: string | null; expiresAt: number | null; active: number; actorName: string | null }
 type Work = { kind: WorkKind; workId: string; title: string; volunteerName: string | null; program: string; location: string; activityAt: number; canManage: number; event: string | null; recipients: string }
 
@@ -22,9 +24,17 @@ function management(ctx: RequestContext, principal: Principal, b: Bindings, org:
     WHERE recent.id=${b.add(principal.sessionId)} AND recent.passkey_verified_at BETWEEN ${b.add(now - 300_000)} AND ${b.add(now)})`
 }
 
+function workflowRules(check: (action: VolunteerAction) => string): string {
+  return `(CASE
+    WHEN capability.kind='shift' THEN (${check('schedule.manage')})
+    WHEN capability.kind='onboarding' THEN (${check('readiness.review')})
+    WHEN capability.kind='group-contact' THEN (${groupBookingStaffActions.map(action => `(${check(action)})`).join(' AND ')})
+    WHEN capability.kind IN ('hours','correction') THEN (${check('hours.review')})
+    ELSE 0 END)`
+}
+
 function workflowAccess(b: Bindings, principal: Principal, org: string, now: number): string {
-  return `(CASE capability.kind WHEN 'shift' THEN (${volunteerCapabilityPredicate(b, principal, org, 'schedule.manage', now)})
-    ELSE (${volunteerCapabilityPredicate(b, principal, org, 'hours.review', now)}) END)`
+  return workflowRules(action => volunteerCapabilityPredicate(b, principal, org, action, now))
 }
 
 /** A candidate already has program and exact workflow permissions. This test
@@ -39,8 +49,7 @@ function eligibility(b: Bindings): string {
         AND program_access.action='program.read' AND (program_access.scope_kind='organization' OR
           ((program_access.program_id IS NULL OR program_access.program_id=capability.program_id)
           AND (program_access.location_id IS NULL OR program_access.location_id=capability.location_id)))))
-    AND (CASE capability.kind WHEN 'shift' THEN ${volunteerEntitlementPredicate(b, 'schedule.manage', ...scope)}
-      ELSE ${volunteerEntitlementPredicate(b, 'hours.review', ...scope)} END)`
+    AND ${workflowRules(action => volunteerEntitlementPredicate(b, action, ...scope))}`
 }
 
 const candidates = `FROM organization_memberships vm
@@ -49,11 +58,9 @@ const candidates = `FROM organization_memberships vm
   WHERE vm.organization_id=capability.organization_id`
 
 const work = `FROM staff_continuity_work capability
-  LEFT JOIN staff_continuity_events e ON e.rowid=(CASE capability.kind
-    WHEN 'shift' THEN (SELECT rowid FROM staff_continuity_events previous
-      WHERE previous.organization_id=capability.organization_id AND previous.occurrence_id=capability.work_id ORDER BY rowid DESC LIMIT 1)
-    ELSE (SELECT rowid FROM staff_continuity_events previous
-      WHERE previous.organization_id=capability.organization_id AND previous.submission_id=capability.work_id ORDER BY rowid DESC LIMIT 1) END)`
+  LEFT JOIN staff_continuity_events e ON e.rowid=(SELECT rowid FROM staff_continuity_events previous
+    WHERE previous.organization_id=capability.organization_id AND previous.work_kind=capability.kind
+      AND previous.work_id=capability.work_id ORDER BY rowid DESC LIMIT 1)`
 
 const openWork = (now: string) => `capability.open_status=1 AND (capability.closes_at IS NULL OR capability.closes_at>${now})`
 
@@ -99,8 +106,8 @@ export async function listStaffContinuity(ctx: RequestContext, principal: Princi
 
 export async function changeStaffContinuity(ctx: CommandContext, org: string, value: unknown) {
   const input = exactObject(value, ['kind', 'workId', 'expectedEventId', 'recipientId', 'durationDays'], true)
-  if (input.kind !== 'shift' && input.kind !== 'hours') throw new Stage0Error('invalid_input')
-  const {kind} = input, workId = identifier(input.workId)
+  if (!workKinds.includes(input.kind as WorkKind)) throw new Stage0Error('invalid_input')
+  const kind = input.kind as WorkKind, workId = identifier(input.workId)
   const expected = input.expectedEventId === null ? null : identifier(input.expectedEventId)
   const recipient = input.recipientId === null ? null : identifier(input.recipientId)
   const duration = input.durationDays
@@ -137,9 +144,9 @@ export async function changeStaffContinuity(ctx: CommandContext, org: string, va
     const priorSql = 'SELECT recipient_membership_id FROM staff_continuity_events WHERE organization_id=? AND id=?'
     const recipientVersion = 'SELECT version FROM organization_memberships WHERE organization_id=? AND id=?'
     await guardedBatch(ctx, condition, b.values, [
-      ctx.db.prepare(`INSERT INTO staff_continuity_events (organization_id,id,occurrence_id,submission_id,source_membership_id,
+      ctx.db.prepare(`INSERT INTO staff_continuity_events (organization_id,id,occurrence_id,submission_id,readiness_open_event_id,correction_id,group_booking_id,source_membership_id,
         recipient_membership_id,recipient_membership_version,expires_at,actor_account_id,session_id,request_id,idempotency_key,request_digest,created_at)
-        VALUES(?,?,?,?,(${priorSql}),?,(${recipientVersion}),?,?,?,?,?,?,?)`).bind(org, id, kind === 'shift' ? workId : null, kind === 'hours' ? workId : null,
+        VALUES(?,?,?,?,?,?,?,(${priorSql}),?,(${recipientVersion}),?,?,?,?,?,?,?)`).bind(org, id, ...workKinds.map(value => value===kind ? workId : null),
         org, expected, recipient, org, recipient, expires, ctx.principal.accountId, ctx.principal.sessionId, ctx.requestId, ctx.idempotencyKey, digest, now),
     ])
   } catch (error) {
