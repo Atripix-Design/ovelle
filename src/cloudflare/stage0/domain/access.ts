@@ -16,6 +16,7 @@ const policies = {
   'staff.manage_coordinators': { write: true, grant: 'admin' },
   'staff.manage_admins': { write: true, grant: 'owner-only' },
   'audit.read': { write: false, grant: 'admin' },
+  'backup.schedule': { write: true, grant: 'owner-only' },
   'ownership.transfer': { write: true, grant: 'owner-only' },
 } as const
 
