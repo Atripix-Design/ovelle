@@ -78,8 +78,10 @@
           "custom_domain": true
         }
       ],
+      "triggers": { "crons": ["*/5 * * * *"] },
       "vars": {
         "APP_ENV": "production",
+        "VOLUNTEER_EMAIL_ENABLED": "true",
         "AUTH_ORIGIN": "https://ovelle.org",
         "AUTH_RP_ID": "ovelle.org",
         "AUTH_PASSWORD_ENABLED": "true",
