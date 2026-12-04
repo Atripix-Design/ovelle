@@ -11,6 +11,7 @@ import { participationAssistantRuntime, reportExplanationRuntime } from './stage
 import { recognitionEmailRuntime, runRecognitionDelivery } from './stage0/volunteer/recognition-delivery'
 import { runScheduledVolunteerEmail, volunteerEmailRuntime } from './stage0/volunteer/placement-email-delivery'
 import { calendarOrganizerRoute, calendarOrganizerRuntime } from './stage0/volunteer/calendar-organizer-runtime'
+import { runScheduledCalendarInvitations } from './stage0/volunteer/calendar-invitation-schedule'
 
 interface Env { APP_ENV: string; DB: D1Database; AUTH_EMAIL?: SendEmail; [key: string]: unknown }
 
@@ -54,9 +55,11 @@ export function createHostedWorker(environment: 'development' | 'production', or
   const expectedOrigin = environment === 'development' ? 'https://dev.ovelle.org' : 'https://ovelle.org'
   if (origin !== expectedOrigin) throw new Error('Invalid hosted Worker origin')
   return {
-    async scheduled(_controller: ScheduledController, env: Env) {
+    async scheduled(controller: ScheduledController, env: Env) {
       const recognition = recognitionEmailRuntime(env, environment)
-      await Promise.all([runScheduledVolunteerEmail(env, environment), recognition && runRecognitionDelivery(env.DB, recognition)])
+      const calendar = runScheduledCalendarInvitations(env, environment, origin, controller.scheduledTime)
+      try { await Promise.all([runScheduledVolunteerEmail(env, environment), recognition && runRecognitionDelivery(env.DB, recognition)]) }
+      finally { await calendar }
     },
     async fetch(request: Parameters<NonNullable<import('@cloudflare/workers-types').ExportedHandler<Env>['fetch']>>[0], env: Env, executionContext?: ExecutionContext) {
       const url = new URL(request.url)

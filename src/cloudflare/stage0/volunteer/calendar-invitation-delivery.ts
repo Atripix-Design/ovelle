@@ -164,14 +164,18 @@ async function deliver(deps: DeliveryDependencies, organizationId: string, assig
 
 /** A bounded sweep of one organization's trusted organizer. The scheduler
  * calls this server-side with an organization-scoped token resolver. */
-export async function runCalendarInvitations(deps: DeliveryDependencies, organizationId: string) {
+export async function runCalendarInvitations(deps: DeliveryDependencies, organizationId: string,
+  budget: { limit: number; canStart?: () => boolean } = { limit: 25 }) {
   const now = deps.now()
   const { results } = await deps.db.prepare(`${clock} SELECT n.assignment_id AS assignmentId ${assignmentSource}
     WHERE n.organization_id=? AND ${currentNotice} AND (${work})
       AND (d.lease_until IS NULL OR d.lease_until<=?) AND coalesce(d.retry_after,0)<=?
-    ORDER BY coalesce(d.retry_after,0),n.starts_at,n.assignment_id LIMIT 25`)
-    .bind(now, organizationId, now, now).all<{ assignmentId: string }>()
+    ORDER BY coalesce(d.retry_after,0),n.starts_at,n.assignment_id LIMIT ?`)
+    .bind(now, organizationId, now, now, budget.limit).all<{ assignmentId: string }>()
   const counts = { delivered: 0, failed: 0, skipped: 0 }
-  for (const { assignmentId } of results) counts[await deliver(deps, organizationId, assignmentId)]++
+  for (const { assignmentId } of results) {
+    if (budget.canStart && !budget.canStart()) break
+    counts[await deliver(deps, organizationId, assignmentId)]++
+  }
   return counts
 }

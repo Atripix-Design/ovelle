@@ -1,14 +1,15 @@
 import type { RequestContext } from '../contracts'
-import type { D1PreparedStatement } from '@cloudflare/workers-types'
+import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types'
 import { Bindings, guardedBatch } from '../db'
 import { CalendarProviderError } from './calendar-invitation-provider'
 import type { VerifiedCalendarOrganizer } from './calendar-organizer'
+import type { CalendarOrganizerProviderSettings } from './calendar-organizer-runtime'
 import { refreshCalendarOrganizerToken } from './calendar-organizer-token-provider'
 import { openCalendarOrganizerCredential, sealCalendarOrganizerCredential, type CalendarGrantVault, type OrganizerCredentialBinding } from './calendar-organizer-vault'
 
 const leaseDuration = 30_000
 const accessWindow = 60_000
-type ProviderConfig = Readonly<{ clientId: string; clientSecret: string; version: number; vault: CalendarGrantVault; fetcher?: typeof fetch }>
+type ProviderConfig = Readonly<{ identityConnectionId?: string; clientId: string; clientSecret: string; version: number; vault: CalendarGrantVault; fetcher?: typeof fetch }>
 type CredentialRow = OrganizerCredentialBinding & {
   ciphertext: string; refreshVersion: number; tenantId: string | null; organizerVersion: number; organizationVersion: number
 }
@@ -32,7 +33,8 @@ const columns = `c.organization_id AS organizationId,c.account_id AS accountId,c
 
 /** Trusted composition for the delivery worker. Authority comes from D1
  * ownership and the installed organizer epoch, independent of a browser session. */
-export function calendarOrganizerTokenResolver(ctx: RequestContext, providers: Partial<Record<VerifiedCalendarOrganizer['provider'], ProviderConfig>>) {
+export function calendarOrganizerTokenResolver(ctx: Pick<RequestContext, 'db' | 'config' | 'clock' | 'ids'>,
+  providers: Partial<Record<VerifiedCalendarOrganizer['provider'], ProviderConfig>>) {
   return async (organizer: VerifiedCalendarOrganizer): Promise<Authorization> => {
     const config = providers[organizer.provider]
     if (!config) throw new CalendarProviderError('retryable')
@@ -43,7 +45,9 @@ export function calendarOrganizerTokenResolver(ctx: RequestContext, providers: P
     const authority = (b: Bindings) => `c.connection_id=${b.add(organizer.connectionId)} AND c.organization_id=${b.add(organizer.organizationId)}
       AND c.account_id=${b.add(organizer.accountId)} AND c.provider=${b.add(organizer.provider)} AND c.calendar_id=${b.add(organizer.calendarId)}
       AND c.client_id=${b.add(config.clientId)} AND c.configuration_version=${b.add(config.version)}
-      AND c.key_version=${b.add(config.vault.keyVersion)} AND c.retired_at IS NULL AND c.revoked_at IS NULL`
+      AND c.key_version=${b.add(config.vault.keyVersion)} AND c.retired_at IS NULL AND c.revoked_at IS NULL
+      ${config.identityConnectionId === undefined ? '' : `AND i.connection_id=${b.add(config.identityConnectionId)}
+        AND i.connection_version=c.configuration_version`}`
     const holdingLease = (b: Bindings) => `c.refresh_lease_id=${b.add(lease)} AND c.refresh_lease_until>${b.add(ctx.clock.now())}`
     const matchesRow = (b: Bindings, row: CredentialRow) => `c.refresh_version=${b.add(row.refreshVersion)}
       AND c.organizer_epoch=${b.add(row.epoch)} AND g.version=${b.add(row.organizationVersion)} AND c.ciphertext=${b.add(row.ciphertext)}`
@@ -123,4 +127,19 @@ export function calendarOrganizerTokenResolver(ctx: RequestContext, providers: P
         WHERE connection_id=? AND refresh_lease_id=?`).bind(organizer.connectionId, lease).run().catch(() => undefined)
     }
   }
+}
+
+export async function calendarOrganizerDispatchCandidates(db: D1Database, organizations: ReadonlySet<string>,
+  profiles: readonly CalendarOrganizerProviderSettings[], cursor: string, limit: number) {
+  const b = new Bindings()
+  const allowedOrganizations = b.add(JSON.stringify([...organizations]))
+  const providers = profiles.map(profile => `(c.provider=${b.add(profile.provider)} AND c.client_id=${b.add(profile.clientId)}
+    AND c.configuration_version=${b.add(profile.version)} AND c.key_version=${b.add(profile.vault.keyVersion)}
+    AND i.connection_id=${b.add(profile.identityConnectionId)} AND i.connection_version=c.configuration_version)`)
+  const { results } = await db.prepare(`SELECT c.organization_id AS organizationId,c.provider ${authorizedSource}
+    WHERE c.organization_id IN (SELECT value FROM json_each(${allowedOrganizations}))
+      AND c.retired_at IS NULL AND c.revoked_at IS NULL AND (${providers.join(' OR ') || '0'})
+    ORDER BY c.organization_id<=${b.add(cursor)},c.organization_id LIMIT ${b.add(limit)}`).bind(...b.values)
+    .all<{ organizationId: string; provider: VerifiedCalendarOrganizer['provider'] }>()
+  return results
 }

@@ -23,7 +23,7 @@ export function auditStatement(ctx: RequestContext, action: AuditAction, resourc
 /** Internal SQL boundary. Never accept SQL fragments or bindings from an HTTP client.
  * Guard failure is a constraint violation: all writes and audit in the batch roll back.
  */
-export async function guardedBatch(ctx: RequestContext, condition: string, values: SqlValue[], statements: D1PreparedStatement[]): Promise<void> {
+export async function guardedBatch(ctx: Pick<RequestContext, 'db' | 'ids'>, condition: string, values: SqlValue[], statements: D1PreparedStatement[]): Promise<void> {
   const guardId = ctx.ids.next()
   try {
     await ctx.db.batch([

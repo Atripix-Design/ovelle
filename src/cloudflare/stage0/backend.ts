@@ -38,7 +38,7 @@ import type { JustGivingConnectionConfig } from './giving/justgiving-connection'
 import type { ParticipationAssistantProvider } from './volunteer/participation-assistant'
 import type { ReportExplanationProvider } from './volunteer/participation-explanation'
 import { handleCalendarOrganizerRequest } from './volunteer/calendar-organizer-routes'
-import { calendarOrganizerRoute, type CalendarOrganizerRuntime } from './volunteer/calendar-organizer-runtime'
+import { calendarOrganizerRoute, calendarOrganizerSchemaReady, type CalendarOrganizerRuntime } from './volunteer/calendar-organizer-runtime'
 
 export interface Stage0BackendResources {
   reportExplanation?: ReportExplanationProvider
@@ -215,14 +215,6 @@ export function createStage0Backend(bindings: Record<string, unknown>, resources
     } catch { return false }
   }
 
-  async function calendarOrganizerReady() {
-    if (!resources.calendarOrganizer) return false
-    const row = await db.prepare(`SELECT count(*) AS n FROM sqlite_master WHERE type='table' AND name IN
-      ('volunteer_calendar_organizers','volunteer_calendar_invitation_deliveries','volunteer_calendar_invitation_consents',
-        'volunteer_calendar_oauth_transactions','volunteer_calendar_pending_grants','volunteer_calendar_organizer_credentials')`).first<number>('n')
-    return row === 6
-  }
-
   async function serve(transport: Principal['transport'], request: Request, trustedIp: string): Promise<Response> {
     const ctx: RequestContext = { db, config, clock, ids, mailer, requestId: crypto.randomUUID(), defer: resources.defer }
     let response: Response
@@ -234,7 +226,7 @@ export function createStage0Backend(bindings: Record<string, unknown>, resources
       if (url.origin !== config.origin) throw new Stage0Error('forbidden')
       const kind = route(url.pathname, transport)
       if (!kind) throw new Stage0Error('not_found')
-      if (kind === 'calendar-organizer' && !await calendarOrganizerReady()) throw new Stage0Error('not_found')
+      if (kind === 'calendar-organizer' && (!resources.calendarOrganizer || !await calendarOrganizerSchemaReady(db))) throw new Stage0Error('not_found')
       const callbackQuery = (kind === 'oidc' || kind === 'square' || kind === 'stripe' || kind === 'justgiving' || kind === 'calendar-organizer') && url.pathname.endsWith('/callback') && request.method === 'GET'
       const supportQuery = transport === 'desktop' && kind === 'volunteer-portal'
         && /^\/api\/v1\/organizations\/[^/]+\/volunteer-support(?:\/[^/]+)?$/.test(url.pathname)

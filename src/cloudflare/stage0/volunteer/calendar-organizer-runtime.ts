@@ -1,4 +1,5 @@
 import type { CustomFetch } from 'openid-client'
+import type { D1Database } from '@cloudflare/workers-types'
 import { secretPattern } from '../auth/secrets'
 import { encodeBase64Url } from '../domain/base64url'
 import type { CalendarProvider } from './calendar-invitation-provider'
@@ -67,4 +68,15 @@ export function calendarOrganizerRuntime(bindings: Record<string, unknown>): Cal
     providers[provider] = Object.freeze({ provider, identityConnectionId, clientId, clientSecret, version: Number(rawVersion), vault })
   }
   return Object.freeze({ organizations: new Set(organizations), providers: Object.freeze(providers) })
+}
+
+/** HTTP and cron both fail closed until the full calendar schema is present. */
+export async function calendarOrganizerSchemaReady(db: D1Database) {
+  try {
+    const row = await db.prepare(`SELECT count(*) AS n FROM sqlite_master WHERE type='table' AND name IN
+      ('volunteer_calendar_organizers','volunteer_calendar_invitation_deliveries','volunteer_calendar_invitation_consents',
+        'volunteer_calendar_oauth_transactions','volunteer_calendar_pending_grants','volunteer_calendar_organizer_credentials',
+        'volunteer_calendar_dispatch')`).first<number>('n')
+    return row === 7
+  } catch { return false }
 }
