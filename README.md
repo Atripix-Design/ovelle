@@ -4,7 +4,7 @@
 
 2026–2027 FBLA Coding & Programming · Serving the Community
 
-Planning a shift and confirming who served are two different jobs, but the records belong together. Ovelle gives nonprofit coordinators one desktop workspace to plan service shifts, manage rosters, record attendance, and approve service hours. A coordinator can open a volunteer's record and see the approved service history without reconciling a separate timesheet.
+Ovelle gives nonprofit coordinators one desktop workspace to plan shifts, manage rosters, confirm attendance, and approve service hours. Coordinators can see approved time in a volunteer's history or summarize attendance, service hours, and pending reviews in a date-filtered participation report.
 
 ## Try the desktop app
 
@@ -12,6 +12,8 @@ Planning a shift and confirming who served are two different jobs, but the recor
 2. At **Create your organization**, choose **Sample workspace** and follow the setup. If prompted for a sample username, enter `fbla-sample`.
 3. Open **Schedule** to see when volunteers are needed. Open the **Day-of roster** to see who is assigned to a shift.
 4. Under **Service hours → Pending**, review and approve a submitted time entry. Open the volunteer’s record under **Volunteers** to see the approved time in their service history.
+
+5. In **Reports**, set a date range, filter for shifts needing attention, and select **Download CSV** to save the results.
 
 The sample runs offline with fictional records. Reopen it to start from the same sample data.
 
@@ -31,13 +33,13 @@ https://github.com/user-attachments/assets/084694bb-5ced-4bd9-ba7b-44d93e2df2c9
 
 | Service | Contribution |
 | --- | --- |
-| **Cloudflare Workers, static assets, DNS, and TLS** | Serve the website and public release endpoints over HTTPS. Development uses a separate Worker for selected account and volunteer routes. |
+| **Cloudflare Workers, static assets, DNS, and TLS** | Serve the website, account forms, volunteer opportunities, and desktop release endpoints over HTTPS. Production and development use separate Workers. |
 | **Cloudflare D1 and SQLite** | D1 provides separate production and development databases with schemas managed by SQL migrations. The standalone desktop sample uses on-device SQLite. |
 | **Cloudflare R2 and GitHub Releases** | GitHub Releases hosts the packages shown in the public download catalog. R2 supports the older download route. |
-| **Cloudflare Email Sending and Turnstile** | Email Sending handles requests to email desktop download links. Development uses a separate account email sender and Turnstile to protect account forms from abuse. |
+| **Cloudflare Email Sending and Turnstile** | Email Sending uses separate senders for account messages and desktop download links. Turnstile protects account forms from abuse. |
 | **GitHub Actions on self-hosted runners** | Runs build and verification tasks, packages the desktop app, and deploys reviewed changes. |
 
-The production Worker exposes the release catalog and download-email endpoints under `/api/v1` and keeps compatibility aliases for older clients. The Worker source is in `src/cloudflare/`, and its deployment configuration is in `wrangler.jsonc`.
+The production website lists published volunteer opportunities. Access to personal shifts and service records requires sign-in. The Worker source is in `src/cloudflare/`, and its deployment configuration is in `wrangler.jsonc`.
 
 ## Where to find the code
 
