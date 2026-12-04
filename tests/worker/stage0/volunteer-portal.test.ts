@@ -254,10 +254,33 @@ it('confirms one placement, permits only its volunteer to submit hours, and show
 })
 
 it('keeps a private notice history and the same calendar identity across a change and cancellation', async () => {
+  const subscription = `${portal}/calendar-subscription`
+  const anonymous = (path: string) => backend.fetch(new Request(new URL(path, f.ctx.config.origin)), '192.0.2.1')
+  expect((await anonymous(subscription)).status).toBe(401)
+  expect((await call(subscription, volunteer, { enabled: true }, false)).status).toBe(403)
+  expect(await (await call(subscription, volunteer)).json()).toEqual({ active: false })
+  const issue = async (actor: IssuedSession) => {
+    const response = await call(subscription, actor, { enabled: true })
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+    const { url, active } = await response.json() as { url: string; active: boolean }
+    expect(active).toBe(true)
+    expect(url).toMatch(/\/calendar-subscription\/[A-Za-z0-9_-]{43}\.ics$/)
+    return url
+  }
+  const url = await issue(volunteer)
+  const otherUrl = await issue(other)
+  expect(await (await call(subscription, volunteer)).json()).toEqual({ active: true })
+  expect(await (await anonymous(url)).text()).not.toContain('BEGIN:VEVENT')
+  const badUrl = `${subscription}/${'Z'.repeat(43)}.ics`
+  expect((await anonymous(badUrl)).status).toBe(404)
   const now = f.ctx.clock.now()
   await f.db.batch([
     f.execute("INSERT INTO volunteer_occurrences VALUES('second','org-a','a1','ax','Garden setup',?,?,1,'published')", now + 4 * hour, now + 5 * hour),
     f.execute("INSERT INTO volunteer_role_requirements VALUES('org-a','second','pack','Packer',1)"),
+    f.execute("INSERT INTO volunteer_occurrences VALUES('other-shift','org-a','a1','ax','Other volunteer shift',?,?,1,'published')", now + 6 * hour, now + 7 * hour),
+    f.execute("INSERT INTO volunteer_role_requirements VALUES('org-a','other-shift','pack','Packer',1)"),
+    f.execute("INSERT INTO volunteer_readiness VALUES('org-a','other-shift','pack','p2','ready','a',?)", now),
     f.execute("INSERT INTO volunteer_readiness VALUES('org-a','second','pack','p1','ready','a',?)", now),
   ])
   const token = await invite('p1', 'b@example.test')
@@ -272,6 +295,26 @@ it('keeps a private notice history and the same calendar identity across a chang
   expect(await updates()).toHaveLength(2)
   expect((await updates()).map(row => row.placementId)).toEqual(expect.arrayContaining([id, secondId]))
   expect(await (await call(`${portal}/updates`, other)).json()).toEqual({ updates: [] })
+
+  const otherToken = await invite('p2', 'c@example.test', 'other-shift')
+  expect((await call(`${portal}/invitation/accept`, other, { token: otherToken })).status).toBe(200)
+  const otherCalendar = await (await anonymous(otherUrl)).text()
+  expect(otherCalendar).toContain('SUMMARY:Other volunteer shift')
+  expect(otherCalendar).not.toMatch(/Food distribution|Garden setup/)
+
+  const feed = async () => {
+    const response = await anonymous(url)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Content-Type')).toBe('text/calendar; charset=utf-8')
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+    expect(response.headers.get('Referrer-Policy')).toBe('no-referrer')
+    const calendar = await response.text()
+    const events = calendar.match(/BEGIN:VEVENT[\s\S]*?END:VEVENT/g) ?? []
+    expect(events).toHaveLength(2)
+    expect(calendar).toContain('SUMMARY:Garden setup')
+    expect(calendar).not.toContain('Other volunteer shift')
+    return events.find(event => !event.includes('SUMMARY:Garden setup'))?.replace(/\r\n /g, '')
+  }
 
   const path = `${portal}/placements/${id}/calendar`
   expect((await call(path, other)).status).toBe(404)
@@ -288,6 +331,8 @@ it('keeps a private notice history and the same calendar identity across a chang
   expect(initial).toContain('LOCATION:AX\r\n')
   expect(uid(initial)).toMatch(/^UID:[0-9a-f]{64}@dev\.ovelle\.org$/)
   expect(uid(await (await call(`${portal}/placements/${secondId}/calendar`, volunteer)).text())).not.toBe(uid(initial))
+
+  expect(await feed()).toContain(`${uid(initial)}\r\nSEQUENCE:0\r\n`)
 
   const changedTitle = `Food, packing; ${'é'.repeat(45)}`
   f.advance(1_000)
@@ -307,6 +352,8 @@ it('keeps a private notice history and the same calendar identity across a chang
   expect(changed).toContain('SEQUENCE:1\r\n')
   expect(changed.replace(/\r\n /g, '')).toContain(`SUMMARY:Food\\, packing\\; ${'é'.repeat(45)}\r\n`)
   expect(changed.split('\r\n').every(line => new TextEncoder().encode(line).length <= 75)).toBe(true)
+
+  expect(await feed()).toContain(`${uid(initial)}\r\nSEQUENCE:1\r\n`)
 
   f.advance(1_000)
   const assignment = await f.execute("SELECT id FROM volunteer_assignments WHERE occurrence_id='shift'").first<string>('id')
@@ -333,6 +380,23 @@ it('keeps a private notice history and the same calendar identity across a chang
     { kind: 'confirmed', sequence: 0, occurredAt: now },
   ])
   expect((await updates()).filter(row => row.placementId === secondId)).toHaveLength(1)
+  const canceledFeed = await feed()
+  expect(canceledFeed).toContain(`${uid(initial)}\r\nSEQUENCE:2\r\n`)
+  expect(canceledFeed).toContain('STATUS:CANCELLED')
+  expect(canceledFeed).not.toContain('Private coordinator note')
+  const replacement = await issue(volunteer)
+  expect(replacement).not.toBe(url)
+  expect((await anonymous(url)).status).toBe(404)
+  expect((await anonymous(replacement)).status).toBe(200)
+  const storedDigest = await f.execute("SELECT token_digest FROM volunteer_calendar_subscriptions WHERE account_id='b'").first<string>('token_digest')
+  expect(storedDigest).toMatch(/^[0-9a-f]{64}$/)
+  expect(replacement).not.toContain(storedDigest ?? '')
+  expect((await call(subscription, volunteer, { enabled: false }, false)).status).toBe(403)
+  expect(await (await call(subscription, volunteer, { enabled: false })).json()).toEqual({ active: false })
+  expect((await anonymous(replacement)).status).toBe(404)
+  expect((await anonymous(otherUrl)).status).toBe(200)
+  await f.execute("UPDATE accounts SET disabled_at=? WHERE id='c'", now + 2_000).run()
+  expect((await anonymous(otherUrl)).status).toBe(404)
   expect(outboundMessages).toBe(0)
 })
 

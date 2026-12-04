@@ -1,3 +1,4 @@
+import { CalendarSubscription } from './CalendarSubscription'
 import { VolunteerSupport } from './VolunteerSupport'
 import VolunteerAvailability from './VolunteerAvailability'
 import { VolunteerAccommodations } from './VolunteerAccommodations'
@@ -352,6 +353,7 @@ export default function VolunteerPortalPage() {
               ? <VolunteerHoursForm csrf={csrf} placement={row} onSubmitted={() => void check()}/>
               : <p>Confirmed. Submit hours after your coordinator records check-out.</p>}
         </section>)}
+        {csrf && <CalendarSubscription key={'calendar:' + csrf} csrf={csrf} />}
         {csrf && <RecognitionPreference key={'recognition:' + csrf} csrf={csrf} />}
         {csrf && <VolunteerSupport key={'support:' + csrf} csrf={csrf} />}
         {csrf && <VolunteerAvailability key={'availability:' + csrf} csrf={csrf}/>}

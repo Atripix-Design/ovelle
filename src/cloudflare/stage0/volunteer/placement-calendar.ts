@@ -1,6 +1,6 @@
 import { secretDigest } from '../auth/secrets'
 import type { CommandContext } from '../contracts'
-import { latestPlacementNotice } from './placement-notices'
+import { latestPlacementNotice, type PlacementNotice } from './placement-notices'
 
 const encoder = new TextEncoder()
 
@@ -28,16 +28,11 @@ function timestamp(value: number) {
   return new Date(value).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')
 }
 
-export async function exportPlacementCalendar(ctx: CommandContext, placementId: string) {
-  const notice = await latestPlacementNotice(ctx, placementId)
-  const uid = await secretDigest(JSON.stringify(['ovelle-placement-calendar-v1', ctx.config.origin, placementId]))
+async function calendarEvent(origin: string, placementId: string, notice: PlacementNotice) {
+  const uid = await secretDigest(JSON.stringify(['ovelle-placement-calendar-v1', origin, placementId]))
   return [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//Ovelle//Volunteer shifts//EN',
-    'CALSCALE:GREGORIAN',
     'BEGIN:VEVENT',
-    `UID:${uid}@${new URL(ctx.config.origin).hostname}`,
+    `UID:${uid}@${new URL(origin).hostname}`,
     `SEQUENCE:${notice.sequence}`,
     `DTSTAMP:${timestamp(notice.occurredAt)}`,
     `DTSTART:${timestamp(notice.startsAt)}`,
@@ -45,9 +40,25 @@ export async function exportPlacementCalendar(ctx: CommandContext, placementId: 
     `STATUS:${notice.kind === 'canceled' ? 'CANCELLED' : 'CONFIRMED'}`,
     `SUMMARY:${text(notice.title)}`,
     `LOCATION:${text(notice.location)}`,
-    `URL:${ctx.config.origin}/volunteer`,
+    `URL:${origin}/volunteer`,
     'END:VEVENT',
+  ]
+}
+
+export async function serializePlacementCalendar(origin: string, entries: (PlacementNotice & { placementId: string })[]) {
+  const events = await Promise.all(entries.map(entry => calendarEvent(origin, entry.placementId, entry)))
+  return [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Ovelle//Volunteer shifts//EN',
+    'CALSCALE:GREGORIAN',
+    ...events.flat(),
     'END:VCALENDAR',
     '',
   ].map(folded).join('\r\n')
+}
+
+export async function exportPlacementCalendar(ctx: CommandContext, placementId: string) {
+  const notice = await latestPlacementNotice(ctx, placementId)
+  return serializePlacementCalendar(ctx.config.origin, [{ ...notice, placementId }])
 }

@@ -24,12 +24,13 @@ const migrations = [
   '0050_volunteer_group_change_requests.sql',
   '0051_volunteer_group_capacity_increases.sql',
   '0052_volunteer_group_moves.sql',
+  '0053_volunteer_calendar_subscriptions.sql',
 ]
 const recruitmentTables = ['volunteer_recruitment_listings', 'volunteer_recruitment_applications']
 const noticeTable = 'volunteer_placement_notices'
 const noticeTriggers = ['volunteer_placement_confirmed', 'volunteer_placement_canceled', 'volunteer_placement_notice_no_update', 'volunteer_placement_notice_no_delete']
 const tables = [
-  'volunteer_group_moves',
+  'volunteer_group_moves', 'volunteer_calendar_subscriptions',
   table, ...recruitmentTables, noticeTable,
   'volunteer_shift_series', 'volunteer_shift_series_members', 'volunteer_shift_series_receipts',
   'volunteer_group_bookings', 'volunteer_group_assignments', 'volunteer_group_booking_events',

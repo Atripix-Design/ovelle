@@ -72,6 +72,12 @@ export function emailPreferences() { return request<VolunteerEmailPreference>('/
 export function updateEmailPreference(csrf: string, enabled: boolean) {
   return request<VolunteerEmailPreference>('/email-preferences', csrf, { enabled })
 }
+export function calendarSubscription() {
+  return request<{ active: boolean }>('/calendar-subscription')
+}
+export function changeCalendarSubscription(csrf: string, enabled: boolean) {
+  return request<{ active: boolean; url?: string }>('/calendar-subscription', csrf, { enabled })
+}
 export function getRecognitionPreference() {
   return request<{ available: boolean; enabled: boolean }>('/recognition-preference')
 }

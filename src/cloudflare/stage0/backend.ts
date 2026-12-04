@@ -77,7 +77,7 @@ function route(path: string, transport: Principal['transport']): Kind | null {
     if (donorPath(path)) return 'donor'
     if (/^\/api\/v1\/volunteer\/(?:invitation\/(?:preview|accept)|placements(?:\/[^/]+\/hours)?|opportunities(?:\/[^/]+\/apply)?|applications)$/.test(path)) return 'volunteer-portal'
     if (/^\/api\/v1\/volunteer\/(?:group-bookings(?:\/[^/]+\/(?:release|increase|move)-request)?|group-signup\/(?:preview|request))$/.test(path)) return 'volunteer-portal'
-    if (/^\/api\/v1\/volunteer\/(?:updates|placements\/[^/]+\/calendar)$/.test(path)) return 'volunteer-portal'
+    if (/^\/api\/v1\/volunteer\/(?:updates|placements\/[^/]+\/calendar|calendar-subscription(?:\/[^/]+\.ics)?)$/.test(path)) return 'volunteer-portal'
     if (path === '/api/v1/volunteer/email-preferences' || path === '/api/v1/volunteer/recognition-preference') return 'volunteer-portal'
     if (path === '/api/v1/volunteer/availability') return 'volunteer-portal'
     if (/^\/api\/v1\/auth\/oidc\/(google|microsoft)\/(start|link|recovery|callback)$/.test(path)

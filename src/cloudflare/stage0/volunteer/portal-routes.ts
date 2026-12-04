@@ -14,6 +14,7 @@ import { exactObject } from '../domain/input'
 import { boundedJsonBody } from '../http/body'
 import { segment } from '../http/input'
 import { authResponse } from '../http/response'
+import { calendarSubscriptionStatus, changeCalendarSubscription, exportCalendarSubscription } from './calendar-subscriptions'
 import { exportPlacementCalendar } from './placement-calendar'
 import { listPlacementNotices } from './placement-notices'
 import { recognitionEmailPreference, setRecognitionEmailPreference, setVolunteerEmailPreference, volunteerEmailPreferences } from './placement-email-preferences'
@@ -21,6 +22,13 @@ import { acceptPortalInvite, createPortalInvite, listPortalPlacements, previewPo
 
 export async function handleVolunteerPortal(ctx: RequestContext, request: Request, transport: Principal['transport'], emailAvailable = false, recognitionAvailable = false) {
   const path = new URL(request.url).pathname
+  const feed = /^\/api\/v1\/volunteer\/calendar-subscription\/([^/]+)\.ics$/.exec(path)
+  if (transport === 'browser' && feed) {
+    if (request.method !== 'GET') return authResponse(ctx, { error: 'method_not_allowed' }, 405, { Allow: 'GET' })
+    return new Response(await exportCalendarSubscription(ctx, feed[1]), {
+      headers: { 'Content-Type': 'text/calendar; charset=utf-8' },
+    })
+  }
   const incident = transport === 'desktop'
     ? /^\/api\/v1\/organizations\/([^/]+)\/incidents(?:\/([^/]+)(\/review)?)?$/.exec(path)
     : /^\/api\/v1\/volunteer\/incidents(?:\/([^/]+))?$/.exec(path)
@@ -42,6 +50,7 @@ export async function handleVolunteerPortal(ctx: RequestContext, request: Reques
   const appreciation = path === '/api/v1/volunteer/recognition-preference'
   const preferences = appreciation || path === '/api/v1/volunteer/email-preferences'
   const availability = path === '/api/v1/volunteer/availability'
+  const subscription = path === '/api/v1/volunteer/calendar-subscription'
   const calendar = /^\/api\/v1\/volunteer\/placements\/([^/]+)\/calendar$/.exec(path)
   const hours = /^\/api\/v1\/volunteer\/placements\/([^/]+)\/hours$/.exec(path)
   const invite = /^\/api\/v1\/volunteer\/invitation\/(preview|accept)$/.exec(path)
@@ -49,9 +58,9 @@ export async function handleVolunteerPortal(ctx: RequestContext, request: Reques
   const groupChange = /^\/api\/v1\/volunteer\/group-bookings\/([^/]+)\/(release|increase|move)-request$/.exec(path)
   const groups = path === '/api/v1/volunteer/group-bookings'
   const list = path === '/api/v1/volunteer/placements'
-  if (transport === 'desktop' ? !native && !recruitment : !list && !hours && !invite && !opportunities && !opportunity && !applications && !updates && !calendar && !groups && !groupSignup && !groupChange && !preferences && !availability) return authResponse(ctx, { error: 'not_found' }, 404)
+  if (transport === 'desktop' ? !native && !recruitment : !list && !hours && !invite && !opportunities && !opportunity && !applications && !updates && !calendar && !groups && !groupSignup && !groupChange && !preferences && !availability && !subscription) return authResponse(ctx, { error: 'not_found' }, 404)
   const method = list || opportunities || applications || updates || calendar || groups ? 'GET' : 'POST'
-  const supported = preferences || availability ? ['GET', 'POST'] : [method]
+  const supported = preferences || availability || subscription ? ['GET', 'POST'] : [method]
   if (!supported.includes(request.method)) return authResponse(ctx, { error: 'method_not_allowed' }, 405, { Allow: supported.join(', ') })
   if (opportunities) return authResponse(ctx, { opportunities: await listPublicOpportunities(ctx) })
   const principal = await authenticateRequest(ctx, request, transport)
@@ -63,6 +72,7 @@ export async function handleVolunteerPortal(ctx: RequestContext, request: Reques
   if (updates) return authResponse(ctx, { updates: await listPlacementNotices(command) })
   if (availability && request.method === 'GET') return authResponse(ctx, await listOwnAvailability(command))
   if (preferences && request.method === 'GET') return authResponse(ctx, appreciation ? await recognitionEmailPreference(command, recognitionAvailable) : await volunteerEmailPreferences(command, emailAvailable))
+  if (subscription && request.method === 'GET') return authResponse(ctx, await calendarSubscriptionStatus(command))
   if (calendar) return new Response(await exportPlacementCalendar(command, segment(calendar[1])), {
     headers: {
       'Content-Type': 'text/calendar; charset=utf-8',
@@ -70,6 +80,10 @@ export async function handleVolunteerPortal(ctx: RequestContext, request: Reques
     },
   })
   const body = await boundedJsonBody(request, recruitment?.[3] === 'form' ? 6144 : 4096)
+  if (subscription) {
+    const { enabled } = exactObject(body, ['enabled'], true)
+    return authResponse(ctx, await changeCalendarSubscription(command, enabled))
+  }
   if (availability) return authResponse(ctx, await saveOwnAvailability(command, body))
   if (preferences) {
     const { enabled } = exactObject(body, ['enabled'], true)
