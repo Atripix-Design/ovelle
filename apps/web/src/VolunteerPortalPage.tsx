@@ -86,6 +86,7 @@ const updateLabel = { confirmed: 'Shift confirmed', changed: 'Shift updated', ca
 const updateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const emailKind = {
   shift_confirmed: 'Shift confirmed', shift_changed: 'Shift updated', shift_canceled: 'Shift canceled',
+  shift_reminder: 'Shift reminder', waitlist_offer: 'Waitlist offer',
   hours_approved: 'Hours approved', hours_adjusted: 'Hours adjusted', hours_clarification: 'Hours need clarification', hours_declined: 'Hours declined',
 } as const
 const emailState = {

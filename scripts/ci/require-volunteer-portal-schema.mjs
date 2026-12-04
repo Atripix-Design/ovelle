@@ -25,6 +25,7 @@ const migrations = [
   '0051_volunteer_group_capacity_increases.sql',
   '0052_volunteer_group_moves.sql',
   '0053_volunteer_calendar_subscriptions.sql',
+  '0054_volunteer_reminder_offers.sql',
 ]
 const recruitmentTables = ['volunteer_recruitment_listings', 'volunteer_recruitment_applications']
 const noticeTable = 'volunteer_placement_notices'
@@ -37,7 +38,7 @@ const tables = [
   'volunteer_import_batches',
   'volunteer_document_versions', 'volunteer_document_acknowledgements',
   'volunteer_group_signup_links', 'volunteer_group_signup_requests', 'volunteer_group_release_requests',
-  'volunteer_email_preferences', 'volunteer_email_outbox',
+  'volunteer_email_preferences', 'volunteer_email_outbox', 'volunteer_scheduled_email_outbox',
   'organization_group_signup_policies', 'organization_group_signup_policy_events',
   'volunteer_recognition_preferences', 'volunteer_recognition_outbox',
   'participation_assistant_turns',
@@ -79,11 +80,15 @@ const views = ['volunteer_recruitment_review_state', 'volunteer_group_holds', 'v
 const indexes = ['volunteer_portal_assignment', 'volunteer_portal_one_pending', 'volunteer_portal_account', 'volunteer_portal_account_placement']
 const emailIndexes = ['volunteer_email_outbox_ready', 'volunteer_email_outbox_stale', 'volunteer_email_outbox_recipient']
 const eventIndex = 'volunteer_email_outbox_event'
+const scheduledIndexes = ['volunteer_scheduled_email_ready', 'volunteer_scheduled_email_stale', 'volunteer_scheduled_email_recipient']
+const offerIndex = 'volunteer_scheduled_email_offer'
+const reminderEventIndex = 'volunteer_scheduled_email_reminder'
+const reminderIndex = 'volunteer_email_reminder_occurrences'
 const recognitionIndexes = ['volunteer_recognition_milestone', 'volunteer_recognition_contact_milestone']
 const columns = ['token_digest', 'contact_proof', 'issuer_membership_id', 'issuer_membership_version', 'account_id', 'assignment_id']
 const documentRequirements = ['volunteer_document_versions_scope', 'document-content', 'document-review-primary-key']
 const required = [
-  ...documentRequirements, ...migrations, ...tables, ...indexes, ...groupBookingIndexes, ...columns, ...triggers, ...views, ...emailIndexes, eventIndex, ...recognitionIndexes,
+  ...documentRequirements, ...migrations, ...tables, ...indexes, ...groupBookingIndexes, ...columns, ...triggers, ...views, ...emailIndexes, eventIndex, ...scheduledIndexes, offerIndex, reminderEventIndex, reminderIndex, 'volunteer-email-offer-reference', ...recognitionIndexes,
   'application-primary-key', 'volunteer_recruitment_account', 'notice-primary-key', 'group-signup-cutoff', 'group-capacity-adjustment',
   'participation_assistant_turns_month', 'assistant-turn-primary-key',
   'intake-form-primary-key', 'intake-response-primary-key',
@@ -109,6 +114,21 @@ WHERE CASE
     EXISTS (SELECT 1 FROM pragma_index_list('volunteer_email_outbox') WHERE name='${eventIndex}' AND "unique"=1 AND partial=0)
     AND (SELECT group_concat(name,',') FROM (SELECT name FROM pragma_index_info('${eventIndex}') ORDER BY seqno))
       ='organization_id,assignment_id,kind,event_key'
+  WHEN required.value IN (${quoted(scheduledIndexes)}) THEN EXISTS
+    (SELECT 1 FROM pragma_index_list('volunteer_scheduled_email_outbox') WHERE name=required.value)
+  WHEN required.value IN ('${offerIndex}','${reminderEventIndex}') THEN
+    EXISTS (SELECT 1 FROM pragma_index_list('volunteer_scheduled_email_outbox') WHERE name=required.value AND "unique"=1 AND partial=1)
+    AND (SELECT group_concat(name,',') FROM (SELECT name FROM pragma_index_info(required.value) ORDER BY seqno))
+      =CASE required.value WHEN '${offerIndex}' THEN 'organization_id,event_key,recipient_account_id'
+        ELSE 'organization_id,assignment_id,kind,event_key' END
+  WHEN required.value='${reminderIndex}' THEN
+    EXISTS (SELECT 1 FROM pragma_index_list('volunteer_occurrences') WHERE name='${reminderIndex}' AND partial=1)
+    AND (SELECT group_concat(name,',') FROM (SELECT name FROM pragma_index_info('${reminderIndex}') ORDER BY seqno))
+      ='starts_at,organization_id,id'
+  WHEN required.value='volunteer-email-offer-reference' THEN
+    EXISTS (SELECT 1 FROM pragma_foreign_key_list('volunteer_scheduled_email_outbox')
+      WHERE "table"='${table}' AND "from"='invitation_id' AND "to"='id')
+    AND EXISTS (SELECT 1 FROM pragma_table_info('volunteer_scheduled_email_outbox') WHERE name='offer_reference' AND type='TEXT')
   WHEN required.value IN (${quoted(recognitionIndexes)}) THEN
     EXISTS (SELECT 1 FROM pragma_index_list('volunteer_recognition_outbox') WHERE name=required.value AND "unique"=1 AND partial=0)
     AND (SELECT group_concat(name,',') FROM (SELECT name FROM pragma_index_info(required.value) ORDER BY seqno))

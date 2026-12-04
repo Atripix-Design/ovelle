@@ -9,18 +9,18 @@ import { prepareAssignment } from './assignment'
 import { submitPersonalHours } from './hours'
 import { volunteerWritePredicate } from './policy'
 import { prepareOfferAcceptance } from './waitlist'
+import { prepareWaitlistOfferEmail } from './placement-email-events'
+import { activePortalInvitation as activeInvite, portalReplacementJoins as replacementJoins, portalSlotJoin as slotJoin } from './portal-invitation-policy'
 
 const week = 7 * 24 * 60 * 60 * 1_000
-const slotJoin = `JOIN volunteer_occurrences o ON o.organization_id=i.organization_id AND o.id=i.occurrence_id
-  JOIN volunteer_role_requirements r ON r.organization_id=i.organization_id AND r.occurrence_id=i.occurrence_id AND r.role_id=i.role_id`
-const activeIssuer = `EXISTS(SELECT 1 FROM organization_memberships issuer
-  WHERE issuer.id=i.issuer_membership_id AND issuer.organization_id=i.organization_id
-    AND issuer.version=i.issuer_membership_version AND issuer.state='active')`
-const replacementJoins = `LEFT JOIN volunteer_replacement_links link ON link.invitation_id=i.id
-  LEFT JOIN volunteer_offers replacement ON replacement.organization_id=link.organization_id AND replacement.id=link.offer_id`
-const activeInvite = `i.revoked_at IS NULL AND i.expires_at>? AND o.status='published'
-  AND o.starts_at>? AND (${activeIssuer})
-  AND (link.invitation_id IS NULL OR replacement.state='offered' AND replacement.expires_at>?)`
+// The email reference only resolves if the authenticated account was the
+// verified recipient when the offer was queued.
+const inviteProofCondition = `((i.token_digest=? AND i.contact_proof=?) OR EXISTS (
+  SELECT 1 FROM volunteer_scheduled_email_outbox notification WHERE notification.offer_reference=? AND notification.kind='waitlist_offer'
+    AND notification.invitation_id=i.id AND notification.organization_id=i.organization_id AND notification.recipient_account_id=account.id
+))`
+
+type InviteProof = { digest: string; contact: string; reference: string }
 
 type Invite = {
   id: string
@@ -89,13 +89,16 @@ export async function createPortalInvite(ctx: CommandContext, organizationId: st
         issuer_membership_id,issuer_membership_version,created_at,expires_at)
       SELECT ?,?,?,?,?,?,?,m.id,m.version,?,? FROM organization_memberships m WHERE m.organization_id=? AND m.account_id=? AND m.state='active'`)
       .bind(id, digest, organizationId, occurrenceId, personId, roleId, contact, now, now + week, organizationId, ctx.principal.accountId),
-    ...(typeof offerId === 'string' ? [ctx.db.prepare(`INSERT INTO volunteer_replacement_links(invitation_id,organization_id,offer_id)
-      VALUES(?,?,?)`).bind(id, organizationId, offerId)] : []),
+    ...(typeof offerId === 'string' ? [
+      ctx.db.prepare('INSERT INTO volunteer_replacement_links(invitation_id,organization_id,offer_id) VALUES(?,?,?)')
+        .bind(id, organizationId, offerId),
+      prepareWaitlistOfferEmail(ctx, id, email, now),
+    ] : []),
   ])
   return { url: `${ctx.config.origin}/volunteer#${token}` }
 }
 
-async function ownInvite(ctx: CommandContext, proof: { digest: string; contact: string }): Promise<Invite> {
+async function ownInvite(ctx: CommandContext, proof: InviteProof): Promise<Invite> {
   const now = ctx.clock.now()
   const session = liveSessionCondition(ctx.principal, now)
   const row = await ctx.db.prepare(`SELECT i.id,i.organization_id AS organizationId,i.occurrence_id AS occurrenceId,i.person_id AS personId,
@@ -103,8 +106,8 @@ async function ownInvite(ctx: CommandContext, proof: { digest: string; contact: 
       o.ends_at AS endsAt,org.time_zone AS timeZone
     FROM volunteer_portal_invitations i ${slotJoin} ${replacementJoins} JOIN organizations org ON org.id=i.organization_id
     JOIN accounts account ON account.id=? AND account.email_verified_at IS NOT NULL
-    WHERE i.token_digest=? AND i.contact_proof=? AND (${session.sql}) AND ((i.assignment_id IS NULL AND ${activeInvite}) OR i.account_id=account.id)`)
-    .bind(ctx.principal.accountId, proof.digest, proof.contact, ...session.values, now, now, now).first<Invite>()
+    WHERE ${inviteProofCondition} AND (${session.sql}) AND ((i.assignment_id IS NULL AND ${activeInvite}) OR i.account_id=account.id)`)
+    .bind(ctx.principal.accountId, proof.digest, proof.contact, proof.reference, ...session.values, now, now, now).first<Invite>()
   if (!row) throw new Stage0Error('not_found')
   return row
 }
@@ -115,7 +118,7 @@ async function inviteProof(ctx: CommandContext, token: unknown) {
     .bind(ctx.principal.accountId).first<string>('email')
   if (!email) throw new Stage0Error('not_found')
   // The token keys the contact proof, so a database read cannot enumerate invited email addresses.
-  return { digest: await secretDigest(token), contact: await secretMac(token, ['volunteer-invite-contact-v1', email]) }
+  return { digest: await secretDigest(token), contact: await secretMac(token, ['volunteer-invite-contact-v1', email]), reference: token }
 }
 
 export async function previewPortalInvite(ctx: CommandContext, token: unknown) {
@@ -134,8 +137,8 @@ export async function acceptPortalInvite(ctx: CommandContext, token: unknown) {
     // Existing assignment triggers enforce readiness, held places, capacity and shift conflicts.
     await guardedBatch(ctx, `(${session.sql}) AND EXISTS(SELECT 1 FROM volunteer_portal_invitations i ${slotJoin} ${replacementJoins}
       JOIN accounts account ON account.id=? AND account.email_verified_at IS NOT NULL
-      WHERE i.id=? AND i.contact_proof=? AND i.assignment_id IS NULL AND ${activeInvite})`,
-    [...session.values, ctx.principal.accountId, invite.id, proof.contact, now, now, now], [
+      WHERE i.id=? AND ${inviteProofCondition} AND i.assignment_id IS NULL AND ${activeInvite})`,
+    [...session.values, ctx.principal.accountId, invite.id, proof.digest, proof.contact, proof.reference, now, now, now], [
       ...(invite.offerId ? prepareOfferAcceptance(ctx, invite.organizationId, invite.offerId, null) : []),
       ...prepareAssignment(ctx, assignmentId, invite),
       ctx.db.prepare('UPDATE volunteer_portal_invitations SET account_id=?,assignment_id=? WHERE id=?')

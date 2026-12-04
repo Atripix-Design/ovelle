@@ -8,19 +8,25 @@ export async function volunteerEmailPreferences(ctx: CommandContext, available: 
   const session = liveSessionCondition(ctx.principal, ctx.clock.now())
   const recipient = await ctx.db.prepare(`SELECT 1 FROM volunteer_email_recipients
     WHERE account_id=? AND (${session.sql})`).bind(ctx.principal.accountId, ...session.values).first()
-  const { results: activity } = await ctx.db.prepare(`SELECT id,kind,shift_title AS title,state,created_at AS occurredAt
-    FROM volunteer_email_outbox WHERE recipient_account_id=? AND (${session.sql})
-    ORDER BY created_at DESC,id DESC LIMIT 20`).bind(ctx.principal.accountId, ...session.values).all()
+  // Negative scheduled IDs keep existing numeric activity IDs distinct.
+  const { results: activity } = await ctx.db.prepare(`SELECT id,kind,title,state,occurredAt FROM (
+      SELECT id,kind,shift_title AS title,state,created_at AS occurredAt
+      FROM volunteer_email_outbox WHERE recipient_account_id=? AND (${session.sql})
+      UNION ALL
+      SELECT -id,kind,shift_title,state,created_at FROM volunteer_scheduled_email_outbox
+      WHERE recipient_account_id=? AND (${session.sql})
+    ) ORDER BY occurredAt DESC,id DESC LIMIT 20`)
+    .bind(ctx.principal.accountId, ...session.values, ctx.principal.accountId, ...session.values).all()
   return { available, enabled: recipient !== null, activity }
 }
 
 const preferenceTables = {
-  updates: { preference: 'volunteer_email_preferences', outbox: 'volunteer_email_outbox' },
-  recognition: { preference: 'volunteer_recognition_preferences', outbox: 'volunteer_recognition_outbox' },
+  updates: { preference: 'volunteer_email_preferences', outboxes: ['volunteer_email_outbox', 'volunteer_scheduled_email_outbox'] },
+  recognition: { preference: 'volunteer_recognition_preferences', outboxes: ['volunteer_recognition_outbox'] },
 } as const
 
 async function setEmailConsent(ctx: CommandContext, enabled: unknown, available: boolean, purpose: keyof typeof preferenceTables) {
-  const { preference, outbox } = preferenceTables[purpose]
+  const { preference, outboxes } = preferenceTables[purpose]
   if (typeof enabled !== 'boolean') throw new Stage0Error('invalid_input')
   if (enabled && !available) throw new Stage0Error('configuration')
   const accountId = ctx.principal.accountId
@@ -29,8 +35,8 @@ async function setEmailConsent(ctx: CommandContext, enabled: unknown, available:
   if (!enabled) {
     await guardedBatch(ctx, session.sql, session.values, [
       ctx.db.prepare(`DELETE FROM ${preference} WHERE account_id=?`).bind(accountId),
-      ctx.db.prepare(`UPDATE ${outbox} SET state='skipped',updated_at=?
-        WHERE recipient_account_id=? AND state IN ('queued','retry')`).bind(now, accountId),
+      ...outboxes.map(outbox => ctx.db.prepare(`UPDATE ${outbox} SET state='skipped',updated_at=?
+        WHERE recipient_account_id=? AND state IN ('queued','retry')`).bind(now, accountId)),
     ])
   } else {
     const recipient = await ctx.db.prepare(`SELECT email FROM accounts WHERE id=? AND email_verified_at IS NOT NULL
