@@ -23,11 +23,13 @@ const migrations = [
   '0049_volunteer_intake_reviews.sql',
   '0050_volunteer_group_change_requests.sql',
   '0051_volunteer_group_capacity_increases.sql',
+  '0052_volunteer_group_moves.sql',
 ]
 const recruitmentTables = ['volunteer_recruitment_listings', 'volunteer_recruitment_applications']
 const noticeTable = 'volunteer_placement_notices'
 const noticeTriggers = ['volunteer_placement_confirmed', 'volunteer_placement_canceled', 'volunteer_placement_notice_no_update', 'volunteer_placement_notice_no_delete']
 const tables = [
+  'volunteer_group_moves',
   table, ...recruitmentTables, noticeTable,
   'volunteer_shift_series', 'volunteer_shift_series_members', 'volunteer_shift_series_receipts',
   'volunteer_group_bookings', 'volunteer_group_assignments', 'volunteer_group_booking_events',
@@ -47,6 +49,7 @@ const tables = [
   'accommodation_reviewer_events', 'accommodation_requests', 'accommodation_responses',
 ]
 const triggers = [
+  'volunteer_group_move_transition', 'volunteer_group_move_no_delete',
   'volunteer_group_capacity_increase',
   'volunteer_group_change_transition', 'volunteer_group_change_no_delete',
   'volunteer_replacement_link_matches_offer', 'volunteer_replacement_link_no_update', 'volunteer_replacement_link_no_delete',
@@ -69,7 +72,7 @@ const triggers = [
   'volunteer_intake_response_no_update', 'volunteer_intake_response_no_delete',
   'volunteer_intake_review_tenant', 'volunteer_intake_review_no_update', 'volunteer_intake_review_no_delete',
 ]
-const groupBookingIndexes = ['volunteer_group_one_pending_change', 'volunteer_group_change_request_key', 'volunteer_group_signup_booking', 'volunteer_group_signup_pending']
+const groupBookingIndexes = ['volunteer_group_one_pending_move', 'volunteer_group_one_pending_change', 'volunteer_group_change_request_key', 'volunteer_group_signup_booking', 'volunteer_group_signup_pending']
 const views = ['volunteer_recruitment_review_state', 'volunteer_group_holds', 'volunteer_email_recipients',
   'volunteer_recognition_accounts', 'volunteer_recognition_recipients', 'volunteer_recognition_approved', 'volunteer_availability_links', 'incident_current_reviewers', 'incident_eligible_reviewers', 'accommodation_current_reviewers']
 const indexes = ['volunteer_portal_assignment', 'volunteer_portal_one_pending', 'volunteer_portal_account', 'volunteer_portal_account_placement']

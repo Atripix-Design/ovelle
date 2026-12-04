@@ -3,10 +3,10 @@ import VolunteerAvailability from './VolunteerAvailability'
 import { VolunteerAccommodations } from './VolunteerAccommodations'
 import { VolunteerIncidentReport } from './VolunteerIncidentReport'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { Button, DateTimePicker, Field, LoadingBoundary } from '@ovelle/ui'
+import { Button, DatePicker, DateTimePicker, Field, LoadingBoundary } from '@ovelle/ui'
 import {
   acceptInvitation, emailPreferences, formatVolunteerTime, ledGroupBookings, placementCalendarHref, placements, previewInvitation, shiftUpdates, submitVolunteerHours,
-  previewGroupSignup, requestGroupChange, requestGroupSignup, takeVolunteerInvite, updateEmailPreference, volunteerSession, VolunteerRequestError,
+  previewGroupSignup, requestGroupChange, requestGroupMove, requestGroupSignup, takeVolunteerInvite, updateEmailPreference, volunteerSession, VolunteerRequestError,
   type GroupChangeKind, type GroupSignup, type Invitation, type Placement, type ShiftUpdate, type VolunteerEmailPreference,
 } from './volunteer-portal-client'
 import { RecognitionPreference } from './RecognitionPreference'
@@ -100,6 +100,7 @@ export default function VolunteerPortalPage() {
   const [groupSignup, setGroupSignup] = useState<GroupSignup|null>(null)
   const groupChangeAttempts = useRef(new Map<string, { kind: GroupChangeKind; count: number; key: string }>())
   const [increase, setIncrease] = useState<{ booking: string; places: string } | null>(null)
+  const [moveDraft, setMoveDraft] = useState<{ booking: string; date: string; role: string; key: string } | null>(null)
   const [changePending, setChangePending] = useState<string|null>(null)
   const [changeError, setChangeError] = useState('')
   const [invitation, setInvitation] = useState<Invitation|null>(null)
@@ -214,6 +215,18 @@ export default function VolunteerPortalPage() {
       setChangeError('Your booking change request could not be saved. Refresh shifts and try again.')
     } finally { setChangePending(null) }
   }
+  async function askForMove() {
+    if (!csrf || !moveDraft || changePending || (!moveDraft.date && !moveDraft.role.trim())) return
+    const { booking, date, role, key } = moveDraft
+    setChangePending(booking); setChangeError('')
+    try {
+      const { moveRequest } = await requestGroupMove(csrf, booking, date || null, role.trim() || null, key)
+      setGroups(previous => previous && ({ ...previous, bookings: previous.bookings.map(group =>
+        group.id === booking ? { ...group, moveRequest } : group) }))
+      setMoveDraft(null)
+    } catch { setChangeError('Your group move request could not be saved. Refresh shifts and try again.') }
+    finally { setChangePending(null) }
+  }
   async function toggleEmail() {
     if (!csrf || !email || emailPending) return
     setEmailPending(true)
@@ -294,9 +307,9 @@ export default function VolunteerPortalPage() {
                   : change.outcome === 'approved' ? `Release approved. ${change.requestedPlaces} ${placeLabel} returned to the shift.`
                     : 'Release declined by the coordinator.'}
               </p>}
-              {group.canRequestRelease && group.changeRequest?.outcome !== 'pending' &&
+              {group.canRequestRelease && group.changeRequest?.outcome !== 'pending' && group.moveRequest?.outcome !== 'pending' &&
                 <Button variant="secondary" disabled={changePending !== null} onClick={() => void askForChange(group.id, 'release', group.heldPlaces)}>Ask to release unused places</Button>}
-              {group.canRequestIncrease && change?.outcome !== 'pending' && (increase?.booking === group.id
+              {group.canRequestIncrease && change?.outcome !== 'pending' && group.moveRequest?.outcome !== 'pending' && (increase?.booking === group.id
                 ? <form onSubmit={event => { event.preventDefault(); if (validIncrease) void askForChange(group.id, 'increase', increasePlaces) }}>
                   <Field label="Additional group places" inputMode="numeric" value={increase.places}
                     onChange={event => setIncrease({ booking: group.id, places: event.target.value })} maxLength={6} disabled={changePending !== null}/>
@@ -305,6 +318,22 @@ export default function VolunteerPortalPage() {
                 </form>
                 : <Button variant="secondary" disabled={changePending !== null} onClick={() =>
                   setIncrease({ booking: group.id, places: '' })}>Ask for more places</Button>)}
+              {group.moveRequest?.outcome === 'pending' && <p role="status">Group move requested. Waiting for the coordinator.</p>}
+              {group.moveRequest?.outcome === 'declined' && <p role="status">Group move declined by the coordinator.</p>}
+              {group.moveRequest?.outcome === 'approved' && <p role="status">Group move approved.
+                {group.moveRequest.targetTitle && ` ${group.moveRequest.targetTitle} · ${group.moveRequest.targetRole}`}
+                {group.moveRequest.targetStartsAt && ` · ${formatVolunteerTime(group.moveRequest.targetStartsAt, group.timeZone)}`}</p>}
+              {group.canRequestIncrease && change?.outcome !== 'pending' && group.moveRequest?.outcome !== 'pending' &&
+                (moveDraft?.booking === group.id ? <form onSubmit={event => { event.preventDefault(); void askForMove() }}>
+                  <p>Enter a preferred date, role, or both. The coordinator confirms an eligible shift in the same program and location.</p>
+                  <DatePicker label="Preferred shift date" value={moveDraft.date} disabled={changePending !== null}
+                    onValueChange={date => setMoveDraft({ ...moveDraft, date, key: crypto.randomUUID() })}/>
+                  <Field label="Preferred role name" value={moveDraft.role} maxLength={200} disabled={changePending !== null}
+                    onChange={event => setMoveDraft({ ...moveDraft, role: event.target.value, key: crypto.randomUUID() })}/>
+                  <Button type="submit" disabled={changePending !== null || (!moveDraft.date && !moveDraft.role.trim())}>Send group move request</Button>
+                  <Button variant="quiet" disabled={changePending !== null} onClick={() => setMoveDraft(null)}>Cancel move request setup</Button>
+                </form> : <Button variant="secondary" disabled={changePending !== null} onClick={() =>
+                  setMoveDraft({ booking: group.id, date: '', role: '', key: crypto.randomUUID() })}>Ask to change date or role</Button>)}
               {group.confirmedPlaces > group.members.length && <p>Showing the first 100 confirmed participants.</p>}
               {!!group.members.length && <ul>{group.members.map((person, position) => <li key={`${person.name}:${position}`}>
                 {person.name} · {person.readiness === 'ready' ? 'Ready' : person.readiness === 'blocked' ? 'Needs coordinator review' : 'Requirements pending'}

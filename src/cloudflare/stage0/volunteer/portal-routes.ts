@@ -1,3 +1,4 @@
+import { requestGroupMove } from './group-moves'
 import { requestGroupChange } from './group-booking-changes'
 import { accommodationAccess, accommodationVolunteers, listAccommodations, listOwnAccommodations, requestAccommodation, respondToAccommodation, setAccommodationReviewer } from './accommodations'
 import { manageSupport, openVolunteerSupport, recordStaffSupport, replyToSupport, staffSupportQueue, supportDetail, volunteerSupportHome } from './support'
@@ -45,7 +46,7 @@ export async function handleVolunteerPortal(ctx: RequestContext, request: Reques
   const hours = /^\/api\/v1\/volunteer\/placements\/([^/]+)\/hours$/.exec(path)
   const invite = /^\/api\/v1\/volunteer\/invitation\/(preview|accept)$/.exec(path)
   const groupSignup = /^\/api\/v1\/volunteer\/group-signup\/(preview|request)$/.exec(path)
-  const groupChange = /^\/api\/v1\/volunteer\/group-bookings\/([^/]+)\/(release|increase)-request$/.exec(path)
+  const groupChange = /^\/api\/v1\/volunteer\/group-bookings\/([^/]+)\/(release|increase|move)-request$/.exec(path)
   const groups = path === '/api/v1/volunteer/group-bookings'
   const list = path === '/api/v1/volunteer/placements'
   if (transport === 'desktop' ? !native && !recruitment : !list && !hours && !invite && !opportunities && !opportunity && !applications && !updates && !calendar && !groups && !groupSignup && !groupChange && !preferences && !availability) return authResponse(ctx, { error: 'not_found' }, 404)
@@ -85,6 +86,7 @@ export async function handleVolunteerPortal(ctx: RequestContext, request: Reques
   if (native) return authResponse(ctx, await createPortalInvite(command, segment(native[1]), body), 201)
   if (hours) return authResponse(ctx, await submitPortalHours(command, segment(hours[1]), body), 201)
   if (groupChange) {
+    if (groupChange[2] === 'move') return authResponse(ctx, await requestGroupMove(command, segment(groupChange[1]), body))
     return authResponse(ctx, await requestGroupChange(command, segment(groupChange[1]), groupChange[2] === 'release' ? 'release' : 'increase', body))
   }
   const { token } = exactObject(body, ['token'], true)

@@ -1,3 +1,4 @@
+import GroupMoveReview, { type MoveRequest } from './GroupMoveReview'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Button, Field, LoadingBoundary, Select } from '@ovelle/ui'
 import { useWorkspaceCommand, WorkspaceCommandError } from './useWorkspaceCommand'
@@ -6,6 +7,7 @@ type Booking = {
   id: string; name: string; role: string; reservedPlaces: number; heldPlaces: number; confirmedPlaces: number
   releasedAt: number | null; hasLeader: boolean; releaseRequested: boolean
   changeRequest?: { id: string; kind: 'release'|'increase'; outcome: 'pending'|'approved'|'declined'; requestedPlaces: number } | null; signupLinkId: string | null; signupClosesAt?: number | null; newSignupClosesAt?: number; canIssueSignupLink?: boolean
+  moveRequest?: MoveRequest | null
   applicants: { id: string }[]
   members: { name: string; readiness: 'ready'|'pending'|'blocked' }[]
 }
@@ -120,7 +122,7 @@ export default function GroupBookingsPanel({ request, scope, occurrenceId, leade
                 {person.name} · {person.readiness === 'ready' ? 'Ready' : person.readiness === 'blocked' ? 'Needs review' : 'Pending'}
               </li>)}</ul>}
               {booking.releasedAt !== null && <p>Unused places released.</p>}
-              {booking.releasedAt === null && booking.heldPlaces > 0 && change?.outcome !== 'pending' && !booking.releaseRequested && (
+              {booking.releasedAt === null && booking.heldPlaces > 0 && change?.outcome !== 'pending' && booking.moveRequest?.outcome !== 'pending' && !booking.releaseRequested && (
                 releaseFor === booking.id ? <div className="live-actions">
                   <p>Return {booking.heldPlaces} unused places to the shift? Existing assignments stay on the roster.</p>
                   <Button disabled={disabled} onClick={() => save('releaseGroupPlaces', { bookingId: booking.id }, () => {
@@ -142,6 +144,13 @@ export default function GroupBookingsPanel({ request, scope, occurrenceId, leade
               </div>}
               {change?.outcome === 'approved' && <p>{isIncrease ? 'Capacity increase approved.' : 'Release request approved.'}</p>}
               {change?.outcome === 'declined' && <p>{isIncrease ? 'Capacity increase declined.' : 'Release request declined.'}</p>}
+              {booking.moveRequest?.outcome === 'pending' && <GroupMoveReview key={booking.moveRequest.id} move={booking.moveRequest}
+                request={request} scope={scope} sourceId={occurrenceId} sourceRole={booking.role} confirmedPlaces={booking.confirmedPlaces} disabled={disabled}
+                onDecision={(decision, targetOccurrenceId, targetRoleId) => save('decideGroupMove', {
+                  bookingId: booking.id, changeId: booking.moveRequest!.id, decision, targetOccurrenceId, targetRoleId,
+                }, () => setNotice(decision === 'approved' ? 'Group move approved.' : 'Group move declined.'))}/>}
+              {booking.moveRequest?.outcome === 'approved' && <p>Moved to {booking.moveRequest.targetTitle} · {booking.moveRequest.targetRole}.</p>}
+              {booking.moveRequest?.outcome === 'declined' && <p>Group move request declined.</p>}
               {leaderEnabled && booking.releasedAt === null && <>
                 {booking.signupLinkId ? <>
                   {booking.signupClosesAt && <p>Signup closes {new Date(booking.signupClosesAt).toLocaleString()} (device time).</p>}

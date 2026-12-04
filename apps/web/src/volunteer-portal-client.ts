@@ -99,6 +99,10 @@ export function saveAvailability(csrf: string, input: Pick<OrganizationAvailabil
 }
 export type GroupChangeKind = 'release' | 'increase'
 export type GroupChange = { id: string; kind: GroupChangeKind; outcome: 'pending'|'approved'|'declined'; requestedPlaces: number }
+export type GroupMove = {
+  id: string; outcome: 'pending'|'approved'|'declined'; preferredDate: string | null; preferredRole: string | null
+  targetTitle: string | null; targetRole: string | null; targetStartsAt: number | null
+}
 export type LedGroupBooking = {
   id: string
   name: string
@@ -111,6 +115,7 @@ export type LedGroupBooking = {
   canRequestRelease: boolean
   canRequestIncrease: boolean
   changeRequest: GroupChange | null
+  moveRequest: GroupMove | null
   heldPlaces: number
   confirmedPlaces: number
   members: { name: string; readiness: 'ready'|'pending'|'blocked' }[]
@@ -128,6 +133,9 @@ export function requestGroupSignup(csrf: string, token: string) {
 export function requestGroupChange(csrf: string, bookingId: string, kind: GroupChangeKind, count: number, key: string) {
   const payload = kind === 'release' ? { expectedHeldPlaces: count } : { additionalPlaces: count }
   return request<{ changeRequest: GroupChange }>(`/group-bookings/${encodeURIComponent(bookingId)}/${kind}-request`, csrf, payload, key)
+}
+export function requestGroupMove(csrf: string, bookingId: string, preferredDate: string | null, preferredRole: string | null, key: string) {
+  return request<{ moveRequest: GroupMove }>(`/group-bookings/${encodeURIComponent(bookingId)}/move-request`, csrf, { preferredDate, preferredRole }, key)
 }
 export function placementCalendarHref(id: string) {
   return `/api/v1/volunteer/placements/${encodeURIComponent(id)}/calendar`

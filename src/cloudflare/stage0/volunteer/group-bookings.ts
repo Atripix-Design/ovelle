@@ -8,10 +8,11 @@ import { Stage0Error } from '../errors'
 import { prepareAssignment } from './assignment'
 import { createGroupSignupLink, groupSignupProjection, prepareGroupSignupAdmission, revokeGroupSignupLink } from './group-signup'
 import { groupChangeProjection, pendingChange, type GroupChange } from './group-booking-changes'
+import { decideGroupMove, moveProjection, parseMove, pendingMove } from './group-moves'
 import { volunteerWritePredicate, type VolunteerAction } from './policy'
 
 type Scope = { kind: 'program_location'; programId: string; locationId: string }
-export type GroupBookingOperation = 'reserve' | 'assign' | 'admit' | 'release' | 'release-decision' | 'increase-decision' | 'leader' | 'signup-link' | 'revoke-signup-link'
+export type GroupBookingOperation = 'reserve' | 'assign' | 'admit' | 'release' | 'release-decision' | 'increase-decision' | 'move-decision' | 'leader' | 'signup-link' | 'revoke-signup-link'
 type BookingReference = { id: string; assignmentId: string | null; releasedPlaces: number | null }
 
 function requiredText(value: unknown, limit = 256): string {
@@ -33,6 +34,7 @@ function staffScope(b: Bindings, ctx: RequestContext, principal: Principal, orga
 function resolveInput(operation: GroupBookingOperation, value: unknown) {
   const fields = operation === 'reserve' ? ['roleId', 'name', 'places']
     : operation === 'assign' ? ['personId'] : operation === 'admit' ? ['personId', 'applicantId']
+    : operation === 'move-decision' ? ['changeId', 'decision', 'targetOccurrenceId', 'targetRoleId']
     : operation === 'release-decision' || operation === 'increase-decision' ? ['changeId', 'decision']
     : operation === 'leader' ? ['email'] : operation === 'signup-link' ? ['token']
       : operation === 'revoke-signup-link' ? ['linkId'] : []
@@ -69,6 +71,9 @@ export async function mutateGroupBooking(
   const allowedValues = [...b.values]
   if (!await ctx.db.prepare(`SELECT 1 WHERE ${allowed}`).bind(...allowedValues).first()) throw new Stage0Error('not_found')
 
+  if (operation === 'move-decision') return decideGroupMove(ctx, {
+    organizationId, occurrenceId, bookingId: id, programId: scope.programId, locationId: scope.locationId, allowed, bindings: b,
+  }, input)
   const linkScope = { organizationId, occurrenceId, bookingId: id, allowed, bindings: b }
   if (operation === 'signup-link') return createGroupSignupLink(ctx, linkScope, input.token)
   if (operation === 'revoke-signup-link') return revokeGroupSignupLink(ctx, linkScope, requiredText(input.linkId))
@@ -150,7 +155,7 @@ export async function mutateGroupBooking(
     ]
     if (operation === 'release') {
       const releasable = `EXISTS(SELECT 1 FROM volunteer_group_bookings g
-        WHERE ${inBooking} AND g.released_at IS NULL AND NOT ${pendingChange})`
+        WHERE ${inBooking} AND g.released_at IS NULL AND NOT ${pendingChange} AND NOT ${pendingMove})`
       await guardedBatch(ctx, `(${allowed}) AND ${releasable}`, b.values, releaseHolds())
       const receipt = await replay()
       if (!receipt) throw new Stage0Error('configuration')
@@ -217,6 +222,10 @@ export async function mutateGroupBooking(
         coordinator_session_id=?,coordinator_request_id=? WHERE organization_id=? AND booking_id=? AND outcome='pending'
         AND leader_account_id IS NOT (SELECT leader_account_id FROM volunteer_group_bookings WHERE organization_id=? AND id=?)`)
         .bind(now, account, ctx.principal.sessionId, ctx.requestId, organizationId, id, organizationId, id),
+      ctx.db.prepare(`UPDATE volunteer_group_moves SET outcome='declined',decided_at=?,coordinator_account_id=?,
+        coordinator_session_id=?,coordinator_request_id=? WHERE organization_id=? AND source_booking_id=? AND outcome='pending'
+        AND leader_account_id IS NOT (SELECT leader_account_id FROM volunteer_group_bookings WHERE organization_id=? AND id=?)`)
+        .bind(now, account, ctx.principal.sessionId, ctx.requestId, organizationId, id, organizationId, id),
       event('leader_changed'),
     ])
     return { id, assignmentId: null, releasedPlaces: null }
@@ -266,11 +275,11 @@ export async function listGroupBookings(
   const allowed = `(${policy}) AND ${scopedShift}`
   if (!await ctx.db.prepare(`SELECT 1 FROM volunteer_occurrences o WHERE ${allowed}`).bind(...b.values).first()) throw new Stage0Error('not_found')
   const rows = await ctx.db.prepare(`SELECT ${bookingProjection},g.role_id AS roleId,
-    (g.leader_account_id IS NOT NULL) AS hasLeader,${groupChangeProjection},${groupSignupProjection(b.add(ctx.clock.now()))},${memberSummary}
+    (g.leader_account_id IS NOT NULL) AS hasLeader,${groupChangeProjection},${moveProjection},${groupSignupProjection(b.add(ctx.clock.now()))},${memberSummary}
     ${bookingFrom} WHERE ${allowed} ORDER BY g.created_at,g.id LIMIT 101`)
-    .bind(...b.values).all<BookingRow & { roleId: string; hasLeader: number; releaseRequested: number; changeRequest: string | null; signupLinkId: string | null; signupClosesAt: number | null; newSignupClosesAt: number; canIssueSignupLink: number; applicants: string }>()
+    .bind(...b.values).all<BookingRow & { roleId: string; hasLeader: number; releaseRequested: number; changeRequest: string | null; moveRequest: string | null; signupLinkId: string | null; signupClosesAt: number | null; newSignupClosesAt: number; canIssueSignupLink: number; applicants: string }>()
   return {
-    bookings: rows.results.slice(0, 100).map(row => ({ ...row, hasLeader: row.hasLeader === 1, canIssueSignupLink: row.canIssueSignupLink === 1, releaseRequested: row.releaseRequested === 1, changeRequest: row.changeRequest ? JSON.parse(row.changeRequest) as GroupChange : null, applicants: JSON.parse(row.applicants), members: JSON.parse(row.members) })),
+    bookings: rows.results.slice(0, 100).map(row => ({ ...row, hasLeader: row.hasLeader === 1, canIssueSignupLink: row.canIssueSignupLink === 1, releaseRequested: row.releaseRequested === 1, changeRequest: row.changeRequest ? JSON.parse(row.changeRequest) as GroupChange : null, applicants: JSON.parse(row.applicants), moveRequest: parseMove(row.moveRequest), members: JSON.parse(row.members) })),
     truncated: rows.results.length > 100,
   }
 }
@@ -282,10 +291,10 @@ export async function listLedGroupBookings(ctx: CommandContext) {
   const rows = await ctx.db.prepare(`SELECT ${bookingProjection},org.name AS organization,org.time_zone AS timeZone,
     (g.released_at IS NULL AND g.held_places>0 AND o.starts_at>?1) AS canRequestRelease,
     (g.released_at IS NULL AND o.starts_at>?1) AS canRequestIncrease,
-    ${groupChangeProjection},${memberSummary}
+    ${groupChangeProjection},${moveProjection},${memberSummary}
     ${bookingFrom} JOIN organizations org ON org.id=g.organization_id
     JOIN accounts leader ON leader.id=g.leader_account_id AND leader.disabled_at IS NULL AND leader.email_verified_at IS NOT NULL
     WHERE g.leader_account_id=? AND (${live.sql}) AND o.status='published' AND o.ends_at>? ORDER BY o.starts_at DESC,g.id LIMIT 101`)
-    .bind(ctx.clock.now(), ctx.principal.accountId, ...live.values, ctx.clock.now()).all<BookingRow & { organization: string; timeZone: string; releaseRequested: number; changeRequest: string | null; canRequestRelease: number; canRequestIncrease: number }>()
-  return { bookings: rows.results.slice(0, 100).map(row => ({ ...row, canRequestRelease: row.canRequestRelease === 1, canRequestIncrease: row.canRequestIncrease === 1, releaseRequested: row.releaseRequested === 1, changeRequest: row.changeRequest ? JSON.parse(row.changeRequest) as GroupChange : null, members: JSON.parse(row.members) })), truncated: rows.results.length > 100 }
+    .bind(ctx.clock.now(), ctx.principal.accountId, ...live.values, ctx.clock.now()).all<BookingRow & { organization: string; timeZone: string; releaseRequested: number; changeRequest: string | null; moveRequest: string | null; canRequestRelease: number; canRequestIncrease: number }>()
+  return { bookings: rows.results.slice(0, 100).map(row => ({ ...row, canRequestRelease: row.canRequestRelease === 1, canRequestIncrease: row.canRequestIncrease === 1, releaseRequested: row.releaseRequested === 1, changeRequest: row.changeRequest ? JSON.parse(row.changeRequest) as GroupChange : null, moveRequest: parseMove(row.moveRequest), members: JSON.parse(row.members) })), truncated: rows.results.length > 100 }
 }

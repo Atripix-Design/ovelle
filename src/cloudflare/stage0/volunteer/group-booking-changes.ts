@@ -1,3 +1,4 @@
+import { pendingMove } from './group-moves'
 import { liveSessionCondition } from '../auth/sessions'
 import type { CommandContext } from '../contracts'
 import { guardedBatch } from '../db'
@@ -50,7 +51,7 @@ export async function requestGroupChange(ctx: CommandContext, bookingId: string,
   if (existing) return { requested: true, changeRequest: existing }
 
   const countCondition = kind === 'release' ? 'AND g.held_places>0 AND (? IS NULL OR g.held_places=?)' : ''
-  const eligible = `${own} AND g.released_at IS NULL AND o.starts_at>? ${countCondition} AND NOT ${pendingChange}`
+  const eligible = `${own} AND g.released_at IS NULL AND o.starts_at>? ${countCondition} AND NOT ${pendingChange} AND NOT ${pendingMove}`
   const requested = typeof count === 'number' ? count : null
   const guardedValues = [...values, now, ...(kind === 'release' ? [requested, requested] : [])]
   try {

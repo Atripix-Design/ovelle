@@ -316,6 +316,39 @@ try {
   await wide.getByRole('button', { name: 'Refresh shifts' }).click()
   await group.waitFor({ state: 'hidden' })
   assert.ok(await wide.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  const destinationTime = now + 24 * 3_600_000
+  await db.batch([
+    execute("INSERT INTO volunteer_occurrences VALUES('moved-group','food-bank','outreach','pantry','Next day delivery',?,?,2,'published')",
+      destinationTime, destinationTime + 3_600_000),
+    execute("INSERT INTO volunteer_role_requirements VALUES('food-bank','moved-group','delivery','Box loader',2)"),
+  ])
+  const moveBooking = await staff('volunteer-groups/group-shift', { ...scoped, roleId: 'sorting', name: 'Saturday group', places: 1 })
+  assert.equal(moveBooking.status, 201)
+  const { id: moveBookingId } = await moveBooking.json()
+  const movePath = `volunteer-groups/group-shift/${moveBookingId}`
+  assert.equal((await staff(movePath + '/leader', { ...scoped, email: 'volunteer@example.test' })).status, 200)
+  await wide.getByRole('button', { name: 'Refresh shifts' }).click()
+  const moving = wide.getByRole('region', { name: 'Saturday group', exact: true })
+  await moving.getByRole('button', { name: 'Ask to change date or role' }).click()
+  await moving.getByRole('button', { name: /^Preferred shift date/ }).click()
+  const dateDialog = wide.getByRole('dialog', { name: 'Preferred shift date: choose a date', exact: true })
+  const requestedDate = new Date(destinationTime).toISOString().slice(0, 10)
+  const toMonth = date => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7))
+  const currentDay = dateDialog.locator('button[data-date][tabindex="0"]')
+  const shownMonth = toMonth(await currentDay.getAttribute('data-date'))
+  if (shownMonth !== toMonth(requestedDate)) await dateDialog.getByRole('button', { name: 'Next month' }).click()
+  await dateDialog.locator(`button[data-date="${requestedDate}"]`).click()
+  await moving.getByRole('textbox', { name: 'Preferred role name' }).fill('Box loader')
+  await moving.getByRole('button', { name: 'Send group move request' }).click()
+  await moving.getByText('Group move requested.', { exact: false }).waitFor()
+  assert.equal(await execute("SELECT held_places FROM volunteer_group_bookings WHERE id=?", moveBookingId).first('held_places'), 1)
+  const requestedMove = await execute("SELECT id FROM volunteer_group_moves WHERE source_booking_id=?", moveBookingId).first('id')
+  assert.equal((await staff(movePath + '/move-decision', { ...scoped, changeId: requestedMove, decision: 'approved',
+    targetOccurrenceId: 'moved-group', targetRoleId: 'delivery' })).status, 200)
+  await wide.getByRole('button', { name: 'Refresh shifts' }).click()
+  await wide.getByText('Group move approved.', { exact: false }).waitFor()
+  await wide.getByRole('region', { name: 'Saturday group', exact: true }).filter({ hasText: 'Next day delivery · Box loader' })
+    .getByText('1 reserved · 0 confirmed · 1 held', { exact: true }).waitFor()
   const replacementShift = 'replacement-shift'
   await db.batch([
     execute("INSERT INTO volunteer_occurrences VALUES(?,'food-bank','outreach','pantry','Replacement food sorting',?,?,1,'published')",
