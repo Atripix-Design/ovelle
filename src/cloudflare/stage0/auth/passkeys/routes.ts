@@ -9,7 +9,7 @@ import { verifyTurnstile } from '../turnstile'
 import { authResponse } from '../../http/response'
 import { boundedJsonBody } from '../../http/body'
 import { readFlowCookie, requireBrowserOrigin, strictFlowCookie } from '../web'
-import { beginPasskeyAuthentication, beginPasskeyRegistration, finishPasskeyAuthentication, finishPasskeyRegistration } from './service'
+import { beginPasskeyAuthentication, beginPasskeyRegistration, finishPasskeyAuthentication, finishPasskeyRegistration, listBrowserPasskeys } from './service'
 
 export interface PasskeyHttpDependencies {
   budgetKey: Uint8Array
@@ -26,6 +26,15 @@ async function body(request: Request, fields: string[], limit: number): Promise<
  * trusted IP, transport, verifier policy or authentication provenance. */
 export async function handlePasskeyRequest(ctx: RequestContext, request: Request, deps: PasskeyHttpDependencies): Promise<Response> {
   const url = new URL(request.url)
+  if (url.pathname === '/api/v1/auth/passkeys') {
+    if (request.method !== 'GET') return authResponse(ctx, { error: 'method_not_allowed' }, 405, { Allow: 'GET' })
+    try {
+      const principal = await authenticateRequest(ctx, request, 'browser')
+      return authResponse(ctx, await listBrowserPasskeys(ctx, principal))
+    } catch (error) {
+      return error instanceof Stage0Error ? authResponse(ctx, { error: error.code }, error.status) : authResponse(ctx, { error: 'unavailable' }, 503)
+    }
+  }
   const match = /^\/api\/v1\/auth\/passkeys\/(register|login|step-up)\/(start|finish)$/.exec(url.pathname)
   if (!match) return authResponse(ctx, { error: 'not_found' }, 404)
   if (request.method !== 'POST') return authResponse(ctx, { error: 'method_not_allowed' }, 405, { Allow: 'POST' })

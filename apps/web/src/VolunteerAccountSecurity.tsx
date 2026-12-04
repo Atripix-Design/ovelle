@@ -2,40 +2,73 @@ import { useEffect, useState } from 'react'
 import { Button, RecordDialog } from '@ovelle/ui'
 import { PasswordSignIn } from './PasswordSignIn'
 import { browserAccount, prelogin, type BrowserAccount } from './browser-account-client'
-import { completeBrowserPasskey, type PasskeyAction } from './browser-passkey'
+import { completeBrowserPasskey, loadBrowserPasskeys, type BrowserPasskeys } from './browser-passkey'
 import { rememberVolunteerSignIn } from './volunteer-sign-in'
 
-export function VolunteerPasskeyDialog({ account, onClose, onVerified }: {
+const addedOn = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+
+export function VolunteerPasskeyDialog({ account, onClose, onAccountChanged }: {
   account: BrowserAccount
   onClose: () => void
-  onVerified: (account: BrowserAccount) => void
+  onAccountChanged: (account: BrowserAccount) => void
 }) {
-  const [pending, setPending] = useState<PasskeyAction | null>(null)
+  const [details, setDetails] = useState<BrowserPasskeys>()
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
-  const verified = account.assurance === 'passkey'
+  const [notice, setNotice] = useState('')
+  useEffect(() => {
+    let active = true
+    void loadBrowserPasskeys().then(value => { if (active) setDetails(value) }, () => { if (active) setLoadFailed(true) })
+    return () => { active = false }
+  }, [])
 
-  async function verify(action: PasskeyAction) {
+  async function addPasskey() {
     if (pending) return
-    setPending(action)
+    setPending(true)
     setError('')
+    setNotice('')
     try {
-      await completeBrowserPasskey(account.csrf, action)
+      const current = await loadBrowserPasskeys()
+      setDetails(current)
+      if (current.registration === 'sign-in' || current.registration === 'limit') return
+      let csrf = account.csrf
+      if (current.registration === 'verify') {
+        await completeBrowserPasskey(csrf, 'step-up')
+        const verified = await browserAccount()
+        if (verified?.assurance !== 'passkey' || verified.email !== account.email) throw new Error('unavailable')
+        csrf = verified.csrf
+        onAccountChanged(verified)
+      }
+      await completeBrowserPasskey(csrf, 'register')
       const updated = await browserAccount()
       if (updated?.assurance !== 'passkey' || updated.email !== account.email) throw new Error('unavailable')
-      onVerified(updated)
+      onAccountChanged(updated)
+      setDetails(await loadBrowserPasskeys())
+      setNotice('Passkey added.')
     } catch {
-      setError('The passkey check did not finish. You can try again or close this and continue.')
-    } finally { setPending(null) }
+      setError('The passkey setup did not finish. Check the list before trying again.')
+      const latest = await loadBrowserPasskeys().catch(() => undefined)
+      if (latest) setDetails(latest)
+    } finally { setPending(false) }
   }
 
-  return <RecordDialog title={verified ? 'Manage passkeys' : 'Verify with a passkey'}
-    description={verified ? 'Add a passkey for another device or verify again on this device.' : 'Add a passkey to secure your account, or verify one you already use.'}
-    busy={!!pending} onClose={onClose} className="volunteer-security-dialog"
-    footer={<Button variant="quiet" disabled={!!pending} onClick={onClose}>{verified ? 'Close' : 'Not now'}</Button>}>
-    <div className="volunteer-security-actions">
-      <Button data-record-autofocus disabled={!!pending} onClick={() => void verify('register')}>{pending === 'register' ? 'Adding…' : 'Add a passkey'}</Button>
-      <Button variant="secondary" disabled={!!pending} onClick={() => void verify('step-up')}>{pending === 'step-up' ? 'Verifying…' : 'Use existing passkey'}</Button>
-    </div>
+  return <RecordDialog title="Manage passkeys" busy={pending} onClose={onClose} className="volunteer-security-dialog">
+    {loadFailed ? <p role="alert">Passkeys could not load. Close this window and try again.</p>
+      : !details ? <p role="status">Loading passkeys…</p> : <>
+        {details.passkeys.length > 0 ? <ul className="volunteer-passkey-list" aria-label="Registered passkeys">
+          {details.passkeys.map((passkey, index) => <li key={index}>
+            <strong>{passkey.name}</strong>
+            <span>Added {addedOn.format(passkey.createdAt)}{passkey.disabledAt !== null ? ' · Inactive' : ''}</span>
+          </li>)}
+        </ul> : <p>No passkeys added yet.</p>}
+        <div className="volunteer-setting-row">
+          {details.registration === 'sign-in' ? <a href="/account/sign-in?return=volunteer">Sign in again to add a passkey</a>
+            : details.registration === 'limit' ? <p>This account has reached its passkey limit.</p>
+              : <Button disabled={pending} onClick={() => void addPasskey()}>{pending ? 'Adding…' : 'Add a passkey'}</Button>}
+        </div>
+      </>}
+    {notice && <p role="status">{notice}</p>}
     {error && <p role="alert">{error}</p>}
   </RecordDialog>
 }

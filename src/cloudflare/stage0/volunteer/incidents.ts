@@ -10,18 +10,18 @@ function reviewer(b: Bindings, ctx: CommandContext, organization: string) {
 }
 
 function reporter(b: Bindings, ctx: CommandContext, organization: string) {
-  const access = ctx.principal.transport === 'browser'
-    ? linkedVolunteer(b,ctx,organization)
-    : `(${staffAccess(b,ctx,organization)}) AND ${passkey(b,ctx)}`
-  return `(${access}) AND EXISTS(SELECT 1 FROM incident_current_reviewers WHERE organization_id=${b.add(organization)})`
+  if (ctx.principal.transport === 'browser') return linkedVolunteer(b,ctx,organization)
+  return `(${staffAccess(b,ctx,organization)}) AND ${passkey(b,ctx)}
+    AND EXISTS(SELECT 1 FROM incident_current_reviewers WHERE organization_id=${b.add(organization)})`
 }
 
 export async function listIncidentReportDestinations(ctx: CommandContext) {
   const b = new Bindings(), access = linkedVolunteer(b,ctx)
-  const { results } = await ctx.db.prepare(`SELECT listed.id,listed.name FROM organizations listed
-    WHERE ${access} AND EXISTS(SELECT 1 FROM incident_current_reviewers WHERE organization_id=listed.id)
-    ORDER BY listed.name,listed.id LIMIT 50`).bind(...b.values).all<{ id:string; name:string }>()
-  return { organizations: results }
+  const { results } = await ctx.db.prepare(`SELECT listed.id,listed.name,
+    EXISTS(SELECT 1 FROM incident_current_reviewers WHERE organization_id=listed.id) AS hasReviewer
+    FROM organizations listed WHERE ${access}
+    ORDER BY listed.name,listed.id LIMIT 50`).bind(...b.values).all<{ id:string; name:string; hasReviewer: number }>()
+  return { organizations: results.map(row => ({ ...row, hasReviewer: Boolean(row.hasReviewer) })) }
 }
 
 export async function incidentAccess(ctx: CommandContext, organization: string) {

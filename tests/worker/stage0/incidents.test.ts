@@ -70,9 +70,7 @@ it('accepts a verified volunteer concern without a shift and restricts case deta
   const path=native+'/incidents'
   expect((await call(path,owner)).status).toBe(404)
   expect(await (await call(path+'/access',owner)).json()).toEqual({manage:true,review:false,report:false,reviewer:{membershipId:null,version:0}})
-  expect(await (await call(portal+'/incidents',volunteer)).json()).toEqual({organizations:[]})
-  await assign()
-  expect(await (await call(portal+'/incidents',volunteer)).json()).toEqual({organizations:[{id:'org-a',name:'A'}]})
+  expect(await (await call(portal+'/incidents',volunteer)).json()).toEqual({organizations:[{id:'org-a',name:'A',hasReviewer:false}]})
   expect((await call(portal+'/group-bookings',unlinked)).status).toBe(200)
   expect(await (await call(portal+'/incidents',unlinked)).json()).toEqual({organizations:[]})
   expect((await call(portal+'/incidents/org-b',volunteer,{facts:'Wrong organization',occurredAt:null})).status).toBe(404)
@@ -80,6 +78,9 @@ it('accepts a verified volunteer concern without a shift and restricts case deta
   const response=await call(portal+'/incidents/org-a',volunteer,{facts:'A concern unrelated to the shift',occurredAt})
   expect(response.status).toBe(201)
   const {id}=await response.json() as {id:string}
+  expect((await call(path+'/'+id,reviewer)).status).toBe(404)
+  await assign()
+  expect(await (await call(portal+'/incidents',volunteer)).json()).toEqual({organizations:[{id:'org-a',name:'A',hasReviewer:true}]})
   const list=await (await call(path,reviewer)).json()
   expect(list).toEqual({incidents:[{id,occurredAt,reportedAt:expect.any(Number),reviewedAt:null}]})
   expect(await (await call(path+'/'+id,reviewer)).json()).toEqual({
@@ -132,7 +133,7 @@ it('revokes review on membership changes or session revocation and keeps self-re
   expect((await call(path+'/'+id,reviewer)).status).toBe(404)
   await f.execute("UPDATE organization_memberships SET version=version+1,state='revoked' WHERE id='mc-a'").run()
   expect((await call(path,reviewer)).status).toBe(404)
-  expect(await (await call(portal+'/incidents',volunteer)).json()).toEqual({organizations:[]})
+  expect(await (await call(portal+'/incidents',volunteer)).json()).toEqual({organizations:[{id:'org-a',name:'A',hasReviewer:false}]})
   expect((await call(path+'/reviewer',owner,{membershipId:'owner:org-a',expectedVersion:1},'replace-active-reviewer')).status).toBe(200)
   expect((await call(path+'/'+id,owner)).status).toBe(200)
   await revokeSession(f.ctx,owner.principal,owner.principal.sessionId)
@@ -150,7 +151,7 @@ it('requires a verified organization relationship and refuses invalid or future 
   expect(await f.execute('SELECT count(*) AS count FROM incident_reports').first('count')).toBe(0)
 })
 
-it('requires recent owner verification and pauses reporting when the reviewer loses their last passkey',async()=>{
+it('requires recent owner verification and keeps intake open when the reviewer loses their last passkey',async()=>{
   const path=native+'/incidents/reviewer'
   f.ctx.clock.now=()=>Date.now()-310_000
   const stale=await issueSession(f.ctx,{accountId:'a',method:'passkey'},'desktop')
@@ -158,7 +159,7 @@ it('requires recent owner verification and pauses reporting when the reviewer lo
   expect((await call(path,stale,{membershipId:'mc-a',expectedVersion:0})).status).toBe(404)
   await assign()
   await f.execute("UPDATE passkey_credentials SET disabled_at=?,version=version+1 WHERE id='key-c'",Date.now()).run()
-  expect(await (await call(portal+'/incidents',volunteer)).json()).toEqual({organizations:[]})
+  expect(await (await call(portal+'/incidents',volunteer)).json()).toEqual({organizations:[{id:'org-a',name:'A',hasReviewer:false}]})
   expect((await call(native+'/incidents',reviewer)).status).toBe(404)
 })
 
