@@ -9,6 +9,7 @@ import { Readable } from 'node:stream'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { sealOrganizationBackup } from '../organization-backup-envelope.mjs'
+import { format as recoveryFormat, schemas as recoverySchemas } from '../organization-recovery-schema.mjs'
 import { runScheduledBackup } from '../run-scheduled-backup.mjs'
 
 const command = fileURLToPath(new URL('../recover-organization.mjs', import.meta.url))
@@ -17,7 +18,7 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 const firstPdf = Buffer.from('%PDF-1.7\nFirst private version\n%%EOF')
 const secondPdf = Buffer.from('%PDF-1.7\nSecond private version\n%%EOF')
 
-function fixture(t) {
+function fixture(t, { includeRecoveryEpoch = true } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'ovelle-recovery-test-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   function database(filename, mutate) {
@@ -29,6 +30,7 @@ function fixture(t) {
     database(filename, db => {
       db.exec('PRAGMA synchronous=OFF; BEGIN')
       for (const filename of readdirSync(migrations).filter(name => /^\d{4}_.*\.sql$/.test(name)).sort()) {
+        if (!includeRecoveryEpoch && /_recovery_capture_epoch[.]sql$/.test(filename)) continue
         db.exec(readFileSync(new URL(filename, migrations), 'utf8'))
       }
       db.exec(`
@@ -139,6 +141,37 @@ function historyFixture(t) {
   database('target.sqlite', db => db.exec(recoveryAttendanceLink))
   return context
 }
+
+test('recovery epoch migration covers every V2 archive selector table and column', t => {
+  const { database } = fixture(t)
+  database('source.sqlite', db => {
+    const triggers = db.prepare("SELECT tbl_name,name,sql FROM sqlite_schema WHERE type='trigger' AND name LIKE 'recovery_epoch_%'").all()
+    const specs = recoverySchemas.get(recoveryFormat)
+    for (const { name, columns, order, where } of specs) {
+      const contributors = [name, ...Array.from(where.matchAll(/FROM ([a-z_]+)/gi), hit => hit[1])]
+      for (const contributor of contributors) {
+        for (const action of ['insert', 'update', 'delete']) {
+          assert.ok(triggers.some(trigger => trigger.tbl_name === contributor && trigger.name === `recovery_epoch_${contributor}_${action}`),
+            `Missing ${action} epoch trigger for ${contributor}`)
+        }
+      }
+      const { sql } = triggers.find(trigger => trigger.name === `recovery_epoch_${name}_update`)
+      for (const column of [...columns, ...(order === 'rowid' ? ['rowid'] : [])]) {
+        assert.ok(sql.includes(`OLD.${column} IS NOT NEW.${column}`), `Missing ${name}.${column} comparison`)
+      }
+    }
+  })
+})
+
+test('recovery still restores a detached target predating the epoch migration', t => {
+  const { run, dir } = fixture(t, { includeRecoveryEpoch: false })
+  run('export', 'source.sqlite')
+  const preview = run('preview', 'target.sqlite')
+  assert.equal(preview.ready, true)
+  const result = run('restore', 'target.sqlite', ['restored.sqlite', preview.planSha256])
+  assert.equal(result.restored, true)
+  assert.equal(statSync(join(dir, 'restored.sqlite')).mode & 0o777, 0o600)
+})
 
 test('legacy v1 plaintext and encrypted payloads still restore without requiring v2 history', t => {
   const { dir, run, database } = fixture(t)

@@ -1,8 +1,12 @@
+import { applyD1Migrations, env, type D1Migration } from 'cloudflare:test'
 import { beforeAll, beforeEach, expect, it } from 'vitest'
 import {
   authorizeBackupSchedule, backupScheduleCapturePredicate, readBackupScheduleAuthorization, revokeBackupSchedule,
   type BackupScheduleAuthorization,
 } from '../../../src/cloudflare/stage0/backup/schedule-authorization'
+import {
+  pinRecoveryCaptureEpoch, recoveryCaptureEpochPredicate, type RecoveryCaptureEpoch,
+} from '../../../src/cloudflare/stage0/backup/recovery-capture-epoch'
 import { issueSession, prepareSessionIssuance, revokeSession } from '../../../src/cloudflare/stage0/auth/sessions'
 import { Bindings } from '../../../src/cloudflare/stage0/db'
 import type { CommandContext, Principal } from '../../../src/cloudflare/stage0/contracts'
@@ -179,4 +183,127 @@ it('permanently retires the grant through normal ownership transfer, even when o
   expect(await capture(original)).toEqual([])
   expect(await capture(successor)).toEqual([])
   expect(await capture(await issue())).toEqual(['a1', 'a2'])
+})
+
+function epochProgramPage(pin: RecoveryCaptureEpoch, after: string) {
+  const b = new Bindings()
+  const policy = recoveryCaptureEpochPredicate(b, pin, 'p.organization_id')
+  const cursor = b.add(after)
+  return f.db.prepare(`SELECT p.id FROM programs p WHERE (${policy}) AND p.id>${cursor} ORDER BY p.id LIMIT 1`)
+    .bind(...b.values).first<string>('id')
+}
+
+async function epochFor(organization: string) {
+  return f.execute('SELECT epoch FROM organization_recovery_epochs WHERE organization_id=?', organization).first<number>('epoch')
+}
+
+it('changes the owning epoch on archive mutations and suppresses a stale next page', async () => {
+  const grant = await issue()
+  const pin = await pinRecoveryCaptureEpoch(f.db, grant)
+  if (!pin) throw new Error('Missing capture epoch')
+  expect(await epochProgramPage(pin, '')).toBe('a1')
+  await f.execute("UPDATE programs SET name=name WHERE id='a1'").run()
+  await f.execute("UPDATE organizations SET name='A renamed' WHERE id='org-a'").run()
+  await f.execute("UPDATE programs SET name='B changed' WHERE id='b1'").run()
+  expect(await epochFor('org-a')).toBe(pin.epoch)
+  expect(await epochProgramPage(pin, 'a1')).toBe('a2')
+  const previousOther = await epochFor('org-b')
+  if (previousOther === null) throw new Error('Missing second organization epoch')
+  await f.execute("UPDATE programs SET organization_id='org-b' WHERE id='a2'").run()
+  expect(await epochFor('org-a')).toBe(pin.epoch + 1)
+  expect(await epochFor('org-b')).toBe(previousOther + 1)
+  expect(await epochProgramPage(pin, 'a1')).toBeNull()
+  const newer = await pinRecoveryCaptureEpoch(f.db, grant)
+  if (!newer) throw new Error('Missing refreshed capture epoch')
+  expect(await epochProgramPage(newer, '')).toBe('a1')
+  expect(await epochProgramPage(newer, 'a1')).toBeNull()
+  await f.execute("INSERT INTO programs(id,organization_id,name) VALUES('a-new','org-a','Added')").run()
+  expect(await epochFor('org-a')).toBe(newer.epoch + 1)
+  await f.execute("DELETE FROM programs WHERE id='a-new'").run()
+  expect(await epochFor('org-a')).toBe(newer.epoch + 2)
+})
+
+it('keeps epochs stable on transaction rollback and protects monotonic state', async () => {
+  const grant = await issue()
+  const pin = await pinRecoveryCaptureEpoch(f.db, grant)
+  if (!pin) throw new Error('Missing capture epoch')
+  await expect(f.db.batch([
+    f.execute("UPDATE programs SET name='Rolled back' WHERE id='a1'"),
+    f.execute("INSERT INTO programs(id,organization_id,name) VALUES('bad-fk','missing','Veto')"),
+  ])).rejects.toThrow()
+  expect(await f.execute("SELECT name FROM programs WHERE id='a1'").first('name')).toBe('A1')
+  expect(await epochFor('org-a')).toBe(pin.epoch)
+  expect(await epochProgramPage(pin, 'a1')).toBe('a2')
+  await expect(f.execute("UPDATE organization_recovery_epochs SET epoch=0 WHERE organization_id='org-a'").run())
+    .rejects.toThrow('recovery_epoch_immutable')
+  await expect(f.execute("DELETE FROM organization_recovery_epochs WHERE organization_id='org-a'").run())
+    .rejects.toThrow('recovery_epoch_immutable')
+  await revokeBackupSchedule(command(), 'org-a', grant.id)
+  expect(await epochFor('org-a')).toBe(pin.epoch)
+  expect(await epochProgramPage(pin, '')).toBeNull()
+  expect(await pinRecoveryCaptureEpoch(f.db, grant)).toBeNull()
+})
+
+it('invalidates pins for document bytes, acknowledgements, attendance and service corrections', async () => {
+  const grant = await issue()
+  await f.db.batch([
+    f.execute("INSERT INTO volunteer_people VALUES('person','org-a','Fictional Volunteer',1)"),
+    f.execute("INSERT INTO volunteer_people_scopes VALUES('org-a','person','a1','ax')"),
+    f.execute("INSERT INTO volunteer_occurrences VALUES('shift','org-a','a1','ax','Sorting',120000,240000,3,'published')"),
+    f.execute("INSERT INTO volunteer_role_requirements VALUES('org-a','shift','sorting','Sorting',3)"),
+    f.execute("INSERT INTO volunteer_readiness VALUES('org-a','shift','sorting','person','ready','a',5)"),
+    f.execute("INSERT INTO volunteer_assignments VALUES('assignment','org-a','shift','person','sorting','confirmed',1)"),
+    f.execute("INSERT INTO volunteer_attendance VALUES('org-a','assignment',60000,10860000)"),
+    f.execute("INSERT INTO volunteer_hours_submissions VALUES('hours','org-a','assignment',60000,10860000,0,'approved')"),
+    f.execute("INSERT INTO volunteer_hours_decisions VALUES('approval','org-a','hours','a','approve',180,NULL,50)"),
+  ])
+  const pin = await pinRecoveryCaptureEpoch(f.db, grant)
+  if (!pin) throw new Error('Missing capture epoch')
+  const previousOther = await epochFor('org-b')
+  const content = new TextEncoder().encode('%PDF-1.7\nFictional PDF\n%%EOF')
+  const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+  const hash = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', content)))
+  await f.db.batch([
+    f.execute(`INSERT INTO volunteer_document_versions
+      VALUES('doc','org-a','person','a1','ax','doc',1,'Fixture',unhex(?),?,'a',?,'file-request','file-command',1)`,
+    hex(content), hash, owner.sessionId),
+    f.execute("INSERT INTO volunteer_document_acknowledgements VALUES('doc','a',?,'ack-request',2)", owner.sessionId),
+    f.execute("UPDATE volunteer_attendance SET checked_out_at=10020000 WHERE assignment_id='assignment'"),
+    f.execute("INSERT INTO volunteer_hours_decisions VALUES('adjustment','org-a','hours','a','adjust',165,'Reviewed',51)"),
+  ])
+  expect(await epochFor('org-a')).toBe(pin.epoch + 4)
+  expect(await epochFor('org-b')).toBe(previousOther)
+  expect(await epochProgramPage(pin, '')).toBeNull()
+  expect(await f.execute("SELECT approved_minutes FROM volunteer_hours_decisions WHERE id='adjustment'").first('approved_minutes')).toBe(165)
+  const refreshed = await pinRecoveryCaptureEpoch(f.db, grant)
+  if (!refreshed) throw new Error('Missing refreshed capture epoch')
+  const transfer = await requestOwnershipTransfer(command(owner, 'epoch-owner-transfer-request'), {
+    organizationId: 'org-a', targetMembershipId: 'mc-a', expectedOwnerVersion: 1, expectedTargetVersion: 1,
+  })
+  await acceptOwnershipTransfer(command(admin, 'epoch-owner-transfer-accept'), {
+    organizationId: 'org-a', transferId: transfer.id, expectedVersion: 1,
+  })
+  expect(await epochFor('org-a')).toBe(refreshed.epoch + 1)
+  expect(await epochProgramPage(refreshed, '')).toBeNull()
+})
+
+it('provisions epochs for populated and newly created organizations across the migration', async () => {
+  const migrations = (env as unknown as { TEST_MIGRATIONS: D1Migration[] }).TEST_MIGRATIONS
+  const epochIndex = migrations.findIndex(migration => migration.name.endsWith('_recovery_capture_epoch.sql'))
+  expect(epochIndex).toBeGreaterThan(0)
+  f = await databaseFixture(epochIndex)
+  await f.execute("UPDATE programs SET name='Prior production-style state' WHERE id='a1'").run()
+  await applyD1Migrations(f.db, migrations.slice(0, epochIndex + 1))
+  expect(await epochFor('org-a')).toBe(0)
+  expect(await epochFor('org-b')).toBe(0)
+  expect(await f.execute("SELECT name FROM programs WHERE id='a1'").first('name')).toBe('Prior production-style state')
+  await f.execute("INSERT INTO organizations(id,name,owner_account_id,created_by_account_id,created_at) VALUES('org-d','D','d','d',?)",
+    f.ctx.clock.now()).run()
+  const initial = await epochFor('org-d')
+  // SQLite may run the owner membership bootstrap before or after epoch seeding.
+  if (initial === null) throw new Error('Missing new organization epoch')
+  expect([0, 1]).toContain(initial)
+  await f.execute("INSERT INTO programs(id,organization_id,name) VALUES('d1','org-d','First program')").run()
+  expect(await epochFor('org-d')).toBe(initial + 1)
+  expect((await f.execute('PRAGMA foreign_key_check').all()).results).toEqual([])
 })

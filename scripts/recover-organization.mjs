@@ -221,7 +221,11 @@ function plan(database, archived, targetIdentity) {
   return { counts, missing, planSha256 }
 }
 
-function insertPlannedRows(database, missing, specs) {
+function insertPlannedRows(database, missing, specs, organizationId) {
+  const epochTable = database.prepare("SELECT 1 FROM sqlite_master WHERE name='organization_recovery_epochs' AND type='table'").get()
+  const epoch = epochTable && database.prepare('SELECT epoch FROM organization_recovery_epochs WHERE organization_id=?')
+  const beforeEpoch = epoch && epoch.get(organizationId)?.epoch
+  if (epoch && !Number.isSafeInteger(beforeEpoch)) throw new Error('Missing recovery epoch for the requested organization.')
   const before = database.prepare('SELECT total_changes() AS count').get().count
   let inserts = 0
   if (specs === tables) requireHistoryPrerequisites(database, missing)
@@ -234,7 +238,12 @@ function insertPlannedRows(database, missing, specs) {
       inserts++
     }
   }
-  if (database.prepare('SELECT total_changes() AS count').get().count - before !== inserts) {
+  // A migrated clone must add exactly one intended epoch update per recovered
+  // row. Counting only that organization's actual delta preserves the veto on
+  // all other trigger effects, including cross-organization writes.
+  const epochChanges = epoch ? epoch.get(organizationId)?.epoch - beforeEpoch : 0
+  if ((epoch && epochChanges !== inserts) ||
+      database.prepare('SELECT total_changes() AS count').get().count - before !== inserts + epochChanges) {
     throw new Error('Recovery caused an unexpected trigger side effect.')
   }
   if (database.prepare('PRAGMA foreign_key_check').iterate().next().value) {
@@ -432,7 +441,7 @@ async function runRecoveryCommand([action, workDir, databaseFile, organizationId
       const ready = Object.values(counts).every(({ conflict }) => conflict === 0)
       if (!ready) return { ready, counts, planSha256 }
       if (restore && confirmation !== planSha256) throw new Error('Restore preview has changed. Run preview again.')
-      const inserts = insertPlannedRows(db, missing, schemas.get(archived.data.format))
+      const inserts = insertPlannedRows(db, missing, schemas.get(archived.data.format), organizationId)
       if (!restore) return { ready, counts, planSha256 }
       db.exec('COMMIT')
       return { ready, restored: true, counts, inserts, planSha256 }
