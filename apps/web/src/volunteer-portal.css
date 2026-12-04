@@ -92,7 +92,6 @@
 .volunteer-setting-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .volunteer-sign-in { max-width: 590px; }
 .volunteer-security-dialog { width: min(100% - 32px, 500px); }
-.volunteer-security-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .volunteer-security-dialog .signin-email { margin-top: 0; }
 @media (max-width: 760px) {
   .volunteer-dashboard-grid, .volunteer-settings-grid { grid-template-columns: minmax(0, 1fr); }
@@ -114,3 +113,19 @@
   padding-block: 8px;
 }
 .volunteer-portal .volunteer-portal-heading > .ov-button { margin-inline-end: -4px; }
+
+.volunteer-passkey-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.volunteer-passkey-list li {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+}
+.volunteer-passkey-list li + li { border-top: 1px solid var(--ov-border-default); }
+.volunteer-passkey-list li span { color: var(--ov-text-secondary); }

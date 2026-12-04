@@ -47,7 +47,8 @@ try {
   const page = await context.newPage()
   const cdp = await context.newCDPSession(page)
   await cdp.send('WebAuthn.enable')
-  await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
+  const authenticator = { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true }
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: authenticator })
   await page.goto('http://localhost:4173')
   const result = await page.evaluate(async () => {
     const post = async (path, value, csrf) => {
@@ -76,8 +77,8 @@ try {
   assert.ok(cookies.some(cookie => cookie.name === 'ovelle_local_session' && cookie.httpOnly && cookie.sameSite === 'Strict'))
   assert.ok(!cookies.some(cookie => cookie.name === 'ovelle_local_passkey' || cookie.name === 'ovelle_local_prelogin'))
   assert.equal((await db.prepare('SELECT count(*) AS n FROM passkey_credentials').first()).n, 1)
-  // Run the rendered account page with the same virtual authenticator, first
-  // registering a new account's key, then stepping up a fresh primary session.
+  // Run the rendered account page with the same virtual authenticator, registering
+  // a new account's key before testing additions in the volunteer portal.
   await page.evaluate(async () => { const response = await fetch('/__fixture/bootstrap-ui', { method: 'POST' }); if (!response.ok) throw Error('bootstrap failed') })
   await context.route('**/account', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><div id="root"></div><script type="module" src="/fixture-account.js"></script>' }))
   await context.route('**/fixture-account.js', route => route.fulfill({ status: 200, contentType: 'text/javascript', body: uiBundle.outputFiles[0].text }))
@@ -86,25 +87,40 @@ try {
   await page.getByText('Passkey verified.', { exact: false }).waitFor()
   assert.equal((await page.evaluate(async () => (await (await fetch('/api/v1/me')).json()).session.assurance)), 'passkey')
   assert.equal((await db.prepare("SELECT count(*) AS n FROM passkey_credentials WHERE account_id='browser-ui-person'").first()).n, 1)
-  await page.evaluate(async () => { const response = await fetch('/__fixture/bootstrap-ui', { method: 'POST' }); if (!response.ok) throw Error('bootstrap failed') })
-  await page.reload(); await page.getByRole('button', { name: 'Use existing passkey' }).click()
-  await page.getByText('Passkey verified.', { exact: false }).waitFor()
-  assert.equal((await page.evaluate(async () => (await (await fetch('/api/v1/me')).json()).session.assurance)), 'passkey')
   await page.getByRole('button', { name: 'Sign out of browser' }).click()
   await page.waitForURL('http://localhost:4173/account/sign-in')
   await page.goto('http://localhost:4173/')
   assert.equal(await page.evaluate(async () => (await fetch('/api/v1/me')).status), 401)
+  assert.equal(await page.evaluate(async () => (await fetch('/api/v1/auth/passkeys')).status), 401)
   await page.evaluate(async () => { const response = await fetch('/__fixture/bootstrap-ui', { method: 'POST' }); if (!response.ok) throw Error('bootstrap failed') })
   await context.route('**/volunteer', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><div id="root"></div><script type="module" src="/fixture-account.js"></script>' }))
   await context.route('**/api/v1/volunteer/placements', route => route.fulfill({ json: { placements: [] } }))
   await page.goto('http://localhost:4173/volunteer')
-  const prompt = page.getByRole('dialog', { name: 'Verify with a passkey' })
-  await prompt.waitFor()
-  await page.getByText('Volunteer dashboard', { exact: true }).waitFor()
-  await prompt.getByRole('button', { name: 'Use existing passkey' }).click()
-  await prompt.waitFor({ state: 'detached' })
   await page.getByRole('heading', { name: 'Volunteer dashboard' }).waitFor()
-  assert.equal(new URL(page.url()).pathname, '/volunteer')
+  assert.equal(await page.getByRole('dialog').count(), 0)
+  await page.getByRole('radio', { name: 'Settings' }).click()
+  await page.getByRole('button', { name: 'Manage passkeys' }).click()
+  const manager = page.getByRole('dialog', { name: 'Manage passkeys' })
+  await manager.getByText('My passkey', { exact: true }).waitFor()
+  assert.equal(await manager.getByRole('listitem').count(), 1)
+  assert.equal(await manager.getByRole('button', { name: 'Add a passkey' }).isEnabled(), true)
+  assert.equal(await manager.getByRole('button', { name: 'Use existing passkey' }).count(), 0)
+  const inventory = await page.evaluate(async () => (await fetch('/api/v1/auth/passkeys')).json())
+  assert.deepEqual(inventory, {
+    passkeys: [{ name: 'My passkey', createdAt: (await db.prepare("SELECT created_at FROM passkey_credentials WHERE account_id='browser-ui-person'").first()).created_at, disabledAt: null }],
+    registration: 'verify',
+  })
+  assert.equal((await page.evaluate(async () => (await (await fetch('/api/v1/me')).json()).session.assurance)), 'authenticated')
+  // The first virtual device verifies the existing key. A second device then
+  // registers a distinct key, as a duplicate key on the first device is excluded.
+  await context.route('**/api/v1/auth/passkeys/register/start', async route => {
+    await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId })
+    await cdp.send('WebAuthn.addVirtualAuthenticator', { options: authenticator })
+    await route.continue()
+  }, { times: 1 })
+  await manager.getByRole('button', { name: 'Add a passkey' }).click()
+  await manager.getByRole('status').getByText('Passkey added.').waitFor()
+  assert.equal(await manager.getByRole('listitem').count(), 2)
   assert.equal((await page.evaluate(async () => (await (await fetch('/api/v1/me')).json()).session.assurance)), 'passkey')
   assert.equal(externalWorkerRequests, 0, 'Ceremony attempted external Worker traffic')
   assert.equal(blockedBrowserRequests, 0, 'Ceremony attempted external browser traffic')

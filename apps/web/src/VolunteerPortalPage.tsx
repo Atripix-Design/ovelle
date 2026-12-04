@@ -11,7 +11,6 @@ import {
   previewGroupSignup, requestGroupChange, requestGroupMove, requestGroupSignup, takeVolunteerInvite, updateEmailPreference, VolunteerRequestError,
   type GroupChangeKind, type GroupSignup, type Invitation, type Placement, type ShiftUpdate, type VolunteerEmailPreference,
 } from './volunteer-portal-client'
-import { RecognitionPreference } from './RecognitionPreference'
 import { browserAccount, type BrowserAccount } from './browser-account-client'
 import { VolunteerPasskeyDialog, VolunteerPasswordDialog } from './VolunteerAccountSecurity'
 import { volunteerSignInHref } from './volunteer-sign-in'
@@ -114,12 +113,9 @@ export default function VolunteerPortalPage() {
   const csrf = account === null ? null : account?.csrf
   const [view, setView] = useState<PortalView>(() => new URLSearchParams(location.search).get('view') === 'settings' ? 'settings' : 'dashboard')
   const [security, setSecurity] = useState<'passkey' | 'password' | null>(null)
-  const [skipPasskey, setSkipPasskey] = useState(view === 'settings')
-  const title = useRef<HTMLHeadingElement>(null)
   function showView(next: PortalView) {
     if (next === view) return
     setView(next)
-    if (next === 'settings') setSkipPasskey(true)
     window.history.replaceState(window.history.state, '', next === 'settings' ? '/volunteer?view=settings' : '/volunteer')
   }
   const [groupSignup, setGroupSignup] = useState<GroupSignup|null>(null)
@@ -272,15 +268,6 @@ export default function VolunteerPortalPage() {
     : loading ? [sampleLayout] : []
   const past = (rows ?? []).filter(shift => !isUpcoming(shift)).sort((left, right) => right.startsAt - left.startsAt)
   const approvedMinutes = (rows ?? []).reduce((total, row) => total + (row.hoursState === 'approved' ? row.approvedMinutes ?? 0 : 0), 0)
-  const showPasskey = account && (security === 'passkey' ||
-    (!security && !skipPasskey && !loading && !signupLink && view === 'dashboard' && account.assurance === 'authenticated'))
-
-  function closePasskey() {
-    setSkipPasskey(true)
-    setSecurity(null)
-    if (!security) requestAnimationFrame(() => title.current?.focus({ preventScroll: true }))
-  }
-
   function renderShift(row: Placement) {
     return <section key={row.id} aria-label={row.title} className="volunteer-shift-row">
       <ShiftDetails shift={row}/>
@@ -304,7 +291,7 @@ export default function VolunteerPortalPage() {
     <div className="volunteer-portal-width volunteer-portal-content">
       <div className="volunteer-portal-heading">
         <div>
-          <h1 ref={title} tabIndex={-1}>{view === 'settings' && account ? 'Volunteer settings' : 'Volunteer dashboard'}</h1>
+          <h1>{view === 'settings' && account ? 'Volunteer settings' : 'Volunteer dashboard'}</h1>
           <p>{view === 'settings' && account ? 'Manage account security and volunteering preferences.' : 'See your shifts, service hours and updates.'}</p>
         </div>
         {(csrf || error) && view === 'dashboard' && <Button variant="secondary" disabled={loading || joining || emailPending} onClick={() => void check()}>Refresh shifts</Button>}
@@ -446,7 +433,7 @@ export default function VolunteerPortalPage() {
             <h2 id="volunteer-security">Account security</h2>
             <p>{account.email}</p>
             <div className="volunteer-setting-row">
-              <div><h3>Passkeys</h3><p>{account.assurance === 'passkey' ? 'Verified for this session.' : 'Verify or add a passkey.'}</p></div>
+              <div><h3>Passkeys</h3><p>{account.assurance === 'passkey' ? 'Verified for this session.' : 'View or add passkeys.'}</p></div>
               <Button variant="secondary" onClick={() => setSecurity('passkey')}>Manage passkeys</Button>
             </div>
             <div className="volunteer-setting-row">
@@ -475,17 +462,13 @@ export default function VolunteerPortalPage() {
                   </li>)}
                 </ul>}
               </section>
-              <RecognitionPreference key={'recognition:' + csrf} csrf={csrf}/>
             </div>
           </div>
         </div>}
       </LoadingBoundary>}
     </div>
-    {showPasskey && <VolunteerPasskeyDialog account={account} onClose={closePasskey} onVerified={next => {
-      setAccount(next)
-      closePasskey()
-      void check()
-    }}/>}
+    {account && security === 'passkey' && <VolunteerPasskeyDialog key={account.email} account={account}
+      onClose={() => setSecurity(null)} onAccountChanged={setAccount}/>}
     {account && security === 'password' && <VolunteerPasswordDialog email={account.email} onClose={() => setSecurity(null)}/>}
   </main>
 }

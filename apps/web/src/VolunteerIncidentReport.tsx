@@ -3,7 +3,7 @@ import { Button, Select } from '@ovelle/ui'
 import { IncidentReportFields, incidentOccurrenceTime } from '../../shared/IncidentReportFields'
 import { browserRequestOptions } from './browser-account-client'
 
-type Organization = { id: string; name: string }
+type Organization = { id: string; name: string; hasReviewer: boolean }
 export function VolunteerIncidentReport({ csrf }: { csrf: string }) {
   const [organizations,setOrganizations]=useState<Organization[]|null>(null)
   const [org,setOrg]=useState(''),[facts,setFacts]=useState(''),[occurred,setOccurred]=useState('')
@@ -47,13 +47,15 @@ export function VolunteerIncidentReport({ csrf }: { csrf: string }) {
 
   return <section className="desktop-approval-account" aria-label="Incident reporting">
     <h2>Incident reporting</h2>
-    {!organizations && <Button variant="secondary" disabled={busy} onClick={()=>void open()}>Report a concern</Button>}
+    {(!organizations || organizations.length === 0) && <Button variant="secondary" disabled={busy} onClick={()=>void open()}>Report a concern</Button>}
     {organizations && (
-      sent ? <p role="status">The organization received your report.</p>
-        : !organizations.length ? <p>Reporting is unavailable for your organizations.</p>
+      sent ? <p role="status">Your report was saved.</p>
+        : !organizations.length ? <p>No organization is linked to your volunteer account. <a href="mailto:support@ovelle.org">Ask Ovelle support for help</a>.</p>
           : <form className="account-fields" onSubmit={event=>void submit(event)}>
             <Select label="Organization" value={org} options={[{value:'',label:'Choose an organization'},...organizations.map(item=>({value:item.id,label:item.name}))]}
               disabled={busy} onValueChange={value=>{attempt.current=null;setOrg(value)}}/>
+            {organizations.find(item => item.id === org)?.hasReviewer === false &&
+              <p>Your report will be saved for review when the organization assigns a reviewer.</p>}
             <IncidentReportFields facts={facts} occurred={occurred} locked={busy} setFacts={value=>{attempt.current=null;setFacts(value)}}
               setOccurred={value=>{attempt.current=null;setOccurred(value)}}/>
             <Button type="submit" disabled={busy}>{busy?'Sending…':'Send report'}</Button>
