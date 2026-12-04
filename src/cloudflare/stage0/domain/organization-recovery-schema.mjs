@@ -1,5 +1,10 @@
 const legacyFormat = 'ovelle-organization-recovery-v1'
 export const format = 'ovelle-organization-recovery-v2'
+export const maximumRecoveryArchiveBytes = 64 * 1024 * 1024
+export const maximumRecoveryRowsPerTable = 100_000
+export const recoveryCapturePageRows = 16
+// One maximum-size D1 row still fits even with sixfold JSON escaping.
+export const recoveryCapturePageBytes = 16 * 1024 * 1024
 export const recoveryPdfMinimumBytes = 12
 export const recoveryPdfMaximumBytes = 262_144
 const table = (name, key, columns, options = {}) => ({

@@ -8,10 +8,12 @@ import {
   pinRecoveryCaptureEpoch, recoveryCaptureEpochPredicate, type RecoveryCaptureEpoch,
 } from '../../../src/cloudflare/stage0/backup/recovery-capture-epoch'
 import {
-  readRecoveryCapturePage, recoveryCapturePageBytes, recoveryCapturePageRows, requireCurrentRecoveryCapture,
+  readRecoveryCapturePage, requireCurrentRecoveryCapture,
   type RecoveryCaptureCursor,
 } from '../../../src/cloudflare/stage0/backup/recovery-capture-pages'
-import { format as recoveryFormat, schemas as recoverySchemas } from '../../../src/cloudflare/stage0/domain/organization-recovery-schema.mjs'
+import {
+  format as recoveryFormat, recoveryCapturePageBytes, recoveryCapturePageRows, schemas as recoverySchemas,
+} from '../../../src/cloudflare/stage0/domain/organization-recovery-schema.mjs'
 import { issueSession, prepareSessionIssuance, revokeSession } from '../../../src/cloudflare/stage0/auth/sessions'
 import { Bindings } from '../../../src/cloudflare/stage0/db'
 import type { CommandContext, Principal } from '../../../src/cloudflare/stage0/contracts'
@@ -430,6 +432,7 @@ it('guards every continuation and empty end against concurrent corrections, cros
   await expect(readRecoveryCapturePage(f.db, pin, 'locations', cursor)).rejects.toMatchObject({ code: 'invalid_input' })
   await expect(readRecoveryCapturePage(f.db, pin, 'sessions', null)).rejects.toMatchObject({ code: 'invalid_input' })
   await expect(readRecoveryCapturePage(f.db, { ...pin, organizationId: 'org-b' }, 'programs', null)).rejects.toMatchObject({ code: 'conflict' })
+  await expect(readRecoveryCapturePage(f.db, { ...pin, ownerAccountId: 'b' }, 'programs', null)).rejects.toMatchObject({ code: 'conflict' })
   await expect(readRecoveryCapturePage(f.db, { ...pin, epoch: pin.epoch - 1 }, 'programs', null)).rejects.toMatchObject({ code: 'conflict' })
   await f.execute("UPDATE programs SET name='Other tenant updated' WHERE id='b1'").run()
   const second = await readRecoveryCapturePage(f.db, pin, 'programs', cursor)

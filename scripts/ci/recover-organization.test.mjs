@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { createHash, generateKeyPairSync } from 'node:crypto'
+import { createHash, createPublicKey, generateKeyPairSync } from 'node:crypto'
 import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,7 +9,9 @@ import { Readable } from 'node:stream'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { sealOrganizationBackup } from '../organization-backup-envelope.mjs'
-import { format as recoveryFormat, schemas as recoverySchemas } from '../../src/cloudflare/stage0/domain/organization-recovery-schema.mjs'
+import {
+  format as recoveryFormat, maximumRecoveryRowsPerTable, recoveryCapturePageBytes, recoveryCapturePageRows, schemas as recoverySchemas,
+} from '../../src/cloudflare/stage0/domain/organization-recovery-schema.mjs'
 import { runScheduledBackup } from '../run-scheduled-backup.mjs'
 
 const command = fileURLToPath(new URL('../recover-organization.mjs', import.meta.url))
@@ -720,4 +722,224 @@ test('scheduled backup preserves the first retained object and detects mismatche
   object.bytes[object.bytes.length - 1] ^= 1
   await assert.rejects(runScheduledBackup(backupDir, snapshotDay, options), /encrypted readback integrity/)
   assert.equal(storage.objects.size, 1)
+})
+
+function pagedFixture({ database, backupDir }, { pinChanges, pageChange, events = [] } = {}) {
+  const publicPem = readFileSync(join(backupDir, 'recipient.pem'))
+  // Independent derivation from the enrolled public bytes, not the file pin.
+  const enrollmentKey = hash(createPublicKey(publicPem).export({ type: 'spki', format: 'der' }))
+  const scope = { organizationId: 'food-bank', ownerAccountId: 'owner', recipientKeySha256: enrollmentKey }
+  function current() {
+    return database('source.sqlite', db => db.prepare(`SELECT o.owner_account_id AS ownerAccountId,e.epoch
+      FROM organizations o JOIN organization_recovery_epochs e ON e.organization_id=o.id
+      JOIN accounts a ON a.id=o.owner_account_id AND a.disabled_at IS NULL
+      JOIN organization_memberships m ON m.organization_id=o.id AND m.account_id=a.id
+        AND m.preset='admin' AND m.state='active'
+      WHERE o.id=?`).get(scope.organizationId))
+  }
+  function requireCurrent(pin) {
+    const row = current()
+    if (row?.ownerAccountId !== pin.ownerAccountId || row.epoch !== pin.epoch) throw new Error('Fixture live recovery pin changed.')
+  }
+  return {
+    async open(requested) {
+      events.push('open')
+      assert.deepEqual(requested, scope)
+      return { id: 'fictional-grant', ...scope, ...current(), ...pinChanges }
+    },
+    async readPage(pin, table, cursor) {
+      events.push(`page:${table}`)
+      requireCurrent(pin)
+      const spec = recoverySchemas.get(recoveryFormat).find(item => item.name === table)
+      const sequence = database('source.sqlite', db => db.prepare(
+        `SELECT CAST(rowid AS TEXT) AS paging_rowid,${spec.columns.join(',')} FROM ${table}
+         WHERE ${spec.where} ORDER BY ${spec.order}`,
+      ).all({ $organization: pin.organizationId }))
+      const keyFor = row => spec.order === 'rowid' ? [row.paging_rowid] : spec.key.map(key => row[key])
+      const after = cursor ? sequence.findIndex(row => JSON.stringify(keyFor(row)) === JSON.stringify(cursor.key)) : -1
+      if (cursor) assert.ok(after >= 0)
+      const row = sequence[after + 1]
+      const rows = row ? [spec.columns.map(column => column === 'content' ? Buffer.from(row[column]).toString('base64') : row[column])] : []
+      const next = row ? { table, grant: pin, key: keyFor(row) } : null
+      const page = { rows, next, encodedBytes: Buffer.byteLength(JSON.stringify(rows)) }
+      return pageChange ? pageChange(page, table, cursor) : page
+    },
+    async requireCurrent(pin) {
+      events.push('final')
+      requireCurrent(pin)
+    },
+  }
+}
+
+test('scheduled paged source seals in memory, checks the live pin immediately before the write, and restores two PDFs and 165 minutes', async t => {
+  const fixture = scheduledFixture(t, { createFixture: historyFixture, copyRawSource: false })
+  const { dir, backupDir, environment, privateKey, run, database } = fixture
+  const title = "Pantry \"quoted\" \\ tabs\t newlines\n control\u0001 \u6f22\u5b57 \ud83c\udf63"
+  for (const filename of ['source.sqlite', 'target.sqlite']) {
+    database(filename, db => db.prepare("UPDATE programs SET name=? WHERE id='pantry'").run(title))
+  }
+  const events = []
+  const source = pagedFixture(fixture, { events })
+  const storage = s3Fixture()
+  const options = {
+    source, environment,
+    async request(url, init) {
+      events.push('anonymous')
+      return storage.request(url, init)
+    },
+    requestHandler: { async handle(request) {
+      events.push(request.method)
+      if (request.method === 'PUT') assert.deepEqual(readdirSync(backupDir), ['recipient.pem'])
+      return storage.requestHandler.handle(request)
+    } },
+  }
+  const result = await runScheduledBackup(backupDir, snapshotDay, options)
+  assert.deepEqual(events.slice(-6), ['anonymous', 'final', 'PUT', 'GET', 'anonymous', 'anonymous'])
+  assert.deepEqual(storage.attempts, ['PUT', 'GET'])
+  assert.deepEqual(readdirSync(backupDir), ['recipient.pem'])
+  assert.equal(result.rows.volunteer_hours_decisions, 2)
+  assert.equal(result.rows.volunteer_document_versions, 2)
+  const [object] = storage.objects.values()
+  assert.equal(hash(object.bytes), result.encryptedSha256)
+  for (const value of ['Fictional Volunteer', firstPdf, secondPdf]) assert.equal(object.bytes.includes(value), false)
+
+  writeFileSync(join(dir, 'paged.ovelle'), object.bytes, { mode: 0o600 })
+  writeFileSync(join(dir, 'recipient-private.pem'), privateKey, { mode: 0o600 })
+  run('unlock-backup', 'paged.ovelle', ['recipient-private.pem'])
+  const decrypted = readFileSync(join(dir, 'backup.json'), 'utf8')
+  assert.equal(JSON.parse(decrypted).data.records.programs[0][2], title)
+  for (const excluded of ['other-private-assignment', 'Private Out-of-Scope Person', 'private-owner@example.test',
+    'reviewer@example.test', 'd'.repeat(64), 'Private Gift', 'old-event']) assert.equal(decrypted.includes(excluded), false)
+  const preview = run('preview', 'target.sqlite')
+  assert.equal(preview.ready, true)
+  assert.equal(run('restore', 'target.sqlite', ['paged-restored.sqlite', preview.planSha256]).restored, true)
+  database('paged-restored.sqlite', db => {
+    assert.deepEqual(db.prepare("SELECT approved_minutes FROM volunteer_hours_decisions WHERE submission_id='service-hours' ORDER BY rowid")
+      .all().map(row => row.approved_minutes), [180, 165])
+    assert.deepEqual(db.prepare('SELECT content FROM volunteer_document_versions ORDER BY version_number').all().map(row => hash(row.content)),
+      [hash(firstPdf), hash(secondPdf)])
+    assert.equal(db.prepare("SELECT count(*) AS total FROM volunteer_assignments WHERE organization_id='other-org'").get().total, 0)
+    for (const table of ['volunteer_email_outbox', 'volunteer_scheduled_email_outbox', 'volunteer_placement_notices']) {
+      assert.equal(db.prepare(`SELECT count(*) AS total FROM ${table}`).get().total, 0)
+    }
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
+  })
+})
+
+test('paged backup rejects the wrong enrolled key, current owner or tenant before reading or writing storage', async t => {
+  const fixture = scheduledFixture(t, { copyRawSource: false })
+  const { backupDir, environment, database } = fixture
+  for (const pinChanges of [
+    { recipientKeySha256: environment.OVELLE_BACKUP_PUBLIC_KEY_SHA256 },
+    { ownerAccountId: 'other-owner' },
+    { organizationId: 'other-org' },
+  ]) {
+    const events = []
+    const storage = s3Fixture()
+    await assert.rejects(runScheduledBackup(backupDir, snapshotDay, {
+      ...storage, environment, source: pagedFixture(fixture, { pinChanges, events }),
+    }), /expected organization, owner and enrolled public key/)
+    assert.deepEqual(events, ['open'])
+    assert.deepEqual(storage.attempts, [])
+    assert.deepEqual(storage.privacyChecks, [])
+  }
+  database('source.sqlite', db => db.exec(`
+    INSERT INTO organization_memberships(id,organization_id,account_id,preset) VALUES('new-owner','food-bank','other-owner','admin');
+    UPDATE organizations SET owner_account_id='other-owner',version=version+1 WHERE id='food-bank';
+  `))
+  const storage = s3Fixture()
+  const events = []
+  await assert.rejects(runScheduledBackup(backupDir, snapshotDay, {
+    ...storage, environment, source: pagedFixture(fixture, { events }),
+  }), /expected organization, owner and enrolled public key/)
+  assert.deepEqual(events, ['open'])
+  assert.deepEqual(storage.attempts, [])
+  assert.deepEqual(readdirSync(backupDir), ['recipient.pem'])
+})
+
+test('paged backup fails before storage on incorrect cursors, bytes, tenant, or recovery records', async t => {
+  const fixture = scheduledFixture(t, { copyRawSource: false })
+  const { backupDir, environment } = fixture
+  const withRows = (page, rows) => ({ ...page, rows, encodedBytes: Buffer.byteLength(JSON.stringify(rows)) })
+  const forPrograms = transform => (page, table, cursor) => table === 'programs' ? transform(page, cursor) : page
+  const scenarios = [
+    [forPrograms((page, cursor) => cursor ? { rows: [[cursor.key[0], 'food-bank', 'Stuck', 1, null]],
+      next: cursor, encodedBytes: Buffer.byteLength(JSON.stringify([[cursor.key[0], 'food-bank', 'Stuck', 1, null]])) } : page), /non-advancing cursor/],
+    [forPrograms(page => ({ ...page, encodedBytes: recoveryCapturePageBytes + 1 })), /oversized page/],
+    [forPrograms(page => ({ ...page, encodedBytes: page.encodedBytes + 1 })), /bytes do not match/],
+    [forPrograms(page => page.rows.length ? withRows(page, [[page.rows[0][0], 'other-org', ...page.rows[0].slice(2)]]) : page), /outside the requested organization/],
+    [(page, table) => table === 'volunteer_document_versions' && page.rows.length
+      ? withRows(page, page.rows.map(row => { row[8] = Buffer.from('different fictional document').toString('base64'); return row })) : page, /document integrity check/],
+  ]
+  for (const [pageChange, error] of scenarios) {
+    const storage = s3Fixture()
+    await assert.rejects(runScheduledBackup(backupDir, snapshotDay, {
+      ...storage, environment, source: pagedFixture(fixture, { pageChange }),
+    }), error)
+    assert.deepEqual(storage.attempts, [])
+    assert.deepEqual(storage.privacyChecks, [])
+  }
+  assert.deepEqual(readdirSync(backupDir), ['recipient.pem'])
+})
+
+test('paged backup refuses the conditional write when the final live primary pin changes', async t => {
+  const fixture = scheduledFixture(t, { copyRawSource: false })
+  const { backupDir, environment, database } = fixture
+  const storage = s3Fixture()
+  const events = []
+  const source = pagedFixture(fixture, { events })
+  await assert.rejects(runScheduledBackup(backupDir, snapshotDay, {
+    ...storage, environment, source,
+    async request(url, init) {
+      const response = await storage.request(url, init)
+      if (storage.privacyChecks.length === 2) {
+        database('source.sqlite', db => db.exec("UPDATE programs SET name='In-scope late edit' WHERE id='pantry'"))
+      }
+      return response
+    },
+  }), /live recovery pin changed/)
+  assert.equal(events.at(-1), 'final')
+  assert.equal(storage.privacyChecks.length, 2)
+  assert.deepEqual(storage.attempts, [])
+  assert.equal(storage.objects.size, 0)
+  assert.deepEqual(readdirSync(backupDir), ['recipient.pem'])
+})
+
+test('paged backup bounds both cumulative V2 bytes and per-table rows before opening storage', async t => {
+  const fixture = scheduledFixture(t, { copyRawSource: false })
+  const { backupDir, environment } = fixture
+  const cases = [
+    { title: 'x'.repeat(9 * 1024 * 1024), count: 1, error: /exceeds 64 MiB/, pages: 8 },
+    { title: 'Fixture', count: recoveryCapturePageRows, error: /per-table row limit/, pages: Math.floor(maximumRecoveryRowsPerTable / recoveryCapturePageRows) + 1 },
+  ]
+  for (const { title, count, error, pages } of cases) {
+    const storage = s3Fixture()
+    const { open } = pagedFixture(fixture)
+    let seen = 0
+    let sequence = 0
+    const firstId = 'item-0000000'
+    const singleRowSize = Buffer.byteLength(JSON.stringify([firstId, 'food-bank', title, 1, null]))
+    await assert.rejects(runScheduledBackup(backupDir, snapshotDay, {
+      ...storage, environment,
+      source: {
+        open,
+        async readPage(pin, table) {
+          assert.equal(table, 'programs')
+          seen++
+          assert.ok(seen <= pages)
+          const rows = Array.from({ length: count }, () =>
+            [`item-${String(sequence++).padStart(7, '0')}`, 'food-bank', title, 1, null])
+          return {
+            rows, next: { table, grant: pin, key: [rows.at(-1)[0]] },
+            encodedBytes: 2 + count * singleRowSize + count - 1,
+          }
+        },
+        async requireCurrent() { assert.fail('Rejected assembly reached the final pin check.') },
+      },
+    }), error)
+    assert.equal(seen, pages)
+    assert.deepEqual(storage.attempts, [])
+    assert.deepEqual(storage.privacyChecks, [])
+  }
+  assert.deepEqual(readdirSync(backupDir), ['recipient.pem'])
 })

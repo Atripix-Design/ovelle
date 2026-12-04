@@ -2,13 +2,10 @@ import type { D1Database } from '@cloudflare/workers-types'
 import { Bindings } from '../db'
 import { Stage0Error } from '../errors'
 import {
-  format, recoveryPdfMaximumBytes, recoveryPdfMinimumBytes, schemas, type OrganizationRecoveryTable,
+  format, recoveryCapturePageBytes, recoveryCapturePageRows, recoveryPdfMaximumBytes, recoveryPdfMinimumBytes, schemas, type OrganizationRecoveryTable,
 } from '../domain/organization-recovery-schema.mjs'
 import { recoveryCaptureEpochPredicate, type RecoveryCaptureEpoch } from './recovery-capture-epoch'
 
-export const recoveryCapturePageRows = 16
-// One maximum-size D1 row still fits even with sixfold JSON escaping.
-export const recoveryCapturePageBytes = 16 * 1024 * 1024
 const pageEnvelopeAllowance = 4096
 const maximumSqliteRowId = (1n << 63n) - 1n
 const minimumSqliteRowId = -(1n << 63n)
@@ -36,7 +33,7 @@ interface CaptureResult {
 function checkCursor(pin: RecoveryCaptureEpoch, spec: OrganizationRecoveryTable, cursor: RecoveryCaptureCursor): void {
   const scope = cursor.grant
   if (cursor.table !== spec.name || !scope || scope.id !== pin.id || scope.organizationId !== pin.organizationId ||
-      scope.recipientKeySha256 !== pin.recipientKeySha256 || scope.epoch !== pin.epoch ||
+      scope.ownerAccountId !== pin.ownerAccountId || scope.recipientKeySha256 !== pin.recipientKeySha256 || scope.epoch !== pin.epoch ||
       !Array.isArray(cursor.key) || cursor.key.length !== (spec.order === 'rowid' ? 1 : spec.key.length) ||
       cursor.key.some(value => typeof value !== 'string' || encoder.encode(value).byteLength > 2_000_000)) {
     throw new Stage0Error('invalid_input')

@@ -6,16 +6,18 @@ import {
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { backup, DatabaseSync } from 'node:sqlite'
-import { backupOverhead, openOrganizationBackup, sealOrganizationBackup } from './organization-backup-envelope.mjs'
-import { format, recoveryPdfMaximumBytes, recoveryPdfMinimumBytes, schemas } from '../src/cloudflare/stage0/domain/organization-recovery-schema.mjs'
+import { backupOverhead, openOrganizationBackup, recoveryRecipientSpkiFingerprint, sealOrganizationBackup } from './organization-backup-envelope.mjs'
+import {
+  format, maximumRecoveryArchiveBytes as maximumBytes, maximumRecoveryRowsPerTable as maximumRows,
+  recoveryPdfMaximumBytes, recoveryPdfMinimumBytes, schemas,
+} from '../src/cloudflare/stage0/domain/organization-recovery-schema.mjs'
 import {
   recordFromValues, requireHistoryPrerequisites, requireNoHistoryDelivery,
   validateArchivedServiceHistory, validateTargetHistoryOrder,
 } from './organization-recovery-schema.mjs'
+import { assemblePagedRecovery } from './organization-recovery-paged-source.mjs'
 import { readScheduledSource, requireBackupDay, writeScheduledSource } from './organization-recovery-source.mjs'
 
-const maximumBytes = 64 * 1024 * 1024
-const maximumRows = 100_000
 const tables = schemas.get(format)
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -77,6 +79,11 @@ function readPrivateFile(path, maximum) {
 function parseSnapshot(bytes, organizationId, ownerAccountId) {
   const { data, sha256: checksum } = JSON.parse(bytes.toString('utf8'))
   if (checksum !== digest(data)) throw new Error('Recovery snapshot integrity check failed.')
+  validateArchiveData(data, organizationId, ownerAccountId)
+  return { data, sha256: checksum }
+}
+
+function validateArchiveData(data, organizationId, ownerAccountId) {
   const specs = schemas.get(data.format)
   if (!specs || data.organizationId !== organizationId || data.ownerAccountId !== ownerAccountId) {
     throw new Error('Recovery snapshot organization, owner or format mismatch.')
@@ -96,7 +103,6 @@ function parseSnapshot(bytes, organizationId, ownerAccountId) {
   }
   validateDocumentLineage(data.records, organizationId)
   if (data.format === format) validateArchivedServiceHistory(data.records)
-  return { data, sha256: checksum }
 }
 
 function archiveSummary({ data, sha256 }) {
@@ -378,14 +384,27 @@ export function sealRecoveryArchive(workDir, { databaseFile, organizationId, own
     requireDetachedSource(sourcePath)
   }
   const archived = createArchive(sourcePath, organizationId, ownerAccountId, scheduledDay)
+  return sealArchive(archived, publicKey, keySha256 !== undefined)
+}
+
+export async function sealPagedRecoveryArchive(workDir, { source, organizationId, ownerAccountId, publicKeyFile, keySha256 }) {
+  const publicKey = readKey(privateDirectory(workDir), publicKeyFile)
+  if (sha256(publicKey) !== keySha256) throw new Error('Public recovery key does not match the pinned file digest.')
+  const recipientKeySha256 = recoveryRecipientSpkiFingerprint(publicKey)
+  const { data, requireCurrent } = await assemblePagedRecovery(source, { organizationId, ownerAccountId, recipientKeySha256 })
+  validateArchiveData(data, organizationId, ownerAccountId)
+  return { ...sealArchive({ data, sha256: digest(data) }, publicKey, true), requireCurrent }
+}
+
+function sealArchive(archived, publicKey, pinned) {
   const bytes = archiveBytes(archived)
   try {
     const sealed = sealOrganizationBackup(bytes, publicKey)
     const receipt = { ...archiveSummary(archived), encryptedSha256: sha256(sealed), encryptedBytes: sealed.length }
     // Retries compare the selected records independently of the actual
     // capture timestamp and randomized envelope encryption.
-    const snapshotSha256 = keySha256 === undefined ? undefined :
-      digest([archived.data.format, organizationId, ownerAccountId, archived.data.records])
+    const { data } = archived
+    const snapshotSha256 = pinned ? digest([data.format, data.organizationId, data.ownerAccountId, data.records]) : undefined
     return { sealed, receipt, snapshotSha256 }
   } finally {
     bytes.fill(0)
