@@ -120,7 +120,7 @@ WHERE CASE
   WHEN required.value='group-signup-cutoff' THEN EXISTS
     (SELECT 1 FROM pragma_table_info('volunteer_group_signup_links') WHERE name='cutoff_minutes' AND "notnull"=1 AND dflt_value='0')
   WHEN required.value='group-capacity-adjustment' THEN
-    EXISTS (SELECT 1 FROM pragma_table_info('volunteer_group_booking_changes') WHERE name='kind' AND "notnull"=1 AND dflt_value="'release'")
+    EXISTS (SELECT 1 FROM pragma_table_info('volunteer_group_booking_changes') WHERE name='kind' AND "notnull"=1 AND dflt_value=quote('release'))
     AND EXISTS (SELECT 1 FROM pragma_table_info('volunteer_group_booking_changes') WHERE name='expected_reserved_places')
     AND EXISTS (SELECT 1 FROM pragma_foreign_key_list('volunteer_group_bookings') WHERE "from"='capacity_change_id'
       AND "table"='volunteer_group_booking_changes' AND "to"='id')
