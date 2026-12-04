@@ -33,8 +33,8 @@ function providerNavigation(value: string, host: string) {
 
 function GivingSignIn({ refresh }: { refresh: () => void }) {
   return <section aria-label="Access your giving account">
-    <p><a href="/account/sign-in" target="_blank" rel="noopener noreferrer">Sign in</a> or{' '}
-      <a href="/account/sign-in?intent=sign-up" target="_blank" rel="noopener noreferrer">create an account</a>, then return here.</p>
+    <p><a href="/account/sign-in?return=account" target="_blank" rel="noopener noreferrer">Sign in</a> or{' '}
+      <a href="/account/sign-in?intent=sign-up&return=account" target="_blank" rel="noopener noreferrer">create an account</a>, then return here.</p>
     <Button variant="secondary" onClick={refresh}>Check sign-in</Button>
   </section>
 }

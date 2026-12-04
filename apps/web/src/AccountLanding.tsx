@@ -2,22 +2,12 @@ import { useEffect, useState } from 'react'
 import { Button } from '@ovelle/ui'
 import { approvalWindowIntent } from '../../shared/desktop-approval'
 import { calendarSettingsFor, calendarSettingsOrganization, organizerDirectory } from './calendar-organizer-client'
+import { browserAccount, type BrowserAccount } from './browser-account-client'
+import { completeBrowserPasskey } from './browser-passkey'
+import { takeVolunteerSignIn } from './volunteer-sign-in'
 import './desktop-approval.css'
 
-type Ready = { kind: 'ready'; name: string; email: string; assurance: 'authenticated' | 'passkey' | 'enrollment'; csrf: string }
-type View = { kind: 'loading' | 'unavailable' } | Ready
-const secretPattern = /^[A-Za-z0-9_-]{43}$/
-async function account(): Promise<Ready> {
-  const response = await fetch('/api/v1/me', { credentials: 'same-origin', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer' })
-  if (!response.ok) throw new Error('unavailable')
-  const value: unknown = await response.json()
-  if (!value || typeof value !== 'object') throw new Error('unavailable')
-  const data = value as Record<string, unknown>, person = data.account, session = data.session
-  if (!person || typeof person !== 'object' || !session || typeof session !== 'object') throw new Error('unavailable')
-  const { displayName, email } = person as Record<string, unknown>, { assurance } = session as Record<string, unknown>
-  if (typeof displayName !== 'string' || typeof email !== 'string' || typeof data.csrfToken !== 'string' || !secretPattern.test(data.csrfToken) || (assurance !== 'authenticated' && assurance !== 'passkey' && assurance !== 'enrollment')) throw new Error('unavailable')
-  return { kind: 'ready', name: displayName, email, assurance, csrf: data.csrfToken }
-}
+type View = { kind: 'loading' | 'unavailable' } | ({ kind: 'ready' } & BrowserAccount)
 export default function AccountLanding() {
   const embedded = approvalWindowIntent(window.location.search) !== null
   const purpose = new URLSearchParams(window.location.search).get('purpose')
@@ -26,9 +16,16 @@ export default function AccountLanding() {
   const [view, setView] = useState<View>({ kind: 'loading' }), [busy, setBusy] = useState(false), [error, setError] = useState('')
   useEffect(() => {
     let active = true
-    account().then(value => { if (active) setView(value) }).catch(() => { if (active) setView({ kind: 'unavailable' }) })
+    browserAccount().then(value => {
+      if (!active) return
+      if (value && !embedded && !purpose && takeVolunteerSignIn()) {
+        window.location.replace('/volunteer')
+        return
+      }
+      setView(value ? { kind: 'ready', ...value } : { kind: 'unavailable' })
+    }).catch(() => { if (active) setView({ kind: 'unavailable' }) })
     return () => { active = false }
-  }, [])
+  }, [embedded, purpose])
   useEffect(() => {
     if (embedded || staffPurpose || view.kind !== 'ready') return
     let active = true
@@ -43,20 +40,10 @@ export default function AccountLanding() {
     if (view.kind !== 'ready' || busy) return
     setBusy(true); setError('')
     try {
-      if (!window.PublicKeyCredential || !navigator.credentials || typeof PublicKeyCredential.parseCreationOptionsFromJSON !== 'function' || typeof PublicKeyCredential.parseRequestOptionsFromJSON !== 'function') throw new Error('unsupported')
-      const post = (path: string, value: unknown) => fetch(path, { method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': view.csrf }, body: JSON.stringify(value) })
-      const started = await post(`/api/v1/auth/passkeys/${kind}/start`, {})
-      if (!started.ok) throw new Error('unavailable')
-      const data: unknown = await started.json()
-      if (!data || typeof data !== 'object' || !('options' in data)) throw new Error('unavailable')
-      const options = (data as { options: unknown }).options
-      const credential = kind === 'register'
-        ? await navigator.credentials.create({ publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options as PublicKeyCredentialCreationOptionsJSON) })
-        : await navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options as PublicKeyCredentialRequestOptionsJSON) })
-      if (!(credential instanceof PublicKeyCredential) || typeof credential.toJSON !== 'function') throw new Error('unavailable')
-      const finished = await post(`/api/v1/auth/passkeys/${kind}/finish`, kind === 'register' ? { response: credential.toJSON(), name: 'My passkey' } : { response: credential.toJSON() })
-      if (!finished.ok) throw new Error('unavailable')
-      setView(await account())
+      await completeBrowserPasskey(view.csrf, kind)
+      const next = await browserAccount()
+      if (!next) throw new Error('unavailable')
+      setView({ kind: 'ready', ...next })
     } catch { setError('Passkey verification could not be completed. Check your device and try again, or sign in again.') }
     finally { setBusy(false) }
   }

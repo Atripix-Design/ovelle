@@ -166,7 +166,7 @@ export default function CalendarOrganizerPage() {
   return <main className="desktop-approval signin-page calendar-settings-page"><div className="desktop-approval-brand">ovelle</div>
     <section className="desktop-approval-card"><p><a href="/account">Back to your account</a></p><h1>Calendar settings</h1>
       <LoadingBoundary loading={landing.kind === 'loading'} label="Checking calendar settings">
-        {landing.kind === 'signed-out' && <p><a href="/account/sign-in">Sign in</a> to manage your organization’s calendar.</p>}
+        {landing.kind === 'signed-out' && <p><a href="/account/sign-in?return=account">Sign in</a> to manage your organization’s calendar.</p>}
         {landing.kind === 'unavailable' && <p>Calendar organizer setup is unavailable for this account.</p>}
         {landing.kind === 'error' && <p role="alert">Calendar settings could not be loaded. Refresh this page to try again.</p>}
         {landing.kind === 'ready' && <CalendarOrganizerSettings directory={landing.directory} csrf={landing.csrf}/>}

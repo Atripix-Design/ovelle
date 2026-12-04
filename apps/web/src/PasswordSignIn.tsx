@@ -7,9 +7,9 @@ type Intent = 'sign-in' | 'sign-up'
 const completeCode = /^[0-9]{6}$/
 
 type Config = { csrfToken: string; siteKey: string }
-export function PasswordSignIn({ config, intent, beforeRedirect, onAuthenticated, refreshPrelogin, onBusyChange, parentBusy, onEmailStepChange }: { config: Config; intent: Intent; beforeRedirect?: () => void; onAuthenticated: () => void; refreshPrelogin: () => Promise<void>; onBusyChange: (busy: boolean) => void; parentBusy: boolean; onEmailStepChange?: (verifying: boolean) => void }) {
-  const [email, setEmail] = useState(''), [name, setName] = useState(''), [password, setPassword] = useState('')
-  const [reset, setReset] = useState(false), [sent, setSent] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(''), [token, setToken] = useState('')
+export function PasswordSignIn({ config, intent, beforeRedirect, onAuthenticated, refreshPrelogin, onBusyChange, parentBusy, onEmailStepChange, resetEmail }: { config: Config; intent: Intent; beforeRedirect?: () => void; onAuthenticated: () => void; refreshPrelogin: () => Promise<void>; onBusyChange: (busy: boolean) => void; parentBusy: boolean; onEmailStepChange?: (verifying: boolean) => void; resetEmail?: string }) {
+  const [email, setEmail] = useState(resetEmail ?? ''), [name, setName] = useState(''), [password, setPassword] = useState('')
+  const [reset, setReset] = useState(resetEmail !== undefined), [sent, setSent] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(''), [token, setToken] = useState('')
   const accountWindow = approvalWindowIntent(window.location.search)
   const [code, setCode] = useState('')
   const form = useRef<HTMLFormElement>(null)
@@ -78,7 +78,7 @@ export function PasswordSignIn({ config, intent, beforeRedirect, onAuthenticated
     } catch { setError('Couldn’t restart verification. Try again.') }
     finally { setBusy(false); onBusyChange(false) }
   }
-  return <form ref={form} className="signin-email" data-email-code={sent && !!accountWindow || undefined} onSubmit={event => { event.preventDefault(); void submit() }}>{!accountWindow && <div className="signin-divider"><span>or</span></div>}
+  return <form ref={form} className="signin-email" data-email-code={sent && !!accountWindow || undefined} onSubmit={event => { event.preventDefault(); void submit() }}>{!accountWindow && resetEmail === undefined && <div className="signin-divider"><span>or</span></div>}
     {sent ? accountWindow ? <>
       <p className="signin-code-intro" id="signin-code-intro">Enter the 6-digit code from your email to continue.<strong>{email.trim()}</strong></p>
       <Field label="Verification code" wrapperClassName="signin-email-field signin-code-field" inputClassName="signin-code-input"
@@ -90,12 +90,12 @@ export function PasswordSignIn({ config, intent, beforeRedirect, onAuthenticated
       <button className="signin-mode signin-code-back" type="button" disabled={busy} onClick={() => void backToEmail()}>Back to email</button>
     </> : <p role="status">If this address can be used, check your email for a link. Open it in this same browser to continue.</p> : <>
       {flow === 'signup' && <Field wrapperClassName="signin-email-field" label="Name" autoComplete="name" maxLength={120} value={name} onChange={event => setName(event.target.value)} disabled={busy}/>}
-      <Field wrapperClassName="signin-email-field" label={flow==='login'?'Email or username':'Email address'} type={flow==='login'?'text':'email'} autoComplete={flow==='login'?'username':'email'} placeholder={flow==='login'?'Email or username':'you@example.org'} maxLength={254} value={email} onChange={event => setEmail(event.target.value)} disabled={busy}/>
+      {resetEmail === undefined && <Field wrapperClassName="signin-email-field" label={flow==='login'?'Email or username':'Email address'} type={flow==='login'?'text':'email'} autoComplete={flow==='login'?'username':'email'} placeholder={flow==='login'?'Email or username':'you@example.org'} maxLength={254} value={email} onChange={event => setEmail(event.target.value)} disabled={busy}/>}
       {flow === 'login' && <><Field wrapperClassName="signin-email-field" label="Password" type="password" autoComplete="current-password" placeholder="Enter your password" maxLength={256} value={password} onChange={event => setPassword(event.target.value)} disabled={busy}/><button className="signin-forgot" type="button" disabled={busy} onClick={() => { setPassword(''); setToken(''); setReset(true); setError('') }}>Forgot password?</button></>}
       {error && <p role="alert">{error}</p>}
       <div className="signin-verification" ref={target} aria-label="Security verification" />
       <Button type="submit" className="signin-provider" disabled={busy || parentBusy || !token || !email.trim() || (flow === 'signup' && !name.trim()) || (flow === 'login' && !password)}>{flow === 'reset' ? (accountWindow ? 'Send reset code' : 'Send reset link') : 'Continue with email'}</Button>
-      {reset && <button className="signin-mode" type="button" disabled={busy} onClick={() => { setToken(''); setReset(false); setError('') }}>Back to sign-in</button>}
+      {reset && resetEmail === undefined && <button className="signin-mode" type="button" disabled={busy} onClick={() => { setToken(''); setReset(false); setError('') }}>Back to sign-in</button>}
     </>}
   </form>
 }
