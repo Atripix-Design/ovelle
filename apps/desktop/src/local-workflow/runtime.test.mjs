@@ -1,8 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { chmod, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { backup, DatabaseSync } from 'node:sqlite'
 import { openGuestRuntime } from './runtime.ts'
 
 // Exercise the actual backend routes against the durable local adapter, with no server.
@@ -75,13 +77,26 @@ test('guest workflow creates and reopens an isolated local organization', async 
     const identity = { occurrenceId: occurrence, roleId: role.id, personId: person.id }
     await write('/volunteer-readiness', identity)
     await write('/volunteer-readiness/decision', { ...identity, state: 'ready', evidenceNote: 'Checked locally' })
+    const early = new DatabaseSync(db, { readOnly: true })
+    try { await backup(early, join(dir, 'target.sqlite')) } finally { early.close() }
+    await chmod(join(dir, 'target.sqlite'), 0o600)
     const assignment = await write('/volunteer-assignments', identity)
     const committedMove = { ...publishedEdit, expectedTitle: publishedEdit.title, startsAt: startsAt + 60_000, endsAt: endsAt + 60_000 }
     assert.equal((await patch(shiftPath, committedMove, 'local-test-published-move')).status, 409)
     await write(`/volunteer-assignments/${assignment.id}/check-in`, {})
     await write(`/volunteer-assignments/${assignment.id}/check-out`, {})
-    const submission = await write(`/volunteer-assignments/${assignment.id}/hours`, { startAt: 0, endAt: 60_000, breakMinutes: 0 })
-    await write(`/volunteer-hours/${submission.id}/review`, { decision: 'approve', approvedMinutes: 1, reason: null })
+    const submission = await write(`/volunteer-assignments/${assignment.id}/hours`, { startAt: 0, endAt: 180 * 60_000, breakMinutes: 0 })
+    const clarification = await write(`/volunteer-hours/${submission.id}/review`, {
+      decision: 'clarify', approvedMinutes: null, reason: 'Confirm the recorded break.',
+    })
+    await write(`/volunteer-hours/${submission.id}/clarification`, { expectedDecisionId: clarification.id, response: 'No break was taken.' })
+    const approved = await write(`/volunteer-hours/${submission.id}/review`, {
+      decision: 'approve', approvedMinutes: 180, reason: null, expectedDecisionId: clarification.id,
+    })
+    const correction = await write(`/volunteer-assignments/${assignment.id}/corrections`, { reason: 'Correct the end of service.' })
+    await write(`/volunteer-corrections/${correction.id}/resolve`, {
+      expectedDecisionId: approved.id, checkedInAt: 0, checkedOutAt: 165 * 60_000, approvedMinutes: 165, reason: 'Corrected after review.',
+    })
     // Exercise the reads behind the workspace's implemented views against the
     // SQLite adapter, including joins and parameter reuse after real writes.
     const query = `programId=${scope.programId}&locationId=${scope.locationId}`
@@ -111,6 +126,38 @@ test('guest workflow creates and reopens an isolated local organization', async 
     assert.equal(search.status, 200, await search.clone().text())
     assert.ok((await search.json()).volunteers.some(item => item.displayName === 'Local Volunteer Updated'))
     runtime.close()
+
+    // Recover actual service records into the earlier authorized SQLite checkpoint
+    // and exercise the same desktop routes on the recovered database.
+    const recover = (action, database, ...extra) => JSON.parse(execFileSync(process.execPath, [
+      '--experimental-sqlite', 'scripts/recover-organization.mjs', action, dir,
+      database, organization.id, 'local-guest', 'history.json', ...extra,
+    ], { encoding: 'utf8' }))
+    recover('export', 'workspace.sqlite')
+    assert.equal((await readFile(join(dir, 'history.json'), 'utf8')).includes(runtime.session.token), false)
+    const preview = recover('preview', 'target.sqlite')
+    assert.equal(preview.ready, true)
+    assert.equal(preview.counts.volunteer_hours_decisions.insert, 3)
+    assert.equal(recover('restore', 'target.sqlite', 'recovered.sqlite', preview.planSha256).restored, true)
+    const recovery = await openGuestRuntime(join(dir, 'recovered.sqlite'), migrations)
+    try {
+      const fetch = path => recovery.fetch('https://dev.ovelle.org/api/v1/native' + group + path, {
+        headers: { Authorization: `Bearer ${recovery.session.token}` },
+      })
+      const recoveredHours = await (await fetch(`/volunteer-hours/${submission.id}/history?${query}`)).json()
+      assert.equal(recoveredHours.submission.state, 'approved')
+      assert.equal(recoveredHours.submission.currentCheckOut, 165 * 60_000)
+      assert.deepEqual(recoveredHours.decisions.map(row => [row.decision, row.approvedMinutes]),
+        [['clarify', null], ['approve', 180], ['adjust', 165]])
+      assert.equal(recoveredHours.decisions[0].response, 'No break was taken.')
+      const reportResponse = await fetch(`/volunteer-participation-report?${query}&from=${startsAt - 1}&until=${endsAt + 1}&filter=all`)
+      assert.equal(reportResponse.status, 200, await reportResponse.clone().text())
+      const report = await reportResponse.json()
+      assert.equal(report.totals.approvedMinutes, 165)
+    } finally {
+      recovery.close()
+    }
+
     const reopened = await openGuestRuntime(db, migrations)
     const directory = await reopened.fetch('https://dev.ovelle.org/api/v1/native/me/organizations', { headers: { Authorization: `Bearer ${reopened.session.token}` } })
     assert.equal(directory.status, 200)
