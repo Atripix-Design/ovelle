@@ -266,8 +266,8 @@ export default function VolunteerPortalPage() {
               ? <VolunteerHoursForm csrf={csrf} placement={row} onSubmitted={() => void check()}/>
               : <p>Confirmed. Submit hours after your coordinator records check-out.</p>}
         </section>)}
-        {csrf && <RecognitionPreference key={csrf} csrf={csrf} />}
-        {csrf && <VolunteerAvailability key={csrf} csrf={csrf}/>}
+        {csrf && <RecognitionPreference key={'recognition:' + csrf} csrf={csrf} />}
+        {csrf && <VolunteerAvailability key={'availability:' + csrf} csrf={csrf}/>}
         {csrf && <section aria-labelledby="volunteer-email" className="desktop-approval-account">
           <h2 id="volunteer-email">Email updates</h2>
           {!email || !email.available ? <p>Email updates are unavailable.</p>
