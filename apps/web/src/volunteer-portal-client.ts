@@ -139,7 +139,7 @@ export function submitVolunteerHours(csrf: string, id: string, hours: { startAt:
 }
 
 export type Opportunity = Omit<Shift, 'role'> & { id: string; form?: IntakeForm }
-export type Application = Pick<Shift, 'organizationName'|'title'> & { id: string; status: 'pending'|'confirmed'|'closed' }
+export type Application = Pick<Shift, 'organizationName'|'title'> & { id: string; status: 'pending'|'confirmed'|'closed'|'next_step'|'declined'; message?:string }
 export function opportunities() { return request<{ opportunities: Opportunity[] }>('/opportunities') }
 export function applications() { return request<{ applications: Application[] }>('/applications') }
 export function applyToOpportunity(csrf: string, id: string, intake?: { version: number; answers: IntakeAnswer[] }) {

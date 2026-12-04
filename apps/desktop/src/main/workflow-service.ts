@@ -109,6 +109,7 @@ const specs:Record<string,Spec>={
   recordEvidence:{path:'/organizations/:organizationId/volunteer-readiness/evidence',method:'POST',body:[...identity,'criterionId','state','validFrom','validUntil','note','expectedEvidenceId']},
   recruitmentOverview:{path:'/organizations/:organizationId/volunteer-recruitment/:occurrenceId/overview',method:'POST',body:scoped},
   setRecruitmentListing:{path:'/organizations/:organizationId/volunteer-recruitment/:occurrenceId/listing',method:'POST',body:[...scoped,'listed']},
+  decideRecruitmentIntake:{path:'/organizations/:organizationId/volunteer-recruitment/:occurrenceId/decision',method:'POST',body:[...scoped,'applicantId','expectedDecisionId','outcome','message']},
   saveRecruitmentForm:{path:'/organizations/:organizationId/volunteer-recruitment/:occurrenceId/form',method:'POST',body:[...scoped,'version','fields'],maxBodyBytes:6144},
   createVolunteerInvitation:{path:'/organizations/:organizationId/volunteer-invitations',method:'POST',body:[...identity,'email'],optionalBody:['offerId']},
   groupBookings:{path:'/organizations/:organizationId/volunteer-groups/:occurrenceId',method:'GET',query:scoped},

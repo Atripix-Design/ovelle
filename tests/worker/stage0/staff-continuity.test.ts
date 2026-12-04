@@ -172,7 +172,7 @@ it('preserves existing shift assignment order and receipts when expanding the wo
     (organization_id,id,occurrence_id,source_membership_id,actor_account_id,session_id,request_id,idempotency_key,request_digest,created_at)
     VALUES('org-a','clear','shift','md-a','a',?,'clear-request','continuity-original-clear',?,?)`,f.owner.sessionId,'f'.repeat(64),now)
   await f.db.batch([first,clear])
-  await applyD1Migrations(f.db, [migrations[index]])
+  await applyD1Migrations(f.db, migrations.slice(index))
   expect((await f.list()).items.find(item=>item.workId==='shift')?.event).toMatchObject({
     id:'clear',sourceName:'D',recipientId:null,active:0,
   })

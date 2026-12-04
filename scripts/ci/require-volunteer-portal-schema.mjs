@@ -20,6 +20,7 @@ const migrations = [
   '0044_volunteer_accommodations.sql',
   '0045_volunteer_support.sql',
   '0048_volunteer_replacement_links.sql',
+  '0049_volunteer_intake_reviews.sql',
   '0050_volunteer_group_change_requests.sql',
 ]
 const recruitmentTables = ['volunteer_recruitment_listings', 'volunteer_recruitment_applications']
@@ -36,7 +37,7 @@ const tables = [
   'organization_group_signup_policies', 'organization_group_signup_policy_events',
   'volunteer_recognition_preferences', 'volunteer_recognition_outbox',
   'participation_assistant_turns',
-  'volunteer_intake_forms', 'volunteer_intake_responses',
+  'volunteer_intake_forms', 'volunteer_intake_responses', 'volunteer_intake_review_events',
   'volunteer_availability',
   'volunteer_replacement_links',
   'volunteer_group_booking_changes',
@@ -64,9 +65,10 @@ const triggers = [
   'volunteer_recognition_preserve_receipt', 'volunteer_recognition_keep_receipt',
   'volunteer_intake_form_no_update', 'volunteer_intake_form_no_delete',
   'volunteer_intake_response_no_update', 'volunteer_intake_response_no_delete',
+  'volunteer_intake_review_tenant', 'volunteer_intake_review_no_update', 'volunteer_intake_review_no_delete',
 ]
 const groupBookingIndexes = ['volunteer_group_one_pending_change', 'volunteer_group_change_request_key', 'volunteer_group_signup_booking', 'volunteer_group_signup_pending']
-const views = ['volunteer_group_holds', 'volunteer_email_recipients',
+const views = ['volunteer_recruitment_review_state', 'volunteer_group_holds', 'volunteer_email_recipients',
   'volunteer_recognition_accounts', 'volunteer_recognition_recipients', 'volunteer_recognition_approved', 'volunteer_availability_links', 'incident_current_reviewers', 'incident_eligible_reviewers', 'accommodation_current_reviewers']
 const indexes = ['volunteer_portal_assignment', 'volunteer_portal_one_pending', 'volunteer_portal_account', 'volunteer_portal_account_placement']
 const emailIndexes = ['volunteer_email_outbox_ready', 'volunteer_email_outbox_stale', 'volunteer_email_outbox_recipient']

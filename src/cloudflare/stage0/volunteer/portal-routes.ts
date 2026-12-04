@@ -5,7 +5,7 @@ import { listOwnAvailability, saveOwnAvailability } from './availability'
 import { getIncident, incidentAccess, listIncidentReportDestinations, listIncidents, reviewIncident, setIncidentReviewer, submitIncidentReport } from './incidents'
 import { listLedGroupBookings } from './group-bookings'
 import { previewGroupSignup, requestGroupSignup } from './group-signup'
-import { applyForOpportunity, getOwnApplications, getRecruitmentReview, listPublicOpportunities, saveRecruitmentForm, setRecruitmentListing } from './recruitment'
+import { applyForOpportunity, decideRecruitmentIntake, getOwnApplications, getRecruitmentReview, listPublicOpportunities, saveRecruitmentForm, setRecruitmentListing } from './recruitment'
 import { authenticateRequest } from '../auth/http'
 import type { Principal, RequestContext } from '../contracts'
 import { Stage0Error } from '../errors'
@@ -33,7 +33,7 @@ export async function handleVolunteerPortal(ctx: RequestContext, request: Reques
     : /^\/api\/v1\/volunteer\/support(?:\/([^/]+))?$/.exec(path)
   if (support) return supportRequest(ctx, request, transport, support)
   const native = /^\/api\/v1\/organizations\/([^/]+)\/volunteer-invitations$/.exec(path)
-  const recruitment = /^\/api\/v1\/organizations\/([^/]+)\/volunteer-recruitment\/([^/]+)\/(overview|listing|form)$/.exec(path)
+  const recruitment = /^\/api\/v1\/organizations\/([^/]+)\/volunteer-recruitment\/([^/]+)\/(overview|listing|form|decision)$/.exec(path)
   const opportunity = /^\/api\/v1\/volunteer\/opportunities\/([^/]+)\/apply$/.exec(path)
   const opportunities = path === '/api/v1/volunteer/opportunities'
   const applications = path === '/api/v1/volunteer/applications'
@@ -78,7 +78,7 @@ export async function handleVolunteerPortal(ctx: RequestContext, request: Reques
     return authResponse(ctx, await applyForOpportunity(command, segment(opportunity[1]), body), 201)
   }
   if (recruitment) {
-    const actions = { overview: getRecruitmentReview, listing: setRecruitmentListing, form: saveRecruitmentForm } as const
+    const actions = { overview: getRecruitmentReview, listing: setRecruitmentListing, form: saveRecruitmentForm, decision: decideRecruitmentIntake } as const
     const action = actions[recruitment[3] as keyof typeof actions]
     return authResponse(ctx, await action(command, segment(recruitment[1]), segment(recruitment[2]), body))
   }

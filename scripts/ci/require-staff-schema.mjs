@@ -4,8 +4,8 @@ import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { hostedWorkerOrigin } from './hosted-worker-target.mjs'
 
-const required=['migration:0026_invitation_volunteer_grants.sql','migration:0027_account_usernames.sql', 'migration:0046_staff_continuity.sql','migration:0047_staff_continuity_work_types.sql',
- 'table:staff_continuity_events','view:staff_continuity_work','trigger:staff_continuity_no_update','trigger:staff_continuity_no_delete',
+const required=['migration:0026_invitation_volunteer_grants.sql','migration:0027_account_usernames.sql', 'migration:0046_staff_continuity.sql','migration:0047_staff_continuity_work_types.sql','migration:0049_volunteer_intake_reviews.sql',
+ 'table:staff_continuity_events','view:staff_continuity_work','view:staff_continuity_intake_work','trigger:staff_continuity_no_update','trigger:staff_continuity_no_delete','trigger:staff_continuity_intake_tenant',
  'table:invitation_volunteer_grants','trigger:invitation_volunteer_grant_sealed','trigger:invitation_volunteer_grant_no_update','trigger:invitation_volunteer_grant_no_delete',
  'table:account_usernames','trigger:account_username_no_update','trigger:account_username_no_delete',
  ...['invitation_id','organization_id','action','program_id','location_id'].map(name=>`invitation-column:${name}`),
