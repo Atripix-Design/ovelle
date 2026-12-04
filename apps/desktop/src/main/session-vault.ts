@@ -24,13 +24,16 @@ export function createSessionVault(directory:string,storage:SafeStorage,platform
   catch{return false}
  }
  async function load():Promise<Session|null>{
-  if(!available())return null
+  if(platform==='linux')return null
   let handle
   try {
    handle=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW)
    const info=await handle.stat()
    if(!info.isFile() || info.size<1 || info.size>8192)return null
-   const plain=storage.decryptString(await handle.readFile()),decoded:unknown=JSON.parse(plain)
+   const encrypted=await handle.readFile()
+   // A fresh or unusable vault must not prompt for Keychain access at startup.
+   if(encrypted.length!==info.size || !available())return null
+   const plain=storage.decryptString(encrypted),decoded:unknown=JSON.parse(plain)
    return valid(decoded)?decoded:null
   } catch {return null} finally {await handle?.close().catch(()=>{})}
  }
