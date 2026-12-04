@@ -157,24 +157,26 @@ test('real Workerd pages cross the Node client and seal through the create-only 
   writeFileSync(join(directory, 'recipient.pem'), pem, { mode: 0o600 })
   const events = []
   let invalidate = false
-  const source = createRecoveryHttpSource({ origin, token, fetcher: async (url, init) => {
-    const path = new URL(url).pathname
+  const request = async (url, init) => {
+    const target = new URL(url)
+    if (target.origin !== origin) return new Response(null, { status: 403 })
+    const path = target.pathname
     events.push(path)
     if (invalidate && path === recoveryCaptureRoutes.final) {
       await sql("UPDATE programs SET name='Changed before upload' WHERE id='a-program'").run()
     }
     return fetcher(url, init)
-  } })
+  }
   let object
   const options = {
-    source,
     environment: {
       OVELLE_BACKUP_ORGANIZATION: owner.organizationId, OVELLE_BACKUP_OWNER: owner.ownerAccountId,
       OVELLE_BACKUP_PUBLIC_KEY_SHA256: hash(pem), OVELLE_BACKUP_R2_ACCOUNT_ID: 'a'.repeat(32),
       OVELLE_BACKUP_R2_BUCKET: 'ovelle-backup-fixture', OVELLE_BACKUP_R2_MANAGED_HOST: `pub-${'b'.repeat(32)}.r2.dev`,
       OVELLE_BACKUP_R2_ACCESS_KEY_ID: 'fixture-writer', OVELLE_BACKUP_R2_SECRET_ACCESS_KEY: 'fixture-secret',
+      OVELLE_BACKUP_CAPTURE_ORIGIN: origin, OVELLE_BACKUP_CAPTURE_TOKEN: token,
     },
-    request: async () => new Response(null, { status: 403 }),
+    request,
     requestHandler: { async handle(request) {
       events.push(request.method)
       if (request.method === 'PUT') {
@@ -193,6 +195,10 @@ test('real Workerd pages cross the Node client and seal through the create-only 
       }, body: Readable.from([object.bytes]) } }
     } },
   }
+  const incompleteEnvironment = { ...options.environment, OVELLE_BACKUP_CAPTURE_TOKEN: undefined }
+  await assert.rejects(runScheduledBackup(directory, fixtureDay, { ...options, environment: incompleteEnvironment }),
+    /fixed HTTPS origin and backup service credential/)
+  assert.deepEqual(events, [])
   const result = await runScheduledBackup(directory, fixtureDay, options)
   assert.deepEqual(events.slice(-3), [recoveryCaptureRoutes.final, 'PUT', 'GET'])
   assert.equal(result.rows.volunteer_document_versions, 1)

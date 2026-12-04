@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { addAbortSignal } from 'node:stream'
 import { pathToFileURL } from 'node:url'
 import { backupOverhead } from './organization-backup-envelope.mjs'
+import { createRecoveryHttpSource } from './organization-recovery-http-source.mjs'
 import { requireBackupDay } from './organization-recovery-source.mjs'
 import { sealPagedRecoveryArchive, sealRecoveryArchive } from './recover-organization.mjs'
 
@@ -128,9 +129,12 @@ export async function runScheduledBackup(workDir, day, {
   const profile = requireProfile(environment)
   const { organizationId, ownerAccountId, keySha256 } = profile
   const recipient = { organizationId, ownerAccountId, keySha256, publicKeyFile: 'recipient.pem' }
-  const archive = source === undefined
+  const { OVELLE_BACKUP_CAPTURE_ORIGIN: origin, OVELLE_BACKUP_CAPTURE_TOKEN: token } = environment
+  const captureSource = source === undefined && (origin !== undefined || token !== undefined)
+    ? createRecoveryHttpSource({ origin, token, fetcher: request }) : source
+  const archive = captureSource === undefined
     ? sealRecoveryArchive(workDir, { ...recipient, databaseFile: `source-${day}.sqlite`, scheduledDay: day })
-    : await sealPagedRecoveryArchive(workDir, { ...recipient, source })
+    : await sealPagedRecoveryArchive(workDir, { ...recipient, source: captureSource })
   const scope = sha256(JSON.stringify([organizationId, ownerAccountId, keySha256]))
   const key = `organization-recovery/v1/${scope}/${day}.ovelle`
   await checkAnonymousDenial(request, profile, key)
@@ -151,9 +155,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
 
 Use Node 22.16+ with --experimental-sqlite. Use recover-organization.mjs
 prepare-backup-source to create source-YYYY-MM-DD.sqlite from an approved
-detached database. Keep the dated source and recipient.pem in a dedicated
-private writer directory. Retries use
-the same date and source. The writer needs only the RSA-3072 public key.
+detached database, or set OVELLE_BACKUP_CAPTURE_ORIGIN and
+OVELLE_BACKUP_CAPTURE_TOKEN for the enrolled hosted source. Keep recipient.pem
+in a private writer directory. Retries use the same date and source. The writer
+needs only the RSA-3072 public key.
 
 Set OVELLE_BACKUP_ORGANIZATION, OVELLE_BACKUP_OWNER, and
 OVELLE_BACKUP_PUBLIC_KEY_SHA256 (SHA-256 of recipient.pem). Set
