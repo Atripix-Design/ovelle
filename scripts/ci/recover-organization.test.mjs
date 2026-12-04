@@ -5,8 +5,10 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { Readable } from 'node:stream'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { runScheduledBackup } from '../run-scheduled-backup.mjs'
 
 const command = fileURLToPath(new URL('../recover-organization.mjs', import.meta.url))
 const migrations = new URL('../../migrations/', import.meta.url)
@@ -232,4 +234,169 @@ test('encrypted retention requires only a public key and restores from a separat
     assert.deepEqual(rows.map(row => row.created_at), [2, null])
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
   } finally { db.close() }
+})
+
+const snapshotDay = '2026-12-03'
+
+function scheduledFixture(t) {
+  const existing = fixture(t)
+  const { dir } = existing
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', {
+    modulusLength: 3072,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  })
+  const backupDir = mkdtempSync(join(tmpdir(), 'ovelle-schedule-writer-'))
+  t.after(() => rmSync(backupDir, { force: true, recursive: true }))
+  writeFileSync(join(backupDir, 'recipient.pem'), publicKey, { mode: 0o600 })
+  writeFileSync(join(backupDir, `source-${snapshotDay}.sqlite`), readFileSync(join(dir, 'source.sqlite')), { mode: 0o600 })
+  const environment = {
+    OVELLE_BACKUP_ORGANIZATION: 'food-bank', OVELLE_BACKUP_OWNER: 'owner',
+    OVELLE_BACKUP_PUBLIC_KEY_SHA256: hash(publicKey), OVELLE_BACKUP_R2_ACCOUNT_ID: 'a'.repeat(32),
+    OVELLE_BACKUP_R2_BUCKET: 'ovelle-backup-fixture', OVELLE_BACKUP_R2_MANAGED_HOST: `pub-${'b'.repeat(32)}.r2.dev`,
+    OVELLE_BACKUP_R2_ACCESS_KEY_ID: 'fixture-access-key', OVELLE_BACKUP_R2_SECRET_ACCESS_KEY: 'fixture-secret-key',
+  }
+  return { ...existing, backupDir, environment, privateKey }
+}
+
+function s3Fixture() {
+  const objects = new Map()
+  const attempts = []
+  const privacyChecks = []
+  let lostResponse = false
+  const failure = (statusCode, code) => ({ response: {
+    statusCode, headers: { 'content-type': 'application/xml' }, body: Readable.from([`<Error><Code>${code}</Code></Error>`]),
+  } })
+  return {
+    objects, attempts, privacyChecks,
+    loseNextWriteResponse: () => { lostResponse = true },
+    request: async (url, options) => {
+      assert.equal(options.redirect, 'error')
+      privacyChecks.push(new URL(url).hostname)
+      return url.includes('.r2.dev/') ? new Response(null, { status: 403 }) :
+        new Response('<Code>InvalidArgument</Code><Message>Authorization</Message>', { status: 400 })
+    },
+    requestHandler: { async handle(request) {
+      assert.equal(request.protocol, 'https:')
+      assert.equal(request.hostname, `${'a'.repeat(32)}.r2.cloudflarestorage.com`)
+      assert.match(request.path, /^\/ovelle-backup-fixture\/organization-recovery\/v1\/[a-f0-9]{64}\/2026-12-03\.ovelle$/)
+      assert.match(request.headers.authorization, /^AWS4-HMAC-SHA256 Credential=fixture-access-key\//)
+      assert.equal(JSON.stringify(request.headers).includes('fixture-secret-key'), false)
+      attempts.push(request.method)
+      const existing = objects.get(request.path)
+      if (request.method === 'PUT') {
+        assert.equal(request.headers['if-none-match'], '*')
+        if (existing) return failure(412, 'PreconditionFailed')
+        const bytes = Buffer.from(request.body)
+        objects.set(request.path, { bytes, metadata: {
+          'x-amz-meta-snapshot-sha256': request.headers['x-amz-meta-snapshot-sha256'],
+          'x-amz-meta-encrypted-sha256': request.headers['x-amz-meta-encrypted-sha256'],
+        } })
+        if (lostResponse) {
+          lostResponse = false
+          throw new Error('Fixture connection dropped after commit.')
+        }
+        return { response: { statusCode: 200, headers: {} } }
+      }
+      assert.equal(request.method, 'GET')
+      if (!existing) return failure(404, 'NoSuchKey')
+      return { response: { statusCode: 200, headers: {
+        'content-length': String(existing.bytes.length), ...existing.metadata,
+      }, body: Readable.from([existing.bytes]) } }
+    } },
+  }
+}
+
+test('scheduled encrypted backup verifies lost responses, concurrent retries and independent offline restoration', async t => {
+  const { dir, backupDir, environment, privateKey, run, database } = scheduledFixture(t)
+  const storage = s3Fixture()
+  const options = { environment, ...storage }
+  storage.loseNextWriteResponse()
+  const [first, concurrent] = await Promise.all([
+    runScheduledBackup(backupDir, snapshotDay, options),
+    runScheduledBackup(backupDir, snapshotDay, options),
+  ])
+  const retry = await runScheduledBackup(backupDir, snapshotDay, options)
+  assert.equal(storage.objects.size, 1)
+  assert.deepEqual(storage.attempts.toSorted(), ['GET', 'GET', 'GET', 'PUT', 'PUT', 'PUT'])
+  assert.deepEqual(first, concurrent)
+  assert.deepEqual(first, retry)
+  assert.equal(retry.reused, true)
+  assert.equal(Object.values(retry.rows).reduce((sum, count) => sum + count, 0), 9)
+  assert.equal(retry.rows.volunteer_document_versions, 2)
+  assert.equal(retry.rows.volunteer_document_acknowledgements, 1)
+  assert.equal(storage.privacyChecks.length, 12)
+  assert.deepEqual(readdirSync(backupDir).sort(), ['recipient.pem', `source-${snapshotDay}.sqlite`])
+
+  const [object] = storage.objects.values()
+  assert.equal(hash(object.bytes), retry.encryptedSha256)
+  for (const value of ['Fictional Volunteer', firstPdf, secondPdf]) assert.equal(object.bytes.includes(value), false)
+  writeFileSync(join(dir, 'scheduled.ovelle'), object.bytes, { mode: 0o600 })
+  writeFileSync(join(dir, 'private.pem'), privateKey, { mode: 0o600 })
+  run('unlock-backup', 'scheduled.ovelle', ['private.pem'])
+  const archive = readFileSync(join(dir, 'backup.json'), 'utf8')
+  for (const value of ['private-owner@example.test', 'Another Organization Only', 'Private Gift', 'old-event', 'd'.repeat(64), 'e'.repeat(64)]) {
+    assert.equal(archive.includes(value), false)
+  }
+  const preview = run('preview', 'target.sqlite')
+  assert.equal(preview.ready, true)
+  assert.equal(run('restore', 'target.sqlite', ['recovered.sqlite', preview.planSha256]).inserts, 9)
+  database('recovered.sqlite', db => {
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
+    const docs = db.prepare(`SELECT version_number, content, a.created_at
+      FROM volunteer_document_versions v LEFT JOIN volunteer_document_acknowledgements a ON a.version_id=v.id
+      ORDER BY version_number`).all()
+    assert.deepEqual(docs.map(row => hash(row.content)), [hash(firstPdf), hash(secondPdf)])
+    assert.deepEqual(docs.map(row => row.created_at), [2, null])
+    assert.equal(db.prepare("SELECT count(*) AS count FROM volunteer_email_outbox WHERE event_key='old-event'").get().count, 0)
+  })
+})
+
+test('scheduled backup refuses missing configuration, unsafe sources or public destinations before upload', async t => {
+  const { backupDir, environment } = scheduledFixture(t)
+  const forbidRequest = () => assert.fail('Rejected backup reached the network.')
+  const options = { environment, request: forbidRequest, requestHandler: { handle: forbidRequest } }
+  await assert.rejects(runScheduledBackup(backupDir, '2026-02-30', options), /valid UTC snapshot date/)
+  await assert.rejects(runScheduledBackup(backupDir, snapshotDay, { ...options, environment: {} }), /configured organization/i)
+  await assert.rejects(runScheduledBackup(backupDir, snapshotDay, {
+    ...options, environment: { ...environment, OVELLE_BACKUP_R2_BUCKET: 'ovelle-storage-production' },
+  }), /private R2 bucket/)
+  await assert.rejects(runScheduledBackup(backupDir, snapshotDay, {
+    ...options, environment: { ...environment, OVELLE_BACKUP_R2_SECRET_ACCESS_KEY: '' },
+  }), /bucket-only credentials/)
+  await assert.rejects(runScheduledBackup(backupDir, snapshotDay, {
+    ...options, environment: { ...environment, OVELLE_BACKUP_OWNER: 'other-owner' },
+  }), /organization and active owner/)
+  await assert.rejects(runScheduledBackup(backupDir, snapshotDay, {
+    ...options, environment: { ...environment, OVELLE_BACKUP_PUBLIC_KEY_SHA256: 'f'.repeat(64) },
+  }), /pinned file digest/)
+  const sidecar = join(backupDir, `source-${snapshotDay}.sqlite-wal`)
+  writeFileSync(sidecar, 'fixture sidecar', { mode: 0o600 })
+  await assert.rejects(runScheduledBackup(backupDir, snapshotDay, options), /detached source/)
+  rmSync(sidecar)
+  await assert.rejects(runScheduledBackup(backupDir, snapshotDay, {
+    ...options, request: async () => new Response(null, { status: 200 }),
+  }), /did not deny anonymous/)
+  assert.deepEqual(readdirSync(backupDir).sort(), ['recipient.pem', `source-${snapshotDay}.sqlite`])
+})
+
+test('scheduled backup preserves the first retained object and detects mismatched or tampered readback', async t => {
+  const { backupDir, environment } = scheduledFixture(t)
+  const storage = s3Fixture()
+  const options = { environment, ...storage }
+  assert.equal((await runScheduledBackup(backupDir, snapshotDay, options)).reused, false)
+  const [object] = storage.objects.values()
+  const before = hash(object.bytes)
+  const db = new DatabaseSync(join(backupDir, `source-${snapshotDay}.sqlite`))
+  try {
+    db.exec("UPDATE programs SET name='Changed source' WHERE id='pantry'")
+    await assert.rejects(runScheduledBackup(backupDir, snapshotDay, options), /differs from the scheduled snapshot/)
+    assert.equal(hash(object.bytes), before)
+    db.exec("UPDATE programs SET name='Pantry' WHERE id='pantry'")
+  } finally {
+    db.close()
+  }
+  object.bytes[object.bytes.length - 1] ^= 1
+  await assert.rejects(runScheduledBackup(backupDir, snapshotDay, options), /encrypted readback integrity/)
+  assert.equal(storage.objects.size, 1)
 })

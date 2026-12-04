@@ -293,6 +293,34 @@ function readKey(directory, filename) {
   return readPrivateFile(member(directory, filename), 8 * 1024)
 }
 
+/** Seal in memory so an unattended upload never writes a plaintext archive. */
+export function sealRecoveryArchive(workDir, { databaseFile, organizationId, ownerAccountId, publicKeyFile, keySha256 }) {
+  const directory = privateDirectory(workDir)
+  const sourcePath = member(directory, databaseFile)
+  const publicKey = readKey(directory, publicKeyFile)
+  if (keySha256 !== undefined) {
+    if (sha256(publicKey) !== keySha256) throw new Error('Public recovery key does not match the pinned file digest.')
+    // Scheduled snapshots must be detached. No accompanying SQLite file can
+    // silently provide a different view than the dated input file.
+    if (['-wal', '-shm', '-journal'].some(suffix => lstatSync(sourcePath + suffix, { throwIfNoEntry: false }))) {
+      throw new Error('Scheduled backup requires a detached source without SQLite sidecars.')
+    }
+  }
+  const archived = createArchive(sourcePath, organizationId, ownerAccountId)
+  const bytes = archiveBytes(archived)
+  try {
+    const sealed = sealOrganizationBackup(bytes, publicKey)
+    const receipt = { ...archiveSummary(archived), encryptedSha256: sha256(sealed), encryptedBytes: sealed.length }
+    // Retries compare the selected records independently of the actual
+    // capture timestamp and randomized envelope encryption.
+    const snapshotSha256 = keySha256 === undefined ? undefined :
+      digest([archived.data.format, organizationId, ownerAccountId, archived.data.records])
+    return { sealed, receipt, snapshotSha256 }
+  } finally {
+    bytes.fill(0)
+  }
+}
+
 async function runRecoveryCommand([action, workDir, databaseFile, organizationId, ownerAccountId, snapshotFile, ...extra]) {
   if (!['export', 'preview', 'restore', 'backup', 'unlock-backup'].includes(action) || ![organizationId, ownerAccountId].every(id =>
     typeof id === 'string' && id.length > 0 && id.length <= 256 && !/\p{Cc}/u.test(id))) {
@@ -304,15 +332,14 @@ async function runRecoveryCommand([action, workDir, databaseFile, organizationId
   if (action === 'export' || action === 'backup') {
     const encrypted = action === 'backup'
     if (extra.length !== Number(encrypted)) throw new Error('An encrypted backup requires one public recovery recipient PEM.')
-    const archived = createArchive(sourcePath, organizationId, ownerAccountId)
-    const bytes = archiveBytes(archived)
-    if (!encrypted) {
-      writePrivateFile(snapshotPath, bytes)
-      return archiveSummary(archived)
+    if (encrypted) {
+      const { sealed, receipt } = sealRecoveryArchive(directory, { databaseFile, organizationId, ownerAccountId, publicKeyFile: extra[0] })
+      writePrivateFile(snapshotPath, sealed)
+      return receipt
     }
-    const sealed = sealOrganizationBackup(bytes, readKey(directory, extra[0]))
-    writePrivateFile(snapshotPath, sealed)
-    return { ...archiveSummary(archived), encryptedSha256: sha256(sealed), encryptedBytes: sealed.length }
+    const archived = createArchive(sourcePath, organizationId, ownerAccountId)
+    writePrivateFile(snapshotPath, archiveBytes(archived))
+    return archiveSummary(archived)
   }
   if (action === 'unlock-backup') {
     if (extra.length !== 1) throw new Error('Unlocking a backup requires one private recovery recipient PEM.')
@@ -370,9 +397,8 @@ plan hash to create a new database. The original target is the recovery point.
 Encrypted backup uses a separate RSA-3072 recipient in PEM format. Retain only
 the encrypted file. Store and use the private recovery key separately from backup
 execution. Unlock only in a private recovery workspace, then preview and restore.
-A development schedule needs a protected runner with read-only source access and
-a bucket-scoped object writer. Keep the schedule disabled until the private bucket
-and an independent restore have both been verified.
+Use run-scheduled-backup.mjs for a daily detached source and a protected private
+R2 destination. Verify an independent restore before enabling recurring runs.
 
 Keep the recovered copy detached while reviewing it. This script uses no provider
 credentials, makes no network requests, and cannot switch application storage.`)

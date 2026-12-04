@@ -4,6 +4,7 @@ import { issueSession, type IssuedSession } from '../../../src/cloudflare/stage0
 import { createStage0Backend } from '../../../src/cloudflare/stage0/backend'
 import { loadStage0Config } from '../../../src/cloudflare/stage0/config'
 import { runVolunteerEmailDelivery, volunteerEmailRuntime } from '../../../src/cloudflare/stage0/volunteer/placement-email-delivery'
+import { queuePlacementReminders } from '../../../src/cloudflare/stage0/volunteer/placement-email-events'
 import { databaseFixture } from './database'
 
 let f: Awaited<ReturnType<typeof databaseFixture>>
@@ -204,6 +205,108 @@ it('retries a definite rate rejection and preserves uncertain claims and opt-out
   await runVolunteerEmailDelivery(f.db, send, f.ctx.clock.now)
   expect(attempts).toHaveLength(3)
   expect(await (await call(preferences, other)).json()).toMatchObject({ activity: [{ state: 'unknown' }] })
+})
+
+function captureOperationalMail() {
+  const messages: { subject: string; text: string; to: { email: string } }[] = []
+  const send = volunteerEmailRuntime({ ...bindings, VOLUNTEER_EMAIL_ENABLED: 'true', AUTH_EMAIL: {
+    async send(message: typeof messages[number]) { messages.push(message); return { messageId: `<operations-${messages.length}@example.test>` } },
+  } }, 'development')!
+  return { messages, run: () => runVolunteerEmailDelivery(f.db, send, f.ctx.clock.now) }
+}
+
+async function optInAfterAssignment(actor: IssuedSession, token: string) {
+  expect((await call(`${portal}/invitation/accept`, actor, { token })).status).toBe(200)
+  expect((await call(`${portal}/email-preferences`, actor, { enabled: true })).status).toBe(200)
+}
+
+async function placeReminderShift() {
+  const start = f.ctx.clock.now() + 26 * hour
+  await f.execute("UPDATE volunteer_occurrences SET starts_at=?,ends_at=? WHERE id='shift'", start, start + hour).run()
+  await optInAfterAssignment(volunteer, await invite('p1', 'b@example.test'))
+  return start
+}
+
+it('queues one opted-in placement reminder when due and skips late consent', async () => {
+  const start = await placeReminderShift()
+  const now = f.ctx.clock.now()
+  await f.db.batch([
+    f.execute("INSERT INTO volunteer_occurrences VALUES('second','org-a','a1','ax','Garden setup',?,?,1,'published')", start, start + hour),
+    f.execute("INSERT INTO volunteer_role_requirements VALUES('org-a','second','pack','Packer',1)"),
+    f.execute("INSERT INTO volunteer_readiness VALUES('org-a','second','pack','p2','ready','a',?)", now),
+  ])
+  const second = await invite('p2', 'c@example.test', 'second')
+  expect((await call(`${portal}/invitation/accept`, other, { token: second })).status).toBe(200)
+  const { messages, run } = captureOperationalMail()
+  await run()
+  expect(messages).toEqual([])
+
+  f.advance(2 * hour + 1)
+  expect((await call(`${portal}/email-preferences`, other, { enabled: true })).status).toBe(200)
+  await queuePlacementReminders(f.db, f.ctx.clock.now(), 12)
+  expect(await f.execute("SELECT kind FROM volunteer_scheduled_email_outbox").all()).toMatchObject({ results: [{ kind: 'shift_reminder' }] })
+  expect(await f.execute(`SELECT id FROM volunteer_email_outbox WHERE state IN ('queued','retry') AND next_attempt_at<=?
+    ORDER BY next_attempt_at,id LIMIT 12`, f.ctx.clock.now()).all()).toMatchObject({ results: [] })
+  await Promise.all([run(), run()])
+  await run()
+  expect(messages).toHaveLength(1)
+  expect(messages[0]).toMatchObject({
+    to: { email: 'b@example.test' }, subject: 'Volunteer shift reminder',
+    text: expect.stringContaining(`Scheduled start (UTC): ${new Date(start).toISOString()}`),
+  })
+  expect(messages[0].text).toContain('https://dev.ovelle.org/volunteer')
+  expect(await (await call(`${portal}/email-preferences`, other)).json()).toMatchObject({ enabled: true, activity: [] })
+  expect(await (await call(`${portal}/email-preferences`, volunteer)).json()).toMatchObject({
+    activity: [{ kind: 'shift_reminder', state: 'accepted' }],
+  })
+})
+
+it('skips a queued reminder when the shift changes after the original due time', async () => {
+  const start = await placeReminderShift()
+  f.advance(2 * hour)
+  await queuePlacementReminders(f.db, f.ctx.clock.now(), 12)
+  f.advance(60_000)
+  const changes = {
+    ...scope, title: 'Food distribution updated', startsAt: start, endsAt: start + hour, capacity: 1,
+    expectedTitle: 'Food distribution', expectedStartsAt: start, expectedEndsAt: start + hour, expectedCapacity: 1,
+  }
+  const edit = new Request(`${f.ctx.config.origin}/api/v1/native/organizations/org-a/volunteer-occurrences/shift`, {
+    method: 'PATCH', headers: {
+      Authorization: `Bearer ${coordinator.token}`, 'Content-Type': 'application/json', 'Idempotency-Key': 'reminder-move-test',
+    }, body: JSON.stringify(changes),
+  })
+  expect((await backend.fetch(edit, '192.0.2.1')).status).toBe(200)
+  const { messages, run } = captureOperationalMail()
+  await run()
+  await run()
+  expect(messages.map(message => message.subject)).toEqual(['Volunteer shift updated'])
+  expect(messages[0].text).toContain('Food distribution updated')
+  expect(await f.execute("SELECT event_key,state FROM volunteer_scheduled_email_outbox WHERE kind='shift_reminder'").all()).toMatchObject({
+    results: [{ event_key: '0', state: 'skipped' }],
+  })
+})
+
+it('skips a queued reminder after cancellation while sending the cancellation notice', async () => {
+  await placeReminderShift()
+  f.advance(2 * hour)
+  await queuePlacementReminders(f.db, f.ctx.clock.now(), 12)
+  const assignment = await f.execute("SELECT id FROM volunteer_assignments WHERE occurrence_id='shift'").first('id')
+  expect((await call(`${org}/volunteer-assignments/${assignment}/cancel`, coordinator, { ...scope, reason: 'Private cancellation reason' })).status).toBe(200)
+  const { messages, run } = captureOperationalMail()
+  await run()
+  await run()
+  expect(messages.map(message => message.subject)).toEqual(['Volunteer shift canceled'])
+  expect(messages[0].text).not.toContain('Private cancellation reason')
+  expect(await f.execute("SELECT state FROM volunteer_scheduled_email_outbox WHERE kind='shift_reminder'").first('state')).toBe('skipped')
+})
+
+it('does not accumulate missed reminders after the scheduled catch-up window', async () => {
+  await placeReminderShift()
+  f.advance(3 * hour + 1)
+  const { messages, run } = captureOperationalMail()
+  await run()
+  expect(messages).toHaveLength(0)
+  expect(await f.execute("SELECT count(*) AS n FROM volunteer_scheduled_email_outbox WHERE kind='shift_reminder'").first('n')).toBe(0)
 })
 
 it('confirms one placement, permits only its volunteer to submit hours, and shows the staff approval', async () => {
@@ -680,6 +783,72 @@ async function replacementLink(offerId: string) {
   const { url } = await response.json() as { url: string }
   return new URL(url).hash.slice(1)
 }
+
+it('sends one signed-in waitlist link and reuses confirmation when a replacement accepts', async () => {
+  const { offerId, originalAssignment } = await replacementHold()
+  const originalManualToken = await replacementLink(offerId)
+  expect(await f.execute("SELECT count(*) AS n FROM volunteer_scheduled_email_outbox WHERE kind='waitlist_offer'").first('n')).toBe(0)
+  expect((await call(`${portal}/email-preferences`, volunteer, { enabled: true })).status).toBe(200)
+  const manualToken = await replacementLink(offerId)
+  expect(await f.execute("SELECT kind FROM volunteer_scheduled_email_outbox").all()).toMatchObject({ results: [{ kind: 'waitlist_offer' }] })
+  expect(await f.execute(`SELECT id FROM volunteer_email_outbox WHERE state IN ('queued','retry') AND next_attempt_at<=?
+    ORDER BY next_attempt_at,id LIMIT 12`, f.ctx.clock.now()).all()).toMatchObject({ results: [] })
+  const { messages, run } = captureOperationalMail()
+  await Promise.all([run(), run()])
+  expect(messages).toHaveLength(1)
+  expect(messages[0]).toMatchObject({
+    to: { email: 'b@example.test' }, subject: 'Volunteer waitlist offer',
+    text: expect.stringContaining(`Offer expires (UTC): ${new Date(f.ctx.clock.now() + hour / 2).toISOString()}`),
+  })
+  const reference = messages[0].text.match(/https:\/\/dev\.ovelle\.org\/volunteer#([A-Za-z0-9_-]{43})$/)?.[1]
+  expect(reference).toBeTruthy()
+  expect(reference).not.toBe(originalManualToken)
+  expect(reference).not.toBe(manualToken)
+  expect((await call(`${portal}/invitation/preview`, other, { token: reference })).status).toBe(404)
+  expect((await call(`${portal}/invitation/accept`, other, { token: reference })).status).toBe(404)
+  expect((await call(`${portal}/invitation/accept`, volunteer, { token: reference }, false)).status).toBe(403)
+
+  await replacementLink(offerId)
+  await run()
+  expect(messages).toHaveLength(1)
+  expect((await call(`${portal}/invitation/preview`, volunteer, { token: manualToken })).status).toBe(404)
+  expect(await (await call(`${portal}/invitation/preview`, volunteer, { token: reference })).json()).toMatchObject({ replacement: true, accepted: false })
+  const accepted = await Promise.all([
+    call(`${portal}/invitation/accept`, volunteer, { token: reference }),
+    call(`${portal}/invitation/accept`, volunteer, { token: reference }),
+  ])
+  expect(accepted.map(response => response.status)).toEqual([200, 200])
+  await run()
+  expect(messages.map(message => message.subject)).toEqual(['Volunteer waitlist offer', 'Volunteer shift confirmed'])
+  const { activity } = await (await call(`${portal}/email-preferences`, volunteer)).json() as {
+    activity: { id: number; state: string }[]
+  }
+  expect(activity).toHaveLength(2)
+  expect(new Set(activity.map(item => item.id)).size).toBe(2)
+  expect(activity.every(item => item.state === 'accepted')).toBe(true)
+  expect(await f.execute("SELECT status FROM volunteer_assignments WHERE id=?", originalAssignment).first('status')).toBe('canceled')
+  expect(await (await call(`${portal}/email-preferences`, other)).json()).toMatchObject({ enabled: false, activity: [] })
+})
+
+it('does not deliver a withdrawn or opted-out waitlist offer', async () => {
+  const { offerId } = await replacementHold()
+  expect((await call(`${portal}/email-preferences`, volunteer, { enabled: true })).status).toBe(200)
+  await replacementLink(offerId)
+  expect((await call(`${org}/volunteer-offers/${offerId}/withdraw`, coordinator, { ...scope, reason: 'Private reason' })).status).toBe(200)
+  const { messages, run } = captureOperationalMail()
+  await run()
+  expect(await f.execute("SELECT state FROM volunteer_scheduled_email_outbox WHERE event_key=?", offerId).first('state')).toBe('skipped')
+
+  const next = await f.execute("SELECT id FROM volunteer_waitlist WHERE occurrence_id='shift'").first('id')
+  const offer = await call(`${org}/volunteer-waitlist/${next}/offers`, coordinator, { ...scope, expiresAt: f.ctx.clock.now() + hour / 2 })
+  expect(offer.status).toBe(201)
+  const nextOffer = (await offer.json() as { id: string }).id
+  await replacementLink(nextOffer)
+  expect((await call(`${portal}/email-preferences`, volunteer, { enabled: false })).status).toBe(200)
+  await run()
+  expect(messages).toHaveLength(0)
+  expect(await f.execute("SELECT state FROM volunteer_scheduled_email_outbox WHERE event_key=?", nextOffer).first('state')).toBe('skipped')
+})
 
 it('accepts a replacement hold exactly once in the verified browser and preserves the prior cancellation', async () => {
   const { offerId, originalAssignment } = await replacementHold()

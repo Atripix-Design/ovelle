@@ -274,6 +274,7 @@ test('deployment mail bindings isolate account and download senders by environme
   assert.equal(config.env.production.vars.AUTH_RP_ID, 'ovelle.org')
   assert.equal(config.env.production.vars.AUTH_PASSWORD_ENABLED, 'true')
   assert.equal(config.env.development.vars.VOLUNTEER_EMAIL_ENABLED, 'true')
+  assert.equal(config.env.development.vars.VOLUNTEER_RECOGNITION_ENABLED, 'true')
   assert.deepEqual(config.env.development.triggers.crons, ['*/5 * * * *'])
   assert.deepEqual(config.env.development.ai, { binding: 'REPORT_AI' })
   assert.ok(config.env.development.ratelimits.some(binding => binding.name === 'REPORT_AI_RATE_LIMIT'))

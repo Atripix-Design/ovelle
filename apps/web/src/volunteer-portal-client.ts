@@ -62,7 +62,7 @@ export type VolunteerEmailPreference = {
   enabled: boolean
   activity: {
     id: number
-    kind: 'shift_confirmed' | 'shift_changed' | 'shift_canceled' | 'hours_approved' | 'hours_adjusted' | 'hours_clarification' | 'hours_declined'
+    kind: 'shift_confirmed' | 'shift_changed' | 'shift_canceled' | 'shift_reminder' | 'waitlist_offer' | 'hours_approved' | 'hours_adjusted' | 'hours_clarification' | 'hours_declined'
     title: string
     state: 'queued' | 'sending' | 'retry' | 'accepted' | 'failed' | 'unknown' | 'skipped'
     occurredAt: number
