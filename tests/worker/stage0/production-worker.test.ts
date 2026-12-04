@@ -46,6 +46,29 @@ it('does not expose unreviewed routes or invalid password and provider configura
   expect((await worker.fetch(request('/api/v1/native/me', edge), env)).status).toBe(401)
 })
 
+it('enables Stripe only with complete live-mode production configuration', async () => {
+  const f=await databaseFixture(),env=environment(f.db);f.ctx.clock.now=Date.now
+  const owner=await issueSession(f.ctx,{accountId:'a',method:'passkey'},'desktop')
+  const edge={edge:true,ip:'192.0.2.9',authorization:`Bearer ${owner.token}`}
+  const path='/api/v1/native/organizations/org-a/giving/connections/stripe/status'
+  const key=btoa(String.fromCharCode(...new Uint8Array(32).fill(8))).replaceAll('=','').replaceAll('+','-').replaceAll('/','_')
+  const live={...env,GIVING_STRIPE_ENABLED:'true',GIVING_STRIPE_CLIENT_ID:'ca_fixture',GIVING_STRIPE_DEVELOPER_KEY:'rk_live_fixture',GIVING_STRIPE_INSTALL_LINK:'https://marketplace.stripe.com/oauth/v2/authorize?client_id=ca_fixture',GIVING_STRIPE_VAULT_KEY:key,GIVING_STRIPE_KEY_VERSION:'v1'}
+  expect((await worker.fetch(request(path,edge),env)).status).toBe(404)
+  expect((await worker.fetch(request(path,edge),{...live,GIVING_STRIPE_DEVELOPER_KEY:'rk_test_fixture'})).status).toBe(503)
+  expect((await worker.fetch(request(path,{edge:true,ip:'192.0.2.9'}),live)).status).toBe(401)
+  const result=await worker.fetch(request(path,edge),live)
+  expect(result.status).toBe(200)
+  expect(await result.json()).toEqual({authorization:'not_authorized'})
+  const start=new Request(`${origin}/api/v1/native/organizations/org-a/giving/connections/stripe/start`,{method:'POST',headers:{'CF-Connecting-IP':'192.0.2.9',Authorization:`Bearer ${owner.token}`,'Content-Type':'application/json'},body:'{}'})
+  Object.defineProperty(start,'cf',{value:{colo:'TST'}})
+  const started=await worker.fetch(start as Parameters<typeof worker.fetch>[0],live)
+  expect(started.status).toBe(200)
+  const authorization=new URL((await started.json() as {url:string}).url)
+  expect(authorization.origin).toBe('https://marketplace.stripe.com')
+  expect(authorization.searchParams.get('redirect_uri')).toBe(`${origin}/api/v1/giving/connections/stripe/callback`)
+  expect(authorization.searchParams.get('state')).toMatch(/^[A-Za-z0-9_-]{43}$/)
+})
+
 it('resolves production native access against current database authorization', async () => {
   const f = await databaseFixture(), env = environment(f.db)
   f.ctx.clock.now = Date.now

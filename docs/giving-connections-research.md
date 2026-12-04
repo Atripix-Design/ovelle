@@ -106,9 +106,18 @@ The development Stripe adapter remains off unless `GIVING_STRIPE_ENABLED` is
 `GIVING_STRIPE_KEY_VERSION` bindings are present. The install link must come
 from the registered app's Stripe test dashboard and the registered callback is
 `https://dev.ovelle.org/api/v1/giving/connections/stripe/callback`. The vault
-key must be independent of the authentication and Square keys. Actual test-link
-shape, required read permissions, Stripe app review, provider-side removal,
-recovery, and live data still need verification before enabling this configuration.
+key must be independent of the authentication and Square keys. The registered
+sandbox app supplies a channel-specific test link; an end-to-end authorization
+and the required read permissions still need provider verification. App review,
+provider-side removal, recovery, and live data also require verification.
+
+The same adapter supports a separately configured production environment, but
+remains disabled without explicit production bindings. Production must use a
+live-mode developer key, an install link for the live Stripe App, its own vault
+key and `https://ovelle.org/api/v1/giving/connections/stripe/callback` registered
+with that app. A sandbox app or sandbox key cannot authorize live accounts. An
+OAuth grant alone does not prove that payment, refund and dispute reads work;
+verify these with the registered app before reporting a live connection ready.
 
 JustGiving staging remains off unless `GIVING_JUSTGIVING_ENABLED` is `true` and
 trusted `GIVING_JUSTGIVING_CLIENT_ID`, `GIVING_JUSTGIVING_CLIENT_SECRET`,

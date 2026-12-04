@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { databaseFixture } from './database'
 import { issueSession } from '../../../src/cloudflare/stage0/auth/sessions'
 import { handleStripeRequest } from '../../../src/cloudflare/stage0/giving/stripe-routes'
-import { developmentStripeRuntime } from '../../../src/cloudflare/stage0/giving/stripe-runtime'
+import { stripeRuntime } from '../../../src/cloudflare/stage0/giving/stripe-runtime'
 import type { StripeConnectionConfig } from '../../../src/cloudflare/stage0/giving/stripe-connection'
 
 const provider={clientId:'ca_fixture',developerKey:'rk_test_fixture',redirectUri:'https://dev.ovelle.org/api/v1/giving/connections/stripe/callback',livemode:false}
@@ -30,9 +30,14 @@ it('requires an owner, protects callback state, and does not claim data import',
 it('requires an explicit complete development registration and separate vault key',()=>{
   const key=btoa(String.fromCharCode(...new Uint8Array(32).fill(8))).replaceAll('=','').replaceAll('+','-').replaceAll('/','_')
   const bindings={APP_ENV:'development',GIVING_STRIPE_ENABLED:'true',GIVING_STRIPE_CLIENT_ID:'ca_fixture',GIVING_STRIPE_DEVELOPER_KEY:'rk_test_fixture',GIVING_STRIPE_INSTALL_LINK:config.installLink,GIVING_STRIPE_VAULT_KEY:key,GIVING_STRIPE_KEY_VERSION:'v1'}
-  expect(developmentStripeRuntime({APP_ENV:'development'})).toBeUndefined()
-  expect(developmentStripeRuntime(bindings)?.provider).toEqual(provider)
-  expect(()=>developmentStripeRuntime({...bindings,GIVING_SQUARE_VAULT_KEY:key})).toThrow('configuration')
-  expect(()=>developmentStripeRuntime({...bindings,APP_ENV:'production'})).toThrow('configuration')
-  expect(()=>developmentStripeRuntime({...bindings,GIVING_STRIPE_INSTALL_LINK:'https://evil.example/'})).toThrow('configuration')
+  expect(stripeRuntime({APP_ENV:'development'},'development')).toBeUndefined()
+  expect(stripeRuntime(bindings,'development')?.provider).toEqual(provider)
+  expect(()=>stripeRuntime({...bindings,GIVING_SQUARE_VAULT_KEY:key},'development')).toThrow('configuration')
+  expect(()=>stripeRuntime({...bindings,APP_ENV:'production'},'development')).toThrow('configuration')
+  expect(()=>stripeRuntime({...bindings,GIVING_STRIPE_INSTALL_LINK:'https://evil.example/'},'development')).toThrow('configuration')
+  const live={...bindings,APP_ENV:'production',GIVING_STRIPE_DEVELOPER_KEY:'rk_live_fixture'}
+  expect(stripeRuntime(live,'production')?.provider).toEqual({...provider,developerKey:'rk_live_fixture',redirectUri:'https://ovelle.org/api/v1/giving/connections/stripe/callback',livemode:true})
+  expect(()=>stripeRuntime({...live,GIVING_STRIPE_DEVELOPER_KEY:'rk_test_fixture'},'production')).toThrow('configuration')
+  expect(()=>stripeRuntime({...bindings,GIVING_STRIPE_DEVELOPER_KEY:'rk_live_fixture'},'development')).toThrow('configuration')
+  expect(()=>stripeRuntime({...live,GIVING_STRIPE_INSTALL_LINK:`${config.installLink}&redirect_uri=${encodeURIComponent(provider.redirectUri)}`},'production')).toThrow('configuration')
 })

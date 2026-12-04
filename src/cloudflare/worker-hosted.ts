@@ -4,7 +4,7 @@ import { createStage0Backend } from './stage0/backend'
 import { developmentPasswordRuntime, productionPasswordRuntime } from './stage0/auth/password/runtime'
 import { developmentSquareRuntime } from './stage0/giving/square-runtime'
 import { donorPath, donorRuntime } from './stage0/giving/donor-config'
-import { developmentStripeRuntime } from './stage0/giving/stripe-runtime'
+import { stripeRuntime } from './stage0/giving/stripe-runtime'
 import { developmentJustGivingRuntime } from './stage0/giving/justgiving-runtime'
 
 import { participationAssistantRuntime, reportExplanationRuntime } from './stage0/volunteer/report-explanation-runtime'
@@ -84,7 +84,7 @@ export function createHostedWorker(environment: 'development' | 'production', or
         // Production remains unbound until its key backup and rollout gates pass.
         const password = defer ? await (environment === 'development' ? developmentPasswordRuntime(env) : productionPasswordRuntime(env)) : undefined
         const square = environment === 'development' && url.pathname.includes('/giving/connections/square/') ? developmentSquareRuntime(env) : undefined
-        const stripe = environment === 'development' && url.pathname.includes('/giving/connections/stripe/') ? developmentStripeRuntime(env) : undefined
+        const stripe = url.pathname.includes('/giving/connections/stripe/') ? stripeRuntime(env, environment) : undefined
         const justGiving = environment === 'development' && url.pathname.includes('/giving/connections/justgiving/') ? developmentJustGivingRuntime(env) : undefined
         const donor = donorPath(url.pathname)
           ? donorRuntime(env, environment) : undefined

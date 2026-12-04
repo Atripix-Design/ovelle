@@ -13,6 +13,8 @@ it('accepts the Stripe sandbox test link while enforcing its callback and state'
   for(const bad of [link.replace('dev.ovelle.org','evil.example'),`${link}&state=forged`,`${link}&redirect_uri=${encodeURIComponent(config.redirectUri)}`,link.replace('marketplace.stripe.com','evil.example'),link.replace('chnlink_fixture123','chnlink_fixture%2Fbad')])
     expect(()=>stripeAuthorizationUrl(config,bad,'A'.repeat(43))).toThrow()
   expect(()=>stripeAuthorizationUrl({...config,livemode:true,developerKey:'sk_live_fixture',redirectUri:'https://ovelle.org/api/v1/giving/connections/stripe/callback'},link,'A'.repeat(43))).toThrow()
+  const live={...config,livemode:true,developerKey:'rk_live_fixture',redirectUri:'https://ovelle.org/api/v1/giving/connections/stripe/callback'}
+  expect(new URL(stripeAuthorizationUrl(live,link.replace(encodeURIComponent(config.redirectUri),encodeURIComponent(live.redirectUri)),'A'.repeat(43))).searchParams.get('redirect_uri')).toBe(live.redirectUri)
 })
 
 it('exchanges and rotates Stripe App tokens only on the fixed endpoint',async()=>{
