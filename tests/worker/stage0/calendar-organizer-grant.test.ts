@@ -109,7 +109,7 @@ async function flow(provider: 'google' | 'microsoft' = 'google') {
 it.each(['google', 'microsoft'] as const)('exchanges a %s code at the pinned endpoint and saves only encrypted pending credentials', async provider => {
   const attempt = await flow(provider)
   const receipt = await attempt.complete()
-  expect(receipt).toEqual({ grantId: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), expiresAt: f.ctx.clock.now() + 300_000 })
+  expect(receipt).toEqual({ grantId: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), expiresAt: f.ctx.clock.now() + 300_000, organizationId })
   expect(attempt.seen.filter(url => url === endpoints[provider])).toHaveLength(1)
   await expect(attempt.access(receipt.grantId)).resolves.toHaveProperty('calendars')
   const row = await f.execute('SELECT * FROM volunteer_calendar_pending_grants').first()

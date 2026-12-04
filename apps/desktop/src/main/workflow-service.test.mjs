@@ -16,6 +16,25 @@ test('uses the production account origin without opening development provider au
  assert.equal(calls[0],'https://ovelle.org/api/v1/native/organizations/org-a/giving/connections/square/start')
 })
 
+test('opens the exact owner calendar settings in a browser without forwarding native credentials',async()=>{
+ const calls=[],opened=[]
+ let reply=Response.json({available:true})
+ const service=createWorkflowService({origin:'https://ovelle.org',handoff:auth,openApproval:async()=>{},
+   openProvider:async url=>opened.push(url),fetcher:async (url,init)=>{calls.push({url:String(url),init});return reply.clone()}})
+ await service.signIn()
+ assert.deepEqual(await service.request({operation:'calendarSettingsAvailability',organizationId:'org-b'}),{available:true})
+ assert.deepEqual(opened,[])
+ assert.deepEqual(await service.request({operation:'openCalendarSettings',organizationId:'org-b'}),{opened:true})
+ assert.deepEqual(opened,['https://ovelle.org/account/calendar?organization=org-b'])
+ assert.equal(calls[0].url,'https://ovelle.org/api/v1/native/organizations/org-b/calendar-settings')
+ assert.equal(calls[0].init.method,'GET')
+ assert.equal(calls[0].init.headers.Authorization,`Bearer ${token}`)
+ await assert.rejects(service.request({operation:'openCalendarSettings',organizationId:'org-b',url:'https://evil.example'}),/Invalid/)
+ reply=Response.json({error:'not_found'},{status:404})
+ await assert.rejects(service.request({operation:'openCalendarSettings',organizationId:'org-b'}),/unavailable/)
+ assert.equal(opened.length,1)
+})
+
 test('opens only the fixed Square sandbox authorization URL outside the renderer',async()=>{
  const opened=[],url=new URL('https://connect.squareupsandbox.com/oauth2/authorize')
  for(const [key,value] of Object.entries({client_id:'sandbox-fixture',scope:'MERCHANT_PROFILE_READ PAYMENTS_READ',session:'false',state:'s'.repeat(43),redirect_uri:`${origin}/api/v1/giving/connections/square/callback`}))url.searchParams.set(key,value)

@@ -108,3 +108,14 @@
 .desktop-approval[data-approval-ready] .approval-ready-actions > .signin-cancel { justify-self:center; margin:4px 0 0; }
 
 .incident-facts { display:block; width:100%; resize:vertical; padding:8px; font:inherit; color:var(--ov-text-primary); background:var(--ov-surface-default); border:1px solid var(--ov-border-default); border-radius:8px; }
+
+/* Calendar setup follows the same account card while keeping provider names
+   and consent actions readable when the viewport is narrow. */
+.calendar-settings-page .desktop-approval-card { text-align:start; }
+.calendar-settings-page .desktop-approval-account { gap:12px; }
+.calendar-settings-page .desktop-approval-account :is(h2, h3, p) { margin:0; }
+.calendar-settings-page .desktop-approval-actions { display:grid; margin-top:4px; }
+.calendar-settings-page .ov-button,
+.calendar-invitation-action.ov-button { width:100%; max-width:none; height:auto; }
+.calendar-settings-page .ov-button > .ov-action-surface,
+.calendar-invitation-action.ov-button > .ov-action-surface { height:auto; min-height:44px; white-space:normal; }

@@ -178,7 +178,7 @@ export async function completeCalendarOrganizerOAuth(ctx: RequestContext, settin
     ON CONFLICT(state_digest) DO NOTHING RETURNING id`).bind(stateDigest, now, now - calendarOwnerPasskeyWindow, id, settings.vault.keyVersion,
     encrypted, expiresAt, linked.identityId, linked.identityVersion, linked.identityConnectionVersion).first()
   if (!saved) throw new Stage0Error('unauthenticated')
-  return { grantId: id, expiresAt }
+  return { grantId: id, expiresAt, organizationId: claim.organizationId }
 }
 
 type PendingGrant = Initiator & Identity & { ciphertext: string; stateDigest: string; expiresAt: number }

@@ -7,7 +7,7 @@ import { Stage0Error } from '../errors'
 import { boundedJsonBody } from '../http/body'
 import { readUniqueCookie } from '../http/cookies'
 import { applyPrivateResponseHeaders, authResponse } from '../http/response'
-import { getCalendarInvitationConsent, getCalendarOrganizerStatus, setCalendarInvitationConsent, setCalendarOrganizerEnabled } from './calendar-organizer'
+import { getCalendarInvitationConsent, getCalendarOrganizerStatus, listCalendarOrganizerOrganizations, setCalendarInvitationConsent, setCalendarOrganizerEnabled } from './calendar-organizer'
 import { beginCalendarOrganizerOAuth, completeCalendarOrganizerOAuth, listCalendarOrganizerChoices, selectCalendarOrganizer } from './calendar-organizer-oauth'
 import { calendarOrganizerRoute, type CalendarOrganizerRuntime } from './calendar-organizer-runtime'
 
@@ -38,7 +38,7 @@ export async function handleCalendarOrganizerRequest(ctx: RequestContext, reques
   const provider = 'provider' in route ? runtime.providers[route.provider] : undefined
   if ('provider' in route && !provider) return authResponse(ctx, { error: 'not_found' }, 404)
   const methods = route.action === 'consent' ? ['GET', 'POST']
-    : route.action === 'callback' || route.action === 'status' ? ['GET'] : ['POST']
+    : route.action === 'callback' || route.action === 'status' || route.action === 'directory' || route.action === 'native-entry' ? ['GET'] : ['POST']
   if (!methods.includes(request.method)) return authResponse(ctx, { error: 'method_not_allowed' }, 405, { Allow: methods.join(', ') })
   const verifyProvider = async () => {
     if (!provider) return
@@ -59,7 +59,8 @@ export async function handleCalendarOrganizerRequest(ctx: RequestContext, reques
       headers.append('Set-Cookie', cookie(ctx, 'binding', '', 0))
       headers.append('Set-Cookie', cookie(ctx, 'pending', outcome.grantId, Math.floor((outcome.expiresAt - ctx.clock.now()) / 1000)))
       applyPrivateResponseHeaders(headers, ctx.requestId)
-      return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><title>Ovelle calendar</title><main><h1>Calendar authorization saved</h1><p>Return to Ovelle to choose your calendar.</p></main>', { headers })
+      const organization = encodeURIComponent(outcome.organizationId)
+      return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><title>Ovelle calendar</title><main><h1>Calendar authorization saved</h1><p><a href="/account/calendar?organization=${organization}&amp;provider=${route.provider}">Choose a calendar in Ovelle</a></p></main></html>`, { headers })
     } catch {
       return authResponse(ctx, { error: 'calendar_authorization_failed' }, 400)
     }
@@ -67,10 +68,19 @@ export async function handleCalendarOrganizerRequest(ctx: RequestContext, reques
 
   try {
     if (url.search || url.hash) throw new Stage0Error('invalid_input')
-    const principal = await authenticateRequest(ctx, request, 'browser')
+    // The native route reports only whether the browser entry can be shown.
+    // Organizer state, preferences and OAuth still require browser auth.
+    const principal = await authenticateRequest(ctx, request, route.action === 'native-entry' ? 'desktop' : 'browser')
     await verifyProvider()
     const command = { ...ctx, principal, idempotencyKey: request.headers.get('Idempotency-Key') ?? '' }
+    if (route.action === 'directory') return authResponse(ctx, {
+      ...await listCalendarOrganizerOrganizations(command, runtime.organizations), providers: Object.keys(runtime.providers),
+    })
     const organizationId = route.organizationId
+    if (route.action === 'native-entry') {
+      const { organizations } = await listCalendarOrganizerOrganizations(command, new Set([organizationId]))
+      return organizations.length ? authResponse(ctx, { available: true }) : authResponse(ctx, { error: 'not_found' }, 404)
+    }
     if (route.action === 'status') return authResponse(ctx, await getCalendarOrganizerStatus(command, organizationId))
     if (route.action === 'consent' && request.method === 'GET') {
       return authResponse(ctx, await getCalendarInvitationConsent(command, organizationId))

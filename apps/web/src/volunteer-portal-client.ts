@@ -12,6 +12,7 @@ type Shift = {
 export type Invitation = Shift & { accepted: boolean; replacement?: true; offerDeadline?: number }
 export type Placement = Shift & {
   id: string
+  organizationId?: string
   assignmentStatus: 'confirmed'|'canceled'
   checkedInAt: number|null
   checkedOutAt: number|null
@@ -78,6 +79,17 @@ export function calendarSubscription() {
 export function changeCalendarSubscription(csrf: string, enabled: boolean) {
   return request<{ active: boolean; url?: string }>('/calendar-subscription', csrf, { enabled })
 }
+async function invitationConsent(organization: string, csrf?: string, enabled?: boolean) {
+  const result = await request<{ enabled: boolean }>(`/organizations/${encodeURIComponent(organization)}/calendar-invitation-consent`, csrf,
+    enabled === undefined ? undefined : { enabled })
+  if (typeof result.enabled !== 'boolean') throw new Error('Invalid calendar invitation preference')
+  return result
+}
+export function volunteerCalendarInvitations(organization: string) { return invitationConsent(organization) }
+export function changeVolunteerCalendarInvitations(organization: string, csrf: string, enabled: boolean) {
+  return invitationConsent(organization, csrf, enabled)
+}
+
 export function getRecognitionPreference() {
   return request<{ available: boolean; enabled: boolean }>('/recognition-preference')
 }
