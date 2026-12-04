@@ -22,3 +22,14 @@ export async function completeBrowserPasskey(csrf: string, action: PasskeyAction
   const finished = await post('finish', action === 'register' ? { response, name: 'My passkey' } : { response })
   if (!finished.ok) throw new Error('unavailable')
 }
+
+export type BrowserPasskeys = {
+  passkeys: { name: string; createdAt: number; disabledAt: number | null }[]
+  registration: 'ready' | 'verify' | 'sign-in' | 'limit'
+}
+
+export async function loadBrowserPasskeys(): Promise<BrowserPasskeys> {
+  const response = await fetch('/api/v1/auth/passkeys', browserRequestOptions)
+  if (!response.ok) throw new Error('unavailable')
+  return response.json()
+}

@@ -65,6 +65,20 @@ function sessionRow(ctx: RequestContext, existing: SessionRow | null, accountId:
     id: ctx.ids.next(), created_at: now, assurance: 'passkey', passkey_verified_at: now, passkey_credential_id: credentialId }
 }
 
+export async function listBrowserPasskeys(ctx: RequestContext, principal: Principal) {
+  if (principal.transport !== 'browser') throw new Stage0Error('forbidden')
+  const row = await loadLiveSession(ctx, principal)
+  if (row.assurance === 'enrollment') throw new Stage0Error('forbidden')
+  const { results: passkeys } = await ctx.db.prepare(`SELECT name, created_at AS createdAt, disabled_at AS disabledAt
+    FROM passkey_credentials WHERE account_id=? ORDER BY created_at DESC, id`).bind(row.account_id)
+    .all<{ name: string; createdAt: number; disabledAt: number | null }>()
+  const canRegister = registrationPolicy(row, passkeys.length, ctx.clock.now())
+  const registration = canRegister ? 'ready'
+    : passkeys.length >= 10 ? 'limit'
+    : passkeys.some(passkey => passkey.disabledAt === null) ? 'verify' : 'sign-in'
+  return { passkeys, registration }
+}
+
 export async function beginPasskeyRegistration(ctx: RequestContext, principal: Principal, ip: string, budgetKey: Uint8Array) {
   if (principal.transport !== 'browser') throw new Stage0Error('forbidden')
   const row = await loadLiveSession(ctx, principal)

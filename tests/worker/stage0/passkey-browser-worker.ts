@@ -26,7 +26,7 @@ export default {
       const started = await beginPrelogin(ctx, request, key)
       return authResponse(ctx, { csrfToken: started.csrfToken }, 200, { 'Set-Cookie': started.cookie })
     }
-    if (path.startsWith('/api/v1/auth/passkeys/')) return handlePasskeyRequest(ctx, request, { budgetKey: key, trustedIp: '127.0.0.1', turnstileSecret: 'fixture-only',
+    if (path === '/api/v1/auth/passkeys' || path.startsWith('/api/v1/auth/passkeys/')) return handlePasskeyRequest(ctx, request, { budgetKey: key, trustedIp: '127.0.0.1', turnstileSecret: 'fixture-only',
       turnstileFetch: async () => Response.json({ success: true, hostname: 'localhost', action: 'passkey_login', challenge_ts: new Date().toISOString() }) })
     return handleSessionRequest(ctx, request, 'browser')
   },

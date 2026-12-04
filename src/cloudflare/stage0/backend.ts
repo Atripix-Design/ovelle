@@ -92,6 +92,7 @@ function route(path: string, transport: Principal['transport']): Kind | null {
     if (/^\/api\/v1\/auth\/oidc\/(google|microsoft)\/(start|link|recovery|callback)$/.test(path)
       || /^\/api\/v1\/auth\/(prelogin|enrollment(?:\/(contact|confirm))?)$/.test(path)) return 'oidc'
     if (/^\/api\/v1\/auth\/saml\/(start|link|callback|enrollment(?:\/(contact|confirm))?)$/.test(path)) return 'saml'
+    if (path === '/api/v1/auth/passkeys') return 'passkey'
     if (/^\/api\/v1\/auth\/passkeys\/(register|login|step-up)\/(start|finish)$/.test(path)) return 'passkey'
     if (/^\/api\/v1\/auth\/password\/(login|signup|reset)\/(start|status|confirm|registration|proof|finish)$/.test(path)) return 'password'
     if (path === '/api/v1/auth/recovery/codes') return 'recovery_codes'
