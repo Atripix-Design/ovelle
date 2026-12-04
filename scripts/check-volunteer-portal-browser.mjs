@@ -223,8 +223,8 @@ try {
 
   // A booking leader can view their assigned participants without staff access.
   await db.batch([
-    execute("INSERT INTO volunteer_occurrences VALUES('group-shift','food-bank','outreach','pantry','Group food sorting',?,?,3,'published')", now + 4 * 3_600_000, now + 5 * 3_600_000),
-    execute("INSERT INTO volunteer_role_requirements VALUES('food-bank','group-shift','sorting','Sorter',3)"),
+    execute("INSERT INTO volunteer_occurrences VALUES('group-shift','food-bank','outreach','pantry','Group food sorting',?,?,5,'published')", now + 4 * 3_600_000, now + 5 * 3_600_000),
+    execute("INSERT INTO volunteer_role_requirements VALUES('food-bank','group-shift','sorting','Sorter',5)"),
   ])
   const groupMember = await staff('volunteers', { ...scoped, displayName: 'Group participant' })
   assert.equal(groupMember.status, 201)
@@ -282,15 +282,31 @@ try {
   const group = wide.getByRole('region', { name: 'Neighborhood crew', exact: true })
   await group.getByText('Group participant · Ready', { exact: true }).waitFor()
   assert.equal(await group.getByText('Private intake review').count(), 0)
+  const askForIncrease = async places => {
+    await group.getByRole('button', { name: 'Ask for more places' }).click()
+    await group.getByRole('textbox', { name: 'Additional group places' }).fill(String(places))
+    await group.getByRole('button', { name: 'Send capacity increase request' }).click()
+    await group.getByText('Capacity increase requested', { exact: false }).waitFor()
+    return execute("SELECT id FROM volunteer_group_booking_changes WHERE booking_id=? AND outcome='pending'", bookingId).first('id')
+  }
+  const deniedIncrease = await askForIncrease(2)
+  assert.equal((await staff(groupPath + '/increase-decision', { ...scoped, changeId: deniedIncrease, decision: 'declined' })).status, 200)
+  await wide.getByRole('button', { name: 'Refresh shifts' }).click()
+  await group.getByText('Capacity increase declined by the coordinator.').waitFor()
+  const approvedIncrease = await askForIncrease(1)
+  assert.equal((await staff(groupPath + '/increase-decision', { ...scoped, changeId: approvedIncrease, decision: 'approved' })).status, 200)
+  await wide.getByRole('button', { name: 'Refresh shifts' }).click()
+  await group.getByText('Capacity increase approved.', { exact: false }).waitFor()
+  await group.getByText('4 reserved · 2 confirmed · 2 held', { exact: true }).waitFor()
   await group.getByRole('button', { name: 'Ask to release unused places' }).click()
-  await group.getByText('Release requested for 1 place', { exact: false }).waitFor()
-  assert.equal(await execute("SELECT held_places FROM volunteer_group_bookings WHERE id=?", bookingId).first('held_places'), 1)
+  await group.getByText('Release requested for 2 places', { exact: false }).waitFor()
+  assert.equal(await execute("SELECT held_places FROM volunteer_group_bookings WHERE id=?", bookingId).first('held_places'), 2)
   const change = await execute("SELECT id FROM volunteer_group_booking_changes WHERE booking_id=? AND outcome='pending'", bookingId).first('id')
   assert.equal((await staff(groupPath + '/release-decision', { ...scoped, changeId: change, decision: 'declined' })).status, 200)
   await wide.getByRole('button', { name: 'Refresh shifts' }).click()
   await group.getByText('Release declined by the coordinator.').waitFor()
   await group.getByRole('button', { name: 'Ask to release unused places' }).click()
-  await group.getByText('Release requested for 1 place', { exact: false }).waitFor()
+  await group.getByText('Release requested for 2 places', { exact: false }).waitFor()
   const followup = await execute("SELECT id FROM volunteer_group_booking_changes WHERE booking_id=? AND outcome='pending'", bookingId).first('id')
   assert.equal((await staff(groupPath + '/release-decision', { ...scoped, changeId: followup, decision: 'approved' })).status, 200)
   await wide.getByRole('button', { name: 'Refresh shifts' }).click()

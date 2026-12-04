@@ -5,7 +5,7 @@ import { useWorkspaceCommand, WorkspaceCommandError } from './useWorkspaceComman
 type Booking = {
   id: string; name: string; role: string; reservedPlaces: number; heldPlaces: number; confirmedPlaces: number
   releasedAt: number | null; hasLeader: boolean; releaseRequested: boolean
-  changeRequest?: { id: string; outcome: 'pending'|'approved'|'declined'; requestedPlaces: number } | null; signupLinkId: string | null; signupClosesAt?: number | null; newSignupClosesAt?: number; canIssueSignupLink?: boolean
+  changeRequest?: { id: string; kind: 'release'|'increase'; outcome: 'pending'|'approved'|'declined'; requestedPlaces: number } | null; signupLinkId: string | null; signupClosesAt?: number | null; newSignupClosesAt?: number; canIssueSignupLink?: boolean
   applicants: { id: string }[]
   members: { name: string; readiness: 'ready'|'pending'|'blocked' }[]
 }
@@ -108,6 +108,10 @@ export default function GroupBookingsPanel({ request, scope, occurrenceId, leade
           {view.bookings.map(booking => {
             const change = booking.changeRequest
             const placeLabel = change?.requestedPlaces === 1 ? 'place' : 'places'
+            const isIncrease = change?.kind === 'increase'
+            const decisionOperation = isIncrease ? 'decideGroupIncrease' : 'decideGroupRelease'
+            const changeLabel = isIncrease ? 'capacity increase' : 'release'
+            const staleRelease = !isIncrease && booking.heldPlaces !== change?.requestedPlaces
             return <section key={booking.id} className="workspace-form" aria-label={booking.name}>
               <h3>{booking.name}</h3>
               <p>{booking.role} · {booking.reservedPlaces} reserved · {booking.confirmedPlaces} assigned · {booking.heldPlaces} held</p>
@@ -116,7 +120,7 @@ export default function GroupBookingsPanel({ request, scope, occurrenceId, leade
                 {person.name} · {person.readiness === 'ready' ? 'Ready' : person.readiness === 'blocked' ? 'Needs review' : 'Pending'}
               </li>)}</ul>}
               {booking.releasedAt !== null && <p>Unused places released.</p>}
-              {booking.releasedAt === null && booking.heldPlaces > 0 && !booking.releaseRequested && (
+              {booking.releasedAt === null && booking.heldPlaces > 0 && change?.outcome !== 'pending' && !booking.releaseRequested && (
                 releaseFor === booking.id ? <div className="live-actions">
                   <p>Return {booking.heldPlaces} unused places to the shift? Existing assignments stay on the roster.</p>
                   <Button disabled={disabled} onClick={() => save('releaseGroupPlaces', { bookingId: booking.id }, () => {
@@ -126,17 +130,18 @@ export default function GroupBookingsPanel({ request, scope, occurrenceId, leade
                 </div> : <Button variant="secondary" disabled={disabled} onClick={() => setReleaseFor(booking.id)}>Release unused places</Button>
               )}
               {change?.outcome === 'pending' && <div className="live-actions">
-                <p>The group leader requested the release of {change.requestedPlaces} unused {placeLabel}.</p>
-                {booking.heldPlaces !== change.requestedPlaces && <p>The hold count changed. Decline this request so the leader can review the new count.</p>}
-                <Button disabled={disabled || booking.heldPlaces !== change.requestedPlaces}
-                  onClick={() => save('decideGroupRelease', { bookingId: booking.id, changeId: change.id, decision: 'approved' },
-                    () => setNotice('Group release approved.'))}>Approve release request</Button>
-                <Button variant="secondary" disabled={disabled} onClick={() => save('decideGroupRelease', {
+                <p>{isIncrease ? `The group leader requested ${change.requestedPlaces} additional ${placeLabel}.`
+                    : `The group leader requested the release of ${change.requestedPlaces} unused ${placeLabel}.`}</p>
+                {staleRelease && <p>The hold count changed. Decline this request so the leader can review the new count.</p>}
+                <Button disabled={disabled || staleRelease}
+                  onClick={() => save(decisionOperation, { bookingId: booking.id, changeId: change.id, decision: 'approved' },
+                    () => setNotice(isIncrease ? 'Group capacity increase approved.' : 'Group release approved.'))}>Approve {changeLabel} request</Button>
+                <Button variant="secondary" disabled={disabled} onClick={() => save(decisionOperation, {
                   bookingId: booking.id, changeId: change.id, decision: 'declined',
-                }, () => setNotice('Group release declined.'))}>Decline release request</Button>
+                }, () => setNotice(isIncrease ? 'Group capacity increase declined.' : 'Group release declined.'))}>Decline {changeLabel} request</Button>
               </div>}
-              {change?.outcome === 'approved' && <p>Release request approved.</p>}
-              {change?.outcome === 'declined' && <p>Release request declined.</p>}
+              {change?.outcome === 'approved' && <p>{isIncrease ? 'Capacity increase approved.' : 'Release request approved.'}</p>}
+              {change?.outcome === 'declined' && <p>{isIncrease ? 'Capacity increase declined.' : 'Release request declined.'}</p>}
               {leaderEnabled && booking.releasedAt === null && <>
                 {booking.signupLinkId ? <>
                   {booking.signupClosesAt && <p>Signup closes {new Date(booking.signupClosesAt).toLocaleString()} (device time).</p>}

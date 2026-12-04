@@ -115,7 +115,7 @@ function route(path:string):Route|null{
  if(corrections)return {kind:'corrections',organizationId:segment(corrections[1])}
  const correctionResolve=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-corrections\/([^/]+)\/resolve$/.exec(path)
  if(correctionResolve)return {kind:'correction-resolve',organizationId:segment(correctionResolve[1]),correctionId:segment(correctionResolve[2])}
- const group=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-groups\/([^/]+)(?:\/([^/]+)\/(assign|admit|release|release-decision|leader|signup-link|revoke-signup-link))?$/.exec(path)
+ const group=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-groups\/([^/]+)(?:\/([^/]+)\/(assign|admit|release|release-decision|increase-decision|leader|signup-link|revoke-signup-link))?$/.exec(path)
  if(group)return {kind:'group-bookings',organizationId:segment(group[1]),occurrenceId:segment(group[2]),bookingId:group[3]?segment(group[3]):null,action:group[4] as GroupBookingOperation || 'reserve'}
  const report=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-participation-report(?:\/(explain|assistant))?$/.exec(path)
  if(report)return {kind:report[2]==='assistant'?'participation-assistant':report[2]?'participation-explanation':'participation-report',organizationId:segment(report[1])}

@@ -1,4 +1,4 @@
-import { requestGroupRelease } from './group-booking-changes'
+import { requestGroupChange } from './group-booking-changes'
 import { accommodationAccess, accommodationVolunteers, listAccommodations, listOwnAccommodations, requestAccommodation, respondToAccommodation, setAccommodationReviewer } from './accommodations'
 import { manageSupport, openVolunteerSupport, recordStaffSupport, replyToSupport, staffSupportQueue, supportDetail, volunteerSupportHome } from './support'
 import { listOwnAvailability, saveOwnAvailability } from './availability'
@@ -45,10 +45,10 @@ export async function handleVolunteerPortal(ctx: RequestContext, request: Reques
   const hours = /^\/api\/v1\/volunteer\/placements\/([^/]+)\/hours$/.exec(path)
   const invite = /^\/api\/v1\/volunteer\/invitation\/(preview|accept)$/.exec(path)
   const groupSignup = /^\/api\/v1\/volunteer\/group-signup\/(preview|request)$/.exec(path)
-  const release = /^\/api\/v1\/volunteer\/group-bookings\/([^/]+)\/release-request$/.exec(path)
+  const groupChange = /^\/api\/v1\/volunteer\/group-bookings\/([^/]+)\/(release|increase)-request$/.exec(path)
   const groups = path === '/api/v1/volunteer/group-bookings'
   const list = path === '/api/v1/volunteer/placements'
-  if (transport === 'desktop' ? !native && !recruitment : !list && !hours && !invite && !opportunities && !opportunity && !applications && !updates && !calendar && !groups && !groupSignup && !release && !preferences && !availability) return authResponse(ctx, { error: 'not_found' }, 404)
+  if (transport === 'desktop' ? !native && !recruitment : !list && !hours && !invite && !opportunities && !opportunity && !applications && !updates && !calendar && !groups && !groupSignup && !groupChange && !preferences && !availability) return authResponse(ctx, { error: 'not_found' }, 404)
   const method = list || opportunities || applications || updates || calendar || groups ? 'GET' : 'POST'
   const supported = preferences || availability ? ['GET', 'POST'] : [method]
   if (!supported.includes(request.method)) return authResponse(ctx, { error: 'method_not_allowed' }, 405, { Allow: supported.join(', ') })
@@ -84,8 +84,8 @@ export async function handleVolunteerPortal(ctx: RequestContext, request: Reques
   }
   if (native) return authResponse(ctx, await createPortalInvite(command, segment(native[1]), body), 201)
   if (hours) return authResponse(ctx, await submitPortalHours(command, segment(hours[1]), body), 201)
-  if (release) {
-    return authResponse(ctx, await requestGroupRelease(command, segment(release[1]), body))
+  if (groupChange) {
+    return authResponse(ctx, await requestGroupChange(command, segment(groupChange[1]), groupChange[2] === 'release' ? 'release' : 'increase', body))
   }
   const { token } = exactObject(body, ['token'], true)
   if (groupSignup) return authResponse(ctx, await (groupSignup[1] === 'request' ? requestGroupSignup : previewGroupSignup)(command, token))

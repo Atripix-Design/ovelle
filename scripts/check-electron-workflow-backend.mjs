@@ -410,20 +410,29 @@ fixture: try {
  await testedGroup.getByRole('button',{name:'Grant roster access'}).press('Enter')
  await testedGroup.getByRole('button',{name:'Change group leader'}).waitFor()
  const testedBookingId=await db.prepare("SELECT id FROM volunteer_group_bookings WHERE name='Test group'").first('id')
+ const requestIncrease=await runtime.dispatchFetch(origin+`/api/v1/volunteer/group-bookings/${testedBookingId}/increase-request`,{
+  method:'POST',headers:{Cookie:`__Host-ovelle_session=${enrollee.token}`,Origin:origin,'X-CSRF-Token':enrollee.csrfToken,
+   'Content-Type':'application/json','Idempotency-Key':'electron-group-increase'},body:JSON.stringify({additionalPlaces:1}),
+ })
+ assert.equal(requestIncrease.status,200)
+ await groupBookingPanel.getByRole('button',{name:'Refresh bookings'}).click()
+ await testedGroup.getByRole('button',{name:'Approve capacity increase request'}).click()
+ await testedGroup.getByText('Capacity increase approved.',{exact:true}).waitFor()
+ await testedGroup.getByText('Group helper · 3 reserved · 0 assigned · 3 held',{exact:true}).waitFor()
  const requestGroup=key=>runtime.dispatchFetch(origin+`/api/v1/volunteer/group-bookings/${testedBookingId}/release-request`,{
   method:'POST',headers:{Cookie:`__Host-ovelle_session=${enrollee.token}`,Origin:origin,'X-CSRF-Token':enrollee.csrfToken,
-   'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify({expectedHeldPlaces:2}),
+   'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify({expectedHeldPlaces:3}),
  })
  assert.equal((await requestGroup('electron-group-change-one')).status,200)
  await groupBookingPanel.getByRole('button',{name:'Refresh bookings'}).click()
  await testedGroup.getByRole('button',{name:'Decline release request'}).click()
  await testedGroup.getByText('Release request declined.',{exact:true}).waitFor()
- await testedGroup.getByText('Group helper · 2 reserved · 0 assigned · 2 held',{exact:true}).waitFor()
+ await testedGroup.getByText('Group helper · 3 reserved · 0 assigned · 3 held',{exact:true}).waitFor()
  assert.equal((await requestGroup('electron-group-change-two')).status,200)
  await groupBookingPanel.getByRole('button',{name:'Refresh bookings'}).click()
  await testedGroup.getByRole('button',{name:'Approve release request'}).click()
  await testedGroup.getByText('Release request approved.',{exact:true}).waitFor()
- await testedGroup.getByText('Group helper · 2 reserved · 0 assigned · 0 held',{exact:true}).waitFor()
+ await testedGroup.getByText('Group helper · 3 reserved · 0 assigned · 0 held',{exact:true}).waitFor()
  console.log('Electron group leader appointment, decision controls and held-place outcomes passed.')
  await rail.getByRole('button',{name:'Service hours'}).click()
  await page.getByRole('heading',{name:'Service hours',exact:true}).waitFor()
@@ -445,7 +454,7 @@ fixture: try {
   db.prepare("INSERT INTO volunteer_attendance VALUES('org-a','continuity-assignment',?,?)").bind(coverageNow-7200000,coverageNow-3600000),
   db.prepare("INSERT INTO volunteer_hours_submissions VALUES('continuity-hours','org-a','continuity-assignment',?,?,0,'pending')").bind(coverageNow-7200000,coverageNow-3600000),
   db.prepare("INSERT INTO volunteer_correction_requests VALUES('continuity-correction','org-a','continuity-assignment','Correct fixture attendance','owner',?,'coverage-filed',?)").bind(coverageSession,coverageNow),
-  db.prepare("INSERT INTO volunteer_group_bookings VALUES('org-a','continuity-group','continuity-shift','coverage-role','Coverage contact group',1,1,'coordinator',NULL,?)").bind(coverageNow),
+  db.prepare("INSERT INTO volunteer_group_bookings(organization_id,id,occurrence_id,role_id,name,reserved_places,held_places,leader_account_id,released_at,created_at) VALUES('org-a','continuity-group','continuity-shift','coverage-role','Coverage contact group',1,1,'coordinator',NULL,?)").bind(coverageNow),
  ])
  const coverage=page.getByRole('region',{name:'Staff coverage'})
  await coverage.getByRole('button',{name:'Refresh coverage'}).click()

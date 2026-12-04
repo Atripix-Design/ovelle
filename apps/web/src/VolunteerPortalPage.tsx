@@ -6,8 +6,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button, DateTimePicker, Field, LoadingBoundary } from '@ovelle/ui'
 import {
   acceptInvitation, emailPreferences, formatVolunteerTime, ledGroupBookings, placementCalendarHref, placements, previewInvitation, shiftUpdates, submitVolunteerHours,
-  previewGroupSignup, requestGroupRelease, requestGroupSignup, takeVolunteerInvite, updateEmailPreference, volunteerSession, VolunteerRequestError,
-  type GroupSignup, type Invitation, type Placement, type ShiftUpdate, type VolunteerEmailPreference,
+  previewGroupSignup, requestGroupChange, requestGroupSignup, takeVolunteerInvite, updateEmailPreference, volunteerSession, VolunteerRequestError,
+  type GroupChangeKind, type GroupSignup, type Invitation, type Placement, type ShiftUpdate, type VolunteerEmailPreference,
 } from './volunteer-portal-client'
 import { RecognitionPreference } from './RecognitionPreference'
 import './desktop-approval.css'
@@ -98,9 +98,10 @@ export default function VolunteerPortalPage() {
   const groupToken = signupLink?.kind === 'group' ? signupLink.token : null
   const [csrf, setCsrf] = useState<string|null|undefined>()
   const [groupSignup, setGroupSignup] = useState<GroupSignup|null>(null)
-  const releaseAttempts = useRef(new Map<string, { count: number; key: string }>())
-  const [releasePending, setReleasePending] = useState<string|null>(null)
-  const [releaseError, setReleaseError] = useState('')
+  const groupChangeAttempts = useRef(new Map<string, { kind: GroupChangeKind; count: number; key: string }>())
+  const [increase, setIncrease] = useState<{ booking: string; places: string } | null>(null)
+  const [changePending, setChangePending] = useState<string|null>(null)
+  const [changeError, setChangeError] = useState('')
   const [invitation, setInvitation] = useState<Invitation|null>(null)
   const [rows, setRows] = useState<Placement[]|null>(null)
   const [updates, setUpdates] = useState<ShiftUpdate[]|null>([])
@@ -197,20 +198,21 @@ export default function VolunteerPortalPage() {
       if (sequence === linkSequence.current) setLinkError('Your request could not be saved. Refresh shifts to check the link or contact the coordinator.')
     } finally { if (sequence === linkSequence.current) setJoining(false) }
   }
-  async function askForRelease(groupId: string, count: number) {
-    if (!csrf || releasePending) return
-    setReleasePending(groupId); setReleaseError('')
-    const previousAttempt = releaseAttempts.current.get(groupId)
-    const key = previousAttempt?.count === count ? previousAttempt.key : crypto.randomUUID()
-    releaseAttempts.current.set(groupId, { count, key })
+  async function askForChange(groupId: string, kind: GroupChangeKind, count: number) {
+    if (!csrf || changePending) return
+    setChangePending(groupId); setChangeError('')
+    const previousAttempt = groupChangeAttempts.current.get(groupId)
+    const key = previousAttempt?.kind === kind && previousAttempt.count === count ? previousAttempt.key : crypto.randomUUID()
+    groupChangeAttempts.current.set(groupId, { kind, count, key })
     try {
-      const { changeRequest } = await requestGroupRelease(csrf, groupId, count, key)
-      releaseAttempts.current.delete(groupId)
+      const { changeRequest } = await requestGroupChange(csrf, groupId, kind, count, key)
+      groupChangeAttempts.current.delete(groupId)
+      setIncrease(null)
       setGroups(previous => previous && ({ ...previous, bookings: previous.bookings.map(group =>
         group.id === groupId ? { ...group, changeRequest } : group) }))
     } catch {
-      setReleaseError('Your release request could not be saved. Refresh shifts and try again.')
-    } finally { setReleasePending(null) }
+      setChangeError('Your booking change request could not be saved. Refresh shifts and try again.')
+    } finally { setChangePending(null) }
   }
   async function toggleEmail() {
     if (!csrf || !email || emailPending) return
@@ -271,22 +273,38 @@ export default function VolunteerPortalPage() {
         {csrf && groups === null && <p role="status">Group bookings could not load. Refresh your shifts to try again.</p>}
         {csrf && groups && groups.bookings.length > 0 && <section aria-labelledby="led-groups" className="desktop-approval-account">
           <h2 id="led-groups">Groups you lead</h2>
-          {releaseError && <p role="alert">{releaseError}</p>}
+          {changeError && <p role="alert">{changeError}</p>}
           {groups.truncated && <p>Showing the 100 most recent bookings.</p>}
           {groups.bookings.map(group => {
             const change = group.changeRequest
             const placeLabel = change?.requestedPlaces === 1 ? 'place' : 'places'
+            const increasePlaces = Number(increase?.places)
+            const validIncrease = !!increase && /^[1-9]\d{0,5}$/.test(increase.places) && increasePlaces <= 100_000
             return <section key={group.id} aria-label={group.name}>
               <h3>{group.name}</h3>
               <p>{group.organization} · {group.shift} · {group.role} · {formatVolunteerTime(group.startsAt, group.timeZone)}</p>
-              <p>{group.confirmedPlaces} confirmed · {group.heldPlaces} held</p>
-              {change && <p role="status">
+              <p>{group.reservedPlaces} reserved · {group.confirmedPlaces} confirmed · {group.heldPlaces} held</p>
+              {change?.kind === 'increase' && <p role="status">
+                {change.outcome === 'pending' ? `Capacity increase requested for ${change.requestedPlaces} ${placeLabel}. Waiting for the coordinator.`
+                  : change.outcome === 'approved' ? `Capacity increase approved. ${change.requestedPlaces} ${placeLabel} added to the reservation.`
+                    : 'Capacity increase declined by the coordinator.'}
+              </p>}
+              {change?.kind === 'release' && <p role="status">
                 {change.outcome === 'pending' ? `Release requested for ${change.requestedPlaces} ${placeLabel}. Waiting for the coordinator.`
                   : change.outcome === 'approved' ? `Release approved. ${change.requestedPlaces} ${placeLabel} returned to the shift.`
                     : 'Release declined by the coordinator.'}
               </p>}
               {group.canRequestRelease && group.changeRequest?.outcome !== 'pending' &&
-                <Button variant="secondary" disabled={releasePending !== null} onClick={() => void askForRelease(group.id, group.heldPlaces)}>Ask to release unused places</Button>}
+                <Button variant="secondary" disabled={changePending !== null} onClick={() => void askForChange(group.id, 'release', group.heldPlaces)}>Ask to release unused places</Button>}
+              {group.canRequestIncrease && change?.outcome !== 'pending' && (increase?.booking === group.id
+                ? <form onSubmit={event => { event.preventDefault(); if (validIncrease) void askForChange(group.id, 'increase', increasePlaces) }}>
+                  <Field label="Additional group places" inputMode="numeric" value={increase.places}
+                    onChange={event => setIncrease({ booking: group.id, places: event.target.value })} maxLength={6} disabled={changePending !== null}/>
+                  <Button type="submit" disabled={!validIncrease || changePending !== null}>Send capacity increase request</Button>
+                  <Button variant="quiet" disabled={changePending !== null} onClick={() => setIncrease(null)}>Cancel request setup</Button>
+                </form>
+                : <Button variant="secondary" disabled={changePending !== null} onClick={() =>
+                  setIncrease({ booking: group.id, places: '' })}>Ask for more places</Button>)}
               {group.confirmedPlaces > group.members.length && <p>Showing the first 100 confirmed participants.</p>}
               {!!group.members.length && <ul>{group.members.map((person, position) => <li key={`${person.name}:${position}`}>
                 {person.name} · {person.readiness === 'ready' ? 'Ready' : person.readiness === 'blocked' ? 'Needs coordinator review' : 'Requirements pending'}

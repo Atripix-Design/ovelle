@@ -57,8 +57,12 @@ it('admits only reviewed development routes through direct Cloudflare edge metad
   expect((await worker.fetch(request('/api/v1/auth/recovery/consume', { edge: true, ip: '192.0.2.9' }), env)).status).toBe(404)
   expect((await worker.fetch(request('/api/v1/organizations', { edge: true, ip: '192.0.2.9' }), env)).status).toBe(404)
   expect((await worker.fetch(request('/api/v1/native/me', { edge: true, ip: '192.0.2.9' }), env)).status).toBe(401)
-  for (const suffix of ['/volunteer-recruitment/shift/decision', '/volunteer-groups/shift/group/release-decision']) {
-    const path = '/api/v1/native/organizations/example' + suffix
+  for (const path of [
+    '/api/v1/native/organizations/example/volunteer-recruitment/shift/decision',
+    '/api/v1/native/organizations/example/volunteer-groups/shift/group/release-decision',
+    '/api/v1/native/organizations/example/volunteer-groups/shift/group/increase-decision',
+    '/api/v1/volunteer/group-bookings/group/increase-request',
+  ]) {
     expect((await worker.fetch(request(path, { method: 'POST', edge: true, ip: '192.0.2.9' }), env)).status).toBe(401)
     expect((await worker.fetch(request(path, { method: 'POST', ip: '192.0.2.9' }), env)).status).toBe(503)
   }

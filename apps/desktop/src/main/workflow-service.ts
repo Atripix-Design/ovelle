@@ -120,6 +120,7 @@ const specs:Record<string,Spec>={
   revokeGroupSignupLink:{path:'/organizations/:organizationId/volunteer-groups/:occurrenceId/:bookingId/revoke-signup-link',method:'POST',body:[...scoped,'linkId']},
   releaseGroupPlaces:{path:'/organizations/:organizationId/volunteer-groups/:occurrenceId/:bookingId/release',method:'POST',body:scoped},
   decideGroupRelease:{path:'/organizations/:organizationId/volunteer-groups/:occurrenceId/:bookingId/release-decision',method:'POST',body:[...scoped,'changeId','decision']},
+  decideGroupIncrease:{path:'/organizations/:organizationId/volunteer-groups/:occurrenceId/:bookingId/increase-decision',method:'POST',body:[...scoped,'changeId','decision']},
   changeGroupLeader:{path:'/organizations/:organizationId/volunteer-groups/:occurrenceId/:bookingId/leader',method:'POST',body:[...scoped,'email']},
   assign:{path:'/organizations/:organizationId/volunteer-assignments',method:'POST',body:identity},
   registerWalkIn:{path:'/organizations/:organizationId/volunteer-walk-ins',method:'POST',body:identity},

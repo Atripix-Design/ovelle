@@ -25,7 +25,7 @@ test('hosted delivery checks volunteer workflow migrations and schema protection
     assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
     db.exec("INSERT INTO d1_migrations(name) VALUES ('0030_volunteer_placement_notices.sql')")
     const recordMigration = db.prepare('INSERT INTO d1_migrations(name) VALUES (?)')
-    for (const name of ['0031_volunteer_shift_series.sql', '0032_volunteer_group_bookings.sql', '0033_volunteer_import_batches.sql', '0034_volunteer_documents.sql', '0035_volunteer_group_signup.sql', '0036_volunteer_email_delivery.sql', '0038_group_signup_policy.sql', '0039_volunteer_recognition.sql', '0040_participation_assistant_turns.sql', '0041_volunteer_intake_forms.sql', '0042_volunteer_availability.sql', '0043_restricted_incidents.sql', '0044_volunteer_accommodations.sql', '0045_volunteer_support.sql', '0046_staff_continuity.sql', '0047_staff_continuity_work_types.sql', '0048_volunteer_replacement_links.sql', '0049_volunteer_intake_reviews.sql', '0050_volunteer_group_change_requests.sql']) {
+    for (const name of ['0031_volunteer_shift_series.sql', '0032_volunteer_group_bookings.sql', '0033_volunteer_import_batches.sql', '0034_volunteer_documents.sql', '0035_volunteer_group_signup.sql', '0036_volunteer_email_delivery.sql', '0038_group_signup_policy.sql', '0039_volunteer_recognition.sql', '0040_participation_assistant_turns.sql', '0041_volunteer_intake_forms.sql', '0042_volunteer_availability.sql', '0043_restricted_incidents.sql', '0044_volunteer_accommodations.sql', '0045_volunteer_support.sql', '0046_staff_continuity.sql', '0047_staff_continuity_work_types.sql', '0048_volunteer_replacement_links.sql', '0049_volunteer_intake_reviews.sql', '0050_volunteer_group_change_requests.sql', '0051_volunteer_group_capacity_increases.sql']) {
       assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
       migrate(name)
       assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
@@ -59,6 +59,10 @@ test('hosted delivery checks volunteer workflow migrations and schema protection
     assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
     db.exec(supportAuditGuard)
     assert.doesNotThrow(() => assertVolunteerPortalSchema(result()))
+    const capacityIncreaseGuard = db.prepare("SELECT sql FROM sqlite_master WHERE name='volunteer_group_capacity_increase'").get().sql
+    db.exec('DROP TRIGGER volunteer_group_capacity_increase')
+    assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
+    db.exec(capacityIncreaseGuard)
     const groupChangeGuard = db.prepare("SELECT sql FROM sqlite_master WHERE name='volunteer_group_change_transition'").get().sql
     db.exec('DROP TRIGGER volunteer_group_change_transition')
     assert.throws(() => assertVolunteerPortalSchema(result()), /schema is incomplete/)
