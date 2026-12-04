@@ -69,8 +69,9 @@ const required = [
 ]
 const quoted = names => names.map(name => `'${name}'`).join(',')
 
-// Check the intended schema and its placement protections without altering data.
-export const query = `SELECT required.value AS name FROM json_each(json_array(${quoted(required)})) AS required
+// A single JSON value avoids the D1 limit on arguments to json_array().
+const requiredJson = JSON.stringify(required).replaceAll("'", "''")
+export const query = `SELECT required.value AS name FROM json_each('${requiredJson}') AS required
 WHERE CASE
   WHEN required.value IN (${quoted(migrations)}) THEN EXISTS
     (SELECT 1 FROM d1_migrations WHERE name=required.value)
