@@ -12,7 +12,7 @@ it('returns only safe current org/action/scope display data and all current owne
  const result=await getAdvisoryCapabilities(f.ctx,owner,'org-a')
  expect(Object.keys(result).sort()).toEqual(['asOf','capabilities','organizationId','truncated'])
  expect(result).toMatchObject({organizationId:'org-a',asOf:f.ctx.clock.now(),truncated:false})
- expect(result.capabilities.map(g=>g.action)).toEqual(['audit.read','location.manage','location.read','organization.read','organization.update','ownership.transfer','program.manage','program.read','staff.manage_admins','staff.manage_coordinators','staff.read'])
+ expect(result.capabilities.map(g=>g.action)).toEqual(['audit.read','backup.schedule','location.manage','location.read','organization.read','organization.update','ownership.transfer','program.manage','program.read','staff.manage_admins','staff.manage_coordinators','staff.read'])
  expect(result.capabilities.every(g=>JSON.stringify(g.scope)==='{"kind":"organization"}')).toBe(true)
  expect(JSON.stringify(result)).not.toMatch(/sessionId|accountId|token|digest|security_version/)
  await expect(getAdvisoryCapabilities(f.ctx,owner,'org-b')).rejects.toMatchObject({code:'not_found'})
@@ -36,7 +36,7 @@ it('applies current assurance and recent owner authentication from D1 rather tha
  expect(before).toEqual(['location.read','organization.read','program.read'])
  f.advance(300_001)
  const after=(await getAdvisoryCapabilities(f.ctx,owner,'org-a')).capabilities.map(g=>g.action)
- expect(after).toContain('program.manage');expect(after).not.toContain('ownership.transfer');expect(after).not.toContain('staff.manage_admins')
+ expect(after).toContain('program.manage');expect(after).not.toContain('ownership.transfer');expect(after).not.toContain('staff.manage_admins');expect(after).not.toContain('backup.schedule')
 })
 it('drops archived scope pairs and current revoked grants without broadening the remaining dimensions',async()=>{
  await grant('md-a','org-a','program.read','a1','ax');await grant('md-a','org-a','program.read','a2','ay')
