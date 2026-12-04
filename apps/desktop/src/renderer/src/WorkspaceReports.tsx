@@ -173,7 +173,7 @@ export function WorkspaceReports({ request, scope, local }: { request: (input: u
       {!window && <p role="status">Choose an inclusive range of up to 92 days.</p>}
       <div className="live-actions">
         <Button type="submit" disabled={!window}>Run report</Button>
-        <Button type="button" variant="secondary" disabled={!window} onClick={() => run(dates, 'attention')}>Show shifts needing attention</Button>
+        <Button type="button" variant="secondary" disabled={!window} onClick={() => run(dates, 'attention')}>Needs attention</Button>
       </div>
     </form>
     <LoadingBoundary loading={busy} label="Loading participation report">

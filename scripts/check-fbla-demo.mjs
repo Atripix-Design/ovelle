@@ -501,10 +501,28 @@ try {
   await page.keyboard.press('Enter')
   await calendar.waitFor({ state: 'detached' })
   assert.equal(await dayPicker.evaluate(control => document.activeElement === control), true, 'Date selection returns focus')
-  const attention = workspace.getByRole('button', { name: 'Show shifts needing attention' })
-  await attention.focus()
+  const attention = workspace.getByRole('button', { name: /attention/i })
+  for (const [width, height] of [[1100, 760], [640, 480]]) {
+    await page.setViewportSize({ width, height })
+    await attention.scrollIntoViewIfNeeded()
+    await attention.focus()
+    const textFits = await attention.evaluate(button => {
+      const surface = button.firstElementChild
+      const label = surface.lastElementChild
+      const range = document.createRange()
+      range.selectNodeContents(label)
+      const lines = [...range.getClientRects()]
+      const bounds = surface.getBoundingClientRect()
+      return button === document.activeElement && lines.length === 1 && lines.every(line =>
+        line.top >= bounds.top && line.bottom <= bounds.bottom &&
+        line.left >= bounds.left && line.right <= bounds.right)
+    })
+    assert.ok(textFits, `The focused attention filter fits inside its button at ${width}×${height}`)
+    if (captures) await page.screenshot({ path: join(captures, `report-filter-${width}x${height}-electron.png`), animations: 'disabled' })
+  }
   await attention.press('Enter')
   await workspace.getByRole('heading', { name: 'Shifts needing attention' }).waitFor()
+  await page.setViewportSize({ width: 1100, height: 760 })
   for (const row of (await table.getByRole('row').all()).slice(1)) {
     assert.notEqual(await row.getByRole('cell').last().textContent(), 'None', 'Follow-up rows have a recorded condition')
   }
