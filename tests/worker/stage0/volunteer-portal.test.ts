@@ -67,6 +67,7 @@ beforeEach(async () => {
     f.execute("INSERT INTO volunteer_role_requirements VALUES('org-a','shift','pack','Packer',1)"),
     f.execute("INSERT INTO volunteer_people VALUES('p1','org-a','First volunteer',?)", now),
     f.execute("INSERT INTO volunteer_people VALUES('p2','org-a','Second volunteer',?)", now),
+    f.execute("INSERT INTO volunteer_people_scopes VALUES('org-a','p1','a1','ax')"),
     f.execute("INSERT INTO volunteer_readiness VALUES('org-a','shift','pack','p1','ready','a',?)", now),
     f.execute("INSERT INTO volunteer_readiness VALUES('org-a','shift','pack','p2','ready','a',?)", now),
   ])
@@ -512,4 +513,82 @@ it('checks the intake version again during the application write', async () => {
   expect(response.status).toBe(409)
   expect(await f.execute('SELECT count(*) AS n FROM volunteer_recruitment_applications').first('n')).toBe(0)
   expect(await f.execute('SELECT count(*) AS n FROM volunteer_intake_responses').first('n')).toBe(0)
+})
+
+it('shares scoped shift advice without exposing the calendar or changing commitments', async () => {
+  const path = `${portal}/availability`
+  const params = new URLSearchParams({ ...scope, personId: 'p1' }).toString()
+  const review = `${org}/volunteer-occurrences/shift/availability?${params}`
+  const settings = {
+    timeZone: 'UTC',
+    weekly: Array.from({ length: 7 }, (_, weekday) => ({ weekday, start: 0, end: 1440 })),
+    overrides: [],
+  }
+  const payload = { organizationId: 'org-a', revision: 0, settings }
+  const token = await invite('p1', 'b@example.test')
+  expect(await (await call(path, volunteer)).json()).toEqual({ organizations: [], truncated: false })
+  expect((await call(path, volunteer, payload)).status).toBe(409)
+  expect((await call(`${portal}/invitation/accept`, volunteer, { token })).status).toBe(200)
+  const assignmentId = await f.execute("SELECT id FROM volunteer_assignments WHERE occurrence_id='shift'").first<string>('id')
+
+  expect(await (await call(review, coordinator)).json()).toEqual({ status: 'unknown' })
+  expect((await call(review, volunteer)).status).toBe(404)
+  expect((await call(review, await issueSession(f.ctx, { accountId: 'c', method: 'passkey' }, 'desktop'))).status).toBe(404)
+  expect((await call(review.replace('org-a', 'org-b'), coordinator)).status).toBe(404)
+  expect((await call(review.replace('locationId=ax', 'locationId=elsewhere'), coordinator)).status).toBe(404)
+  expect((await call(path, other, payload)).status).toBe(409)
+  expect((await call(path, volunteer, payload, false)).status).toBe(403)
+  expect((await call(path, volunteer, { ...payload, accountId: 'c' })).status).toBe(400)
+
+  const responses = await Promise.all([call(path, volunteer, payload), call(path, volunteer, payload)])
+  expect(responses.map(response => response.status).sort()).toEqual([200, 409])
+  expect(await (await call(review, coordinator)).json()).toEqual({ status: 'fits' })
+  expect(await (await call(path, other)).json()).toEqual({ organizations: [], truncated: false })
+
+  const starts = await f.execute("SELECT starts_at FROM volunteer_occurrences WHERE id='shift'").first<number>('starts_at')
+  const date = new Date(starts!).toISOString().slice(0, 10)
+  const blocked = { ...settings, overrides: [{ date, hours: null }] }
+  expect((await call(path, volunteer, { ...payload, revision: 1, settings: blocked })).status).toBe(200)
+  expect(await (await call(review, coordinator)).json()).toEqual({ status: 'conflicts' })
+  expect(await f.execute('SELECT status FROM volunteer_assignments WHERE id=?', assignmentId).first('status')).toBe('confirmed')
+  const now = f.ctx.clock.now()
+  const nextStart = now + 4 * hour
+  const nextDate = new Date(nextStart).toISOString().slice(0, 10)
+  const nextOverride = nextDate === date ? blocked.overrides : [...blocked.overrides, { date: nextDate, hours: null }]
+  expect((await call(path, volunteer, { ...payload, revision: 2, settings: { ...settings, overrides: nextOverride } })).status).toBe(200)
+  await f.db.batch([
+    f.execute("INSERT INTO volunteer_occurrences VALUES('later','org-a','a1','ax','New shift',?,?,1,'published')", nextStart, nextStart + hour),
+    f.execute("INSERT INTO volunteer_role_requirements VALUES('org-a','later','pack','Packer',1)"),
+    f.execute("INSERT INTO volunteer_readiness VALUES('org-a','later','pack','p1','ready','a',?)", now),
+  ])
+  expect(await (await call(review.replace('/shift/', '/later/'), coordinator)).json()).toEqual({ status: 'conflicts' })
+  expect((await call(`${org}/volunteer-assignments`, coordinator, { ...scope, occurrenceId: 'later', roleId: 'pack', personId: 'p1' })).status).toBe(201)
+  expect((await call(path, volunteer, { ...payload, revision: 3, settings: null })).status).toBe(200)
+  expect(await (await call(review, coordinator)).json()).toEqual({ status: 'unknown' })
+  expect((await call(path, volunteer, payload)).status).toBe(409)
+})
+
+it('withholds linked availability when accounts conflict or lose verified access', async () => {
+  const path = `${portal}/availability`
+  const params = new URLSearchParams({ ...scope, personId: 'p1' }).toString()
+  const review = `${org}/volunteer-occurrences/shift/availability?${params}`
+  const settings = { timeZone: 'UTC', weekly: [], overrides: [] }
+  const token = await invite('p1', 'b@example.test')
+  expect((await call(`${portal}/invitation/accept`, volunteer, { token })).status).toBe(200)
+  expect((await call(path, volunteer, { organizationId: 'org-a', revision: 0, settings })).status).toBe(200)
+  expect(await (await call(review, coordinator)).json()).toEqual({ status: 'conflicts' })
+  await f.execute("UPDATE accounts SET email_verified_at=NULL WHERE id='b'").run()
+  expect(await (await call(review, coordinator)).json()).toEqual({ status: 'unknown' })
+  await f.execute("UPDATE accounts SET email_verified_at=? WHERE id='b'", f.ctx.clock.now()).run()
+
+  const now = f.ctx.clock.now()
+  await f.db.batch([
+    f.execute("INSERT INTO volunteer_occurrences VALUES('second','org-a','a1','ax','Sort supplies',?,?,1,'published')", now + 4 * hour, now + 5 * hour),
+    f.execute("INSERT INTO volunteer_role_requirements VALUES('org-a','second','pack','Packer',1)"),
+    f.execute("INSERT INTO volunteer_readiness VALUES('org-a','second','pack','p1','ready','a',?)", now),
+  ])
+  const otherToken = await invite('p1', 'c@example.test', 'second')
+  expect((await call(`${portal}/invitation/accept`, other, { token: otherToken })).status).toBe(200)
+  expect(await (await call(review, coordinator)).json()).toEqual({ status: 'unknown' })
+  expect(await (await call(path, volunteer)).json()).toEqual({ organizations: [], truncated: false })
 })

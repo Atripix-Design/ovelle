@@ -78,6 +78,7 @@ function route(path: string, transport: Principal['transport']): Kind | null {
     if (/^\/api\/v1\/volunteer\/(?:group-bookings(?:\/[^/]+\/release-request)?|group-signup\/(?:preview|request))$/.test(path)) return 'volunteer-portal'
     if (/^\/api\/v1\/volunteer\/(?:updates|placements\/[^/]+\/calendar)$/.test(path)) return 'volunteer-portal'
     if (path === '/api/v1/volunteer/email-preferences' || path === '/api/v1/volunteer/recognition-preference') return 'volunteer-portal'
+    if (path === '/api/v1/volunteer/availability') return 'volunteer-portal'
     if (/^\/api\/v1\/auth\/oidc\/(google|microsoft)\/(start|link|recovery|callback)$/.test(path)
       || /^\/api\/v1\/auth\/(prelogin|enrollment(?:\/(contact|confirm))?)$/.test(path)) return 'oidc'
     if (/^\/api\/v1\/auth\/saml\/(start|link|callback|enrollment(?:\/(contact|confirm))?)$/.test(path)) return 'saml'
@@ -105,6 +106,7 @@ function route(path: string, transport: Principal['transport']): Kind | null {
   if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/volunteer-series(?:\/[^/]+\/reschedule)?$/.test(path)) return 'organization'
   if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/volunteer-imports\/(?:preview|commit)$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-corrections(?:\/[^/]+\/resolve)?$/.test(path)) return 'organization'
+  if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/volunteer-occurrences\/[^/]+\/availability$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-occurrences\/[^/]+(?:\/(?:roster|roles|publish))?$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-occurrences\/[^/]+\/roles\/[^/]+\/criteria$/.test(path)) return 'organization'
   if (/^\/api\/v1\/organizations\/[^/]+\/volunteer-occurrences\/[^/]+\/waitlist$/.test(path)) return 'organization'

@@ -1,3 +1,4 @@
+import VolunteerAvailability from './VolunteerAvailability'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button, DateTimePicker, Field, LoadingBoundary } from '@ovelle/ui'
 import {
@@ -266,6 +267,7 @@ export default function VolunteerPortalPage() {
               : <p>Confirmed. Submit hours after your coordinator records check-out.</p>}
         </section>)}
         {csrf && <RecognitionPreference key={csrf} csrf={csrf} />}
+        {csrf && <VolunteerAvailability key={csrf} csrf={csrf}/>}
         {csrf && <section aria-labelledby="volunteer-email" className="desktop-approval-account">
           <h2 id="volunteer-email">Email updates</h2>
           {!email || !email.available ? <p>Email updates are unavailable.</p>

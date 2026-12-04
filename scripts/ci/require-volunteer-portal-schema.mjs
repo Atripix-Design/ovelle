@@ -15,6 +15,7 @@ const migrations = [
   '0039_volunteer_recognition.sql',
   '0040_participation_assistant_turns.sql',
   '0041_volunteer_intake_forms.sql',
+  '0042_volunteer_availability.sql',
 ]
 const recruitmentTables = ['volunteer_recruitment_listings', 'volunteer_recruitment_applications']
 const noticeTable = 'volunteer_placement_notices'
@@ -31,6 +32,7 @@ const tables = [
   'volunteer_recognition_preferences', 'volunteer_recognition_outbox',
   'participation_assistant_turns',
   'volunteer_intake_forms', 'volunteer_intake_responses',
+  'volunteer_availability',
 ]
 const triggers = [
   ...noticeTriggers, 'volunteer_shift_series_receipt_no_update', 'volunteer_shift_series_receipt_no_delete',
@@ -47,7 +49,7 @@ const triggers = [
 ]
 const groupSignupIndexes = ['volunteer_group_signup_booking', 'volunteer_group_signup_pending']
 const views = ['volunteer_group_holds', 'volunteer_email_recipients',
-  'volunteer_recognition_accounts', 'volunteer_recognition_recipients', 'volunteer_recognition_approved']
+  'volunteer_recognition_accounts', 'volunteer_recognition_recipients', 'volunteer_recognition_approved', 'volunteer_availability_links']
 const indexes = ['volunteer_portal_assignment', 'volunteer_portal_one_pending', 'volunteer_portal_account', 'volunteer_portal_account_placement']
 const emailIndexes = ['volunteer_email_outbox_ready', 'volunteer_email_outbox_stale', 'volunteer_email_outbox_recipient']
 const eventIndex = 'volunteer_email_outbox_event'
@@ -59,6 +61,7 @@ const required = [
   'application-primary-key', 'volunteer_recruitment_account', 'notice-primary-key', 'group-signup-cutoff',
   'participation_assistant_turns_month', 'assistant-turn-primary-key',
   'intake-form-primary-key', 'intake-response-primary-key',
+  'availability-primary-key',
 ]
 const quoted = names => names.map(name => `'${name}'`).join(',')
 
@@ -124,6 +127,10 @@ WHERE CASE
     (SELECT group_concat(name,',') FROM (
       SELECT name FROM pragma_table_info('participation_assistant_turns') WHERE pk>0 ORDER BY pk
     )) = 'organization_id,account_id,request_key'
+  WHEN required.value='availability-primary-key' THEN
+    EXISTS (SELECT 1 FROM pragma_table_info('volunteer_availability') WHERE name='organization_id' AND pk=1)
+    AND EXISTS (SELECT 1 FROM pragma_table_info('volunteer_availability') WHERE name='account_id' AND pk=2)
+    AND EXISTS (SELECT 1 FROM pragma_table_info('volunteer_availability') WHERE name='revision' AND type='INTEGER' AND "notnull"=1)
   ELSE 0 END`
 
 export function assertVolunteerPortalSchema(result) {

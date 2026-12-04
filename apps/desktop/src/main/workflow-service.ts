@@ -65,6 +65,7 @@ const specs:Record<string,Spec>={
   occurrence:{path:'/organizations/:organizationId/volunteer-occurrences/:occurrenceId',method:'GET',query:scoped},
   readiness:{path:'/organizations/:organizationId/volunteer-readiness',method:'GET',query:scoped,optionalQuery:['cursor']},
   criterionEvidence:{path:'/organizations/:organizationId/volunteer-readiness/evidence',method:'GET',query:identity},
+  assignmentAvailability:{path:'/organizations/:organizationId/volunteer-occurrences/:occurrenceId/availability',method:'GET',query:[...scoped,'personId']},
   roster:{path:'/organizations/:organizationId/volunteer-occurrences/:occurrenceId/roster',method:'GET',query:scoped,optionalQuery:['cursor']},
   waitlist:{path:'/organizations/:organizationId/volunteer-occurrences/:occurrenceId/waitlist',method:'GET',query:scoped,optionalQuery:['cursor']},
   hours:{path:'/organizations/:organizationId/volunteer-hours',method:'GET',query:scoped,optionalQuery:['cursor']},

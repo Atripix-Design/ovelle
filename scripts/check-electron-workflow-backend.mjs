@@ -302,6 +302,7 @@ fixture: try {
  await page.getByRole('button',{name:'Review ready decision'}).click()
  await page.getByRole('button',{name:'Confirm decision'}).click()
  await page.getByRole('button',{name:'Review assignment'}).click()
+ await page.getByText('Availability is unknown for this shift.',{exact:true}).waitFor()
  await page.getByRole('button',{name:'Confirm assignment'}).click()
  await page.getByRole('button',{name:'Day-of roster'}).waitFor()
  await page.getByRole('rowheader',{name:'UI New Person Revised',exact:true}).waitFor()

@@ -26,6 +26,7 @@ function workflowPath(path: string): boolean {
   if (/^\/api\/v1\/volunteer\/(?:group-bookings(?:\/[^/]+\/release-request)?|group-signup\/(?:preview|request))$/.test(path) || /^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-groups\/[^/]+(?:\/[^/]+\/(?:assign|admit|release|leader|signup-link|revoke-signup-link))?$/.test(path)) return true
   if (/^\/api\/v1\/volunteer\/(?:updates|placements\/[^/]+\/calendar)$/.test(path)) return true
   if (path === '/api/v1/volunteer/email-preferences' || path === '/api/v1/volunteer/recognition-preference') return true
+  if (path === '/api/v1/volunteer/availability' || /^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-occurrences\/[^/]+\/availability$/.test(path)) return true
   if (/^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-series(?:\/[^/]+\/reschedule)?$/.test(path)) return true
   if (/^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-recognition\/[^/]+$/.test(path)) return true
   if (/^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-documents\/[^/]+(?:\/[^/]+(?:\/acknowledge)?)?$/.test(path)) return true

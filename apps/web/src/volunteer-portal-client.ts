@@ -78,6 +78,25 @@ export function getRecognitionPreference() {
 export function setRecognitionPreference(csrf: string, enabled: boolean) {
   return request<{ available: boolean; enabled: boolean }>('/recognition-preference', csrf, { enabled })
 }
+
+export type LocalHours = { start: number; end: number }
+export type AvailabilitySettings = {
+  timeZone: string
+  weekly: (LocalHours & { weekday: number })[]
+  overrides: { date: string; hours: LocalHours | null }[]
+}
+export type OrganizationAvailability = {
+  organizationId: string
+  organizationName: string
+  revision: number
+  settings: AvailabilitySettings | null
+}
+export function ownAvailability() {
+  return request<{ organizations: OrganizationAvailability[]; truncated: boolean }>('/availability')
+}
+export function saveAvailability(csrf: string, input: Pick<OrganizationAvailability, 'organizationId' | 'revision' | 'settings'>) {
+  return request<Pick<OrganizationAvailability, 'revision' | 'settings'>>('/availability', csrf, input)
+}
 export type LedGroupBooking = {
   id: string
   name: string

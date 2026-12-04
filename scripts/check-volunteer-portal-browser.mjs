@@ -107,6 +107,24 @@ try {
   await button.focus()
   await page.keyboard.press('Enter')
   await page.getByText('Shift confirmed.', { exact: true }).waitFor()
+  const availability = page.getByRole('region', { name: 'Availability', exact: true })
+  await availability.getByRole('button', { name: 'Manage availability' }).press('Enter')
+  await availability.getByText('Community Food Bank', { exact: true }).waitFor()
+  await availability.getByLabel('Availability time zone').fill('America/New_York')
+  await availability.getByRole('button', { name: 'Add weekly window' }).press('Enter')
+  await availability.getByRole('button', { name: 'Add date exception' }).press('Enter')
+  await availability.getByRole('button', { name: 'Save availability' }).press('Enter')
+  await availability.getByRole('alert').filter({ hasText: 'Choose a date for every exception' }).waitFor()
+  await availability.getByRole('button', { name: /Exception date 1/ }).press('Enter')
+  const day = availability.getByRole('dialog', { name: 'Exception date 1: choose a date' }).locator('[aria-current="date"]')
+  const date = await day.getAttribute('data-date')
+  await day.press('Enter')
+  await availability.getByRole('button', { name: 'Save availability' }).press('Enter')
+  await availability.getByText('Availability saved.').waitFor()
+  const savedAvailability = await execute("SELECT settings FROM volunteer_availability WHERE account_id='participant'").first('settings')
+  assert.deepEqual(JSON.parse(savedAvailability), {
+    timeZone: 'America/New_York', weekly: [{ weekday: 1, start: 540, end: 1020 }], overrides: [{ date, hours: null }],
+  })
   const updates = page.getByRole('region', { name: 'Shift updates' })
   await updates.getByText('Shift confirmed', { exact: true }).waitFor()
   await emailSettings.getByText('Queued', { exact: true }).waitFor()
@@ -142,6 +160,15 @@ try {
   assert.equal((await staff(`volunteer-hours/${submission}/review`, {
     ...scoped, decision: 'approve', approvedMinutes: 50, reason: null,
   })).status, 200)
+
+  const { context: availabilityContext, page: availabilityPage } = await pageAt({ width: 1280, height: 900 })
+  await availabilityPage.goto(origin + '/volunteer')
+  const desktopAvailability = availabilityPage.getByRole('region', { name: 'Availability', exact: true })
+  await desktopAvailability.getByRole('button', { name: 'Manage availability' }).press('Enter')
+  assert.equal(await desktopAvailability.getByLabel('Availability time zone').inputValue(), 'America/New_York')
+  await desktopAvailability.getByRole('button', { name: 'Stop sharing availability' }).press('Enter')
+  await desktopAvailability.getByText('Availability is no longer shared.').waitFor()
+  await availabilityContext.close()
 
   // A booking leader can view their assigned participants without staff access.
   await db.batch([

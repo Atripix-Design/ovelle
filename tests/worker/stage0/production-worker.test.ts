@@ -217,3 +217,12 @@ it('hands ownership to exactly one recently verified administrator through the h
     { action: 'ownership.request', actor: 'a', resource: transfer.id },
   ])
 })
+
+it('routes volunteer availability through the fixed production account and native boundaries', async () => {
+  const f = await databaseFixture(), env = environment(f.db), edge = { edge: true, ip: '192.0.2.9' }
+  const portal = '/api/v1/volunteer/availability'
+  const advice = '/organizations/org-a/volunteer-occurrences/fixture/availability?programId=a1&locationId=ax&personId=sample'
+  expect((await worker.fetch(request(portal, edge), env)).status).toBe(401)
+  expect((await worker.fetch(request('/api/v1/native' + advice, edge), env)).status).toBe(401)
+  expect((await worker.fetch(request('/api/v1' + advice, edge), env)).status).toBe(404)
+})

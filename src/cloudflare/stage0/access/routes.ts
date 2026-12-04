@@ -1,5 +1,6 @@
 import { readGroupSignupPolicy, updateGroupSignupPolicy } from '../volunteer/group-signup-policy'
 import { queueRecognition, readRecognition } from '../volunteer/recognition'
+import { assignmentAvailability } from '../volunteer/availability'
 import { acknowledgeDocumentVersion, documentUploadBodyLimit, downloadDocumentVersion, listDocumentVersions, uploadDocumentVersion } from '../volunteer/documents'
 import { listGroupBookings, mutateGroupBooking, type GroupBookingOperation } from '../volunteer/group-bookings'
 import { createGivingRecord, endGivingSchedule, listGivingRecords } from '../giving/records'
@@ -48,6 +49,7 @@ type Route = {kind:'giving';organizationId:string} | {kind:'giving-end';organiza
  | {kind:'series-create';organizationId:string}
  | {kind:'series-reschedule';organizationId:string;seriesId:string}
  | {kind:'occurrence';organizationId:string;occurrenceId:string}
+ | {kind:'assignment-availability';organizationId:string;occurrenceId:string}
  | {kind:'roster';organizationId:string;occurrenceId:string}
  | {kind:'role-create';organizationId:string;occurrenceId:string}
  | {kind:'publish';organizationId:string;occurrenceId:string}
@@ -123,6 +125,8 @@ function route(path:string):Route|null{
  if(hours)return {kind:'hours-review',organizationId:segment(hours[1]),submissionId:segment(hours[2])}
  const hoursDetail=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-hours\/([^/]+)\/(history|clarification)$/.exec(path)
  if(hoursDetail)return {kind:hoursDetail[3]==='history'?'hours-history':'hours-clarification',organizationId:segment(hoursDetail[1]),submissionId:segment(hoursDetail[2])}
+ const availability=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-occurrences\/([^/]+)\/availability$/.exec(path)
+ if(availability)return {kind:'assignment-availability',organizationId:segment(availability[1]),occurrenceId:segment(availability[2])}
  const publish=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-occurrences\/([^/]+)\/publish$/.exec(path)
  if(publish)return {kind:'publish',organizationId:segment(publish[1]),occurrenceId:segment(publish[2])}
  const waitlist=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-occurrences\/([^/]+)\/waitlist$/.exec(path)
@@ -210,6 +214,13 @@ export async function handleOrganizationRequest(ctx:RequestContext,request:Reque
    return matched.kind === 'series-create'
      ? authResponse(ctx, await createShiftSeries(command, values), 201)
      : authResponse(ctx, await rescheduleShiftSeries(command, { ...values, seriesId: matched.seriesId }))
+  }
+  if(matched.kind==='assignment-availability'){
+   if(transport!=='desktop')return authResponse(ctx,{error:'not_found'},404)
+   if(request.method!=='GET')return authResponse(ctx,{error:'method_not_allowed'},405,{Allow:'GET'})
+   const selectors=query(url,['programId','locationId','personId'])
+   const principal=await authenticateRequest(ctx,request,transport)
+   return authResponse(ctx,await assignmentAvailability(ctx,principal,matched.organizationId,matched.occurrenceId,selectors))
   }
   if(matched.kind==='group-bookings'){
    if(transport!=='desktop')return authResponse(ctx,{error:'not_found'},404)
