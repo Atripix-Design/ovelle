@@ -1,24 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Field } from '@ovelle/ui'
 import { PasswordSignIn } from './PasswordSignIn'
+import { prelogin, type Prelogin } from './browser-account-client'
+import { rememberVolunteerSignIn, takeVolunteerSignIn } from './volunteer-sign-in'
 import './desktop-approval.css'
 
 type WidgetOptions = { sitekey: string; action: string; appearance: 'interaction-only' | 'always'; size: 'compact' | 'normal'; callback: (token: string) => void; 'expired-callback': () => void; 'error-callback': () => void }
 type WidgetApi = { render: (element: HTMLElement, options: WidgetOptions) => string; remove: (id: string) => void; reset: (id: string) => void }
 declare global { interface Window { turnstile?: WidgetApi } }
-type Prelogin = { csrfToken: string; siteKey: string; passwordEnabled: boolean }
-const secretPattern = /^[A-Za-z0-9_-]{43}$/
 const widgetScript = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
 
-async function prelogin(): Promise<Prelogin> {
-  const response = await fetch('/api/v1/auth/prelogin', { credentials: 'same-origin', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer' })
-  if (!response.ok) throw new Error('unavailable')
-  const data: unknown = await response.json()
-  if (!data || typeof data !== 'object') throw new Error('unavailable')
-  const { csrfToken, siteKey } = data as Record<string, unknown>
-  if (typeof csrfToken !== 'string' || !secretPattern.test(csrfToken) || typeof siteKey !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/.test(siteKey)) throw new Error('unavailable')
-  return { csrfToken, siteKey, passwordEnabled: (data as Record<string, unknown>).passwordEnabled === true }
-}
+
 // Strict Mode mounts twice. A single request keeps the CSRF value paired with
 // the cookie even when the browser has no prelogin cookie yet.
 let initial: Promise<Prelogin> | null = null
@@ -112,6 +104,13 @@ export function AccountSignInForm({ beforeRedirect, onIntentChange, onAuthentica
 }
 
 export default function AccountSignInPage() {
-  const [intent, setIntent] = useState<'sign-in' | 'sign-up'>(new URLSearchParams(window.location.search).get('intent')==='sign-up'?'sign-up':'sign-in')
-  return <main className="desktop-approval signin-page"><div className="desktop-approval-brand">ovelle</div><section className="desktop-approval-card" aria-labelledby="signin-title"><h1 id="signin-title">{intent === 'sign-in' ? 'Sign in to Ovelle' : 'Create your Ovelle account'}</h1><p>{intent === 'sign-in' ? 'Use your connected account.' : 'Choose an account to get started.'}</p><AccountSignInForm initialIntent={intent} onIntentChange={setIntent}/></section></main>
+  const params = new URLSearchParams(window.location.search)
+  const volunteer = params.get('return') !== 'account'
+  const [intent, setIntent] = useState<'sign-in' | 'sign-up'>(params.get('intent') === 'sign-up' ? 'sign-up' : 'sign-in')
+  return <main className="desktop-approval signin-page"><div className="desktop-approval-brand">ovelle</div><section className="desktop-approval-card" aria-labelledby="signin-title"><h1 id="signin-title">{intent === 'sign-in' ? 'Sign in to Ovelle' : 'Create your Ovelle account'}</h1><p>{intent === 'sign-in' ? 'Use your connected account.' : 'Choose an account to get started.'}</p><AccountSignInForm initialIntent={intent} onIntentChange={setIntent}
+    beforeRedirect={() => { if (volunteer) rememberVolunteerSignIn(); else takeVolunteerSignIn() }}
+    onAuthenticated={() => {
+      takeVolunteerSignIn()
+      window.location.assign(volunteer ? '/volunteer' : '/account')
+    }}/></section></main>
 }

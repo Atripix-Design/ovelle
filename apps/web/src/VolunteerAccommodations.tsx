@@ -68,6 +68,7 @@ export function VolunteerAccommodations({ csrf }: { csrf: string }) {
   }
 
   return <section className="desktop-approval-account" aria-label="Volunteer adjustments">
+    <h2>Accessibility</h2>
     <Button variant="secondary" disabled={busy} onClick={() => void refresh()}>
       {data ? 'Refresh adjustment requests' : 'Volunteer adjustments'}
     </Button>
