@@ -63,6 +63,7 @@ try {
   const name = setup.getByLabel('Organization name')
   await pointer.waitFor()
   assert.equal(await setup.locator('header').getByText('sample workspace', { exact: true }).count(), 0)
+  await setup.locator('header').getByRole('button', { name: 'Exit sample workspace' }).waitFor()
   const cursor = pointer.locator('.ov-demo-pointer__art')
   assert.deepEqual(await cursor.evaluate(async image => {
     await image.decode()
@@ -491,6 +492,7 @@ try {
   await reports.press('Enter')
   await workspace.getByRole('heading', { name: 'Participation summary' }).waitFor()
   await page.setViewportSize({ width: 1100, height: 760 })
+  const sampleExit = workspace.locator('header.workflow-topbar').getByRole('button', { name: 'Exit sample workspace' })
   const questions = workspace.getByRole('region', { name: 'Participation questions' })
   const summarize = questions.getByRole('button', { name: 'Summarize attendance' })
   await summarize.focus()
@@ -505,6 +507,9 @@ try {
   }),
     'The keyboard-triggered report answer is fully revealed at 1100×760')
   assert.equal(await summarize.evaluate(button => button === document.activeElement), true, 'Revealing the answer keeps focus on its question')
+  const [exitBounds, questionBounds] = await Promise.all([sampleExit.boundingBox(), summarize.boundingBox()])
+  assert.ok(exitBounds && questionBounds && exitBounds.y + exitBounds.height <= questionBounds.y,
+    'The sample Exit stays above the focused report question at the fold')
   const totals = workspace.getByRole('term').filter({ hasText: 'Attendance' })
   const attendance = await totals.evaluate(node => node.nextElementSibling?.textContent)
   assert.ok(attendance && (await answer.textContent()).includes(attendance), 'The offline answer agrees with displayed report attendance')
@@ -531,6 +536,11 @@ try {
   for (const [width, height] of [[1100, 760], [640, 480]]) {
     await page.setViewportSize({ width, height })
     await attention.scrollIntoViewIfNeeded()
+    assert.ok(await sampleExit.evaluate(button => {
+      const bounds = button.getBoundingClientRect()
+      const header = button.closest('header').getBoundingClientRect()
+      return bounds.top >= header.top && bounds.bottom <= header.bottom && bounds.left >= 0 && bounds.right <= innerWidth
+    }), `The sample Exit stays inside the visible header at ${width}×${height}`)
     await attention.focus()
     const textFits = await attention.evaluate(button => {
       const surface = button.firstElementChild
@@ -624,7 +634,9 @@ try {
     assert.equal(await editor.getByLabel('Starts time', { exact: true }).inputValue(), expectedStart)
     await editor.getByRole('button', { name: 'Cancel', exact: true }).click()
   }
-  await page.getByRole('button', { name: 'Exit sample workspace' }).click()
+  await sampleExit.focus()
+  await page.keyboard.press('Enter')
+  await toggle.waitFor()
   assert.equal(await page.getByLabel('Organization name').inputValue(), 'Keep this draft')
   await assert.rejects(page.evaluate(() => window.ovelleDemo.request({ operation: 'organizations' })), /Sample workspace is closed/)
   const realStatus = await page.evaluate(() => window.ovelleWorkflow.status())

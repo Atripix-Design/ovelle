@@ -117,9 +117,10 @@ const emptyWorkspaceTitle: Partial<Record<WorkspaceView, string>> = {
 };
 
 /** Live data is always fetched through the fixed, main-process native bridge. */
-export default function LiveWorkspace({ demo, demoToggle }: {
+export default function LiveWorkspace({ demo, demoToggle, demoExit }: {
   demo?: { request: Bridge['request']; scope: DemoWorkspace };
   demoToggle?: ReactNode;
+  demoExit?: ReactNode;
 } = {}) {
   const demoMode = !!demo;
   const api = demoMode ? null : window.ovelleWorkflow;
@@ -823,6 +824,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
         )}
         {settingUp && !signedIn && !previewOpen && <button type="button" className="text-action"
           disabled={busy} onClick={() => void signIn()}>Sign in to an existing account</button>}
+        {demoExit}
       </header>
       {previewOpen ? (
         <OrganizationSetup key="preview" mode="preview" onFinish={closePreview} />
