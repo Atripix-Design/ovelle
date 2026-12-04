@@ -276,11 +276,6 @@ test('deployment mail bindings isolate account and download senders by environme
   assert.equal(config.env.development.vars.VOLUNTEER_EMAIL_ENABLED, 'true')
   assert.equal(config.env.development.vars.VOLUNTEER_RECOGNITION_ENABLED, 'true')
   assert.deepEqual(config.env.development.triggers.crons, ['*/5 * * * *'])
-  assert.deepEqual(config.env.development.ai, { binding: 'REPORT_AI' })
-  assert.ok(config.env.development.ratelimits.some(binding => binding.name === 'REPORT_AI_RATE_LIMIT'))
-  assert.equal(config.env.development.vars.PARTICIPATION_ASSISTANT_AI_ENABLED, undefined)
-  assert.equal(config.env.development.vars.REPORT_AI_ENABLED, undefined)
-  assert.equal(config.env.production.ai, undefined)
   assert.equal(config.env.production.vars.VOLUNTEER_EMAIL_ENABLED, 'true')
   assert.deepEqual(config.env.production.triggers.crons, ['*/5 * * * *'])
   assert.equal(config.env.production.vars.VOLUNTEER_RECOGNITION_ENABLED, 'true')
@@ -299,6 +294,21 @@ test('deployment mail bindings isolate account and download senders by environme
   for (const name of ['AUTH_ADMISSION_KEY', 'TURNSTILE_SECRET_KEY']) {
     assert.ok(!(name in config.env.development.vars), 'secret values must stay out of deployment vars')
   }
+})
+
+test('each deployment has an isolated assistant limiter and requires explicit opt-in', () => {
+  const { env } = JSON.parse(readFileSync(join(root, 'wrangler.jsonc'), 'utf8'))
+  const namespaces = new Set()
+  for (const config of [env.development, env.production]) {
+    assert.deepEqual(config.ai, { binding: 'REPORT_AI' })
+    const limit = config.ratelimits.find(binding => binding.name === 'REPORT_AI_RATE_LIMIT')
+    assert.deepEqual(limit.simple, { limit: 6, period: 60 })
+    namespaces.add(limit.namespace_id)
+    assert.equal(config.vars.REPORT_AI_ENABLED, undefined)
+    assert.equal(config.vars.PARTICIPATION_ASSISTANT_AI_ENABLED, undefined)
+    assert.equal(config.vars.PARTICIPATION_ASSISTANT_AI_ORGANIZATIONS, undefined)
+  }
+  assert.equal(namespaces.size, 2)
 })
 
 test('vendored CI components match their recorded reviewed source adaptations', async () => {

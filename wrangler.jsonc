@@ -80,6 +80,14 @@
         }
       ],
       "triggers": { "crons": ["*/5 * * * *"] },
+      "ai": { "binding": "REPORT_AI" },
+      "ratelimits": [
+        {
+          "name": "REPORT_AI_RATE_LIMIT",
+          "namespace_id": "31021180",
+          "simple": { "limit": 6, "period": 60 }
+        }
+      ],
       "vars": {
         "APP_ENV": "production",
         "VOLUNTEER_EMAIL_ENABLED": "true",
