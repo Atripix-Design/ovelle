@@ -92,6 +92,7 @@ function route(path: string, transport: Principal['transport']): Kind | null {
   } else if (/^\/api\/v1\/auth\/desktop\/(requests|exchange)$/.test(path)) return 'handoff'
   if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/volunteer-support(?:\/[^/]+)?$/.test(path)) return 'volunteer-portal'
   if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/(?:incidents(?:\/[^/]+(?:\/review)?)?|accommodations(?:\/[^/]+(?:\/respond)?)?)$/.test(path)) return 'volunteer-portal'
+  if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/staff-continuity$/.test(path)) return 'staff'
   if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/(?:volunteer-invitations|volunteer-recruitment\/[^/]+\/(?:overview|listing|form))$/.test(path)) return 'volunteer-portal'
   if (path === '/api/v1/me' || /^\/api\/v1\/auth\/(logout|logout-all)$/.test(path)) return 'session'
   if (/^\/api\/v1\/invitations\/(preview|accept)$/.test(path)

@@ -34,7 +34,7 @@ function workflowPath(path: string): boolean {
   if (/^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-documents\/[^/]+(?:\/[^/]+(?:\/acknowledge)?)?$/.test(path)) return true
   if (/^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-imports\/(?:preview|commit)$/.test(path)) return true
   if (/^\/api\/v1\/native\/organizations\/[^/]+\/group-signup-policy$/.test(path)) return true
-  if (/^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-walk-ins$/.test(path)) return true
+  if (/^\/api\/v1\/native\/organizations\/[^/]+\/(?:volunteer-walk-ins|staff-continuity)$/.test(path)) return true
   if (/^\/api\/v1\/native\/organizations\/[^/]+\/ownership-transfer(?:\/[^/]+\/(?:accept|revoke))?$/.test(path)) return true
   if (/^\/api\/v1\/invitations\/(preview|accept)$/.test(path)) return true
   if (/^\/api\/v1\/native\/organizations\/[^/]+\/(?:invitations(?:\/[^/]+(?:\/(?:resend|revoke))?)?|memberships(?:\/[^/]+(?:\/(?:grants|volunteer-grants|revoke))?)?)$/.test(path)) return true

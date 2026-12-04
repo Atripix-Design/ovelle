@@ -72,6 +72,8 @@ const specs:Record<string,Spec>={
   revokeStaffInvitation:{path:'/organizations/:organizationId/invitations/:invitationId/revoke',method:'POST',body:['expectedVersion']},
   replaceStaffGrants:{path:'/organizations/:organizationId/memberships/:membershipId/grants',method:'PATCH',body:['expectedVersion','grants'],optionalBody:['preset','volunteerGrants']},
   revokeStaffMembership:{path:'/organizations/:organizationId/memberships/:membershipId/revoke',method:'POST',body:['expectedVersion']},
+  staffContinuity:{path:'/organizations/:organizationId/staff-continuity',method:'GET',optionalQuery:['cursor']},
+  changeStaffContinuity:{path:'/organizations/:organizationId/staff-continuity',method:'PATCH',body:['kind','workId','expectedEventId','recipientId','durationDays']},
   ownershipTransfer:{path:'/organizations/:organizationId/ownership-transfer',method:'GET'},
   requestOwnershipTransfer:{path:'/organizations/:organizationId/ownership-transfer',method:'POST',body:['targetMembershipId','expectedOwnerVersion','expectedTargetVersion']},
   acceptOwnershipTransfer:{path:'/organizations/:organizationId/ownership-transfer/:transferId/accept',method:'POST',body:['expectedVersion']},

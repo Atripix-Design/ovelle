@@ -7,9 +7,11 @@ import {segment,grants} from '../http/input'
 import {exactObject} from '../domain/input'
 import {changeMembershipGrants,getMembership,listMemberships,revokeMembership} from './memberships'
 import {acceptOwnershipTransfer,getOwnershipTransfer,getOwnershipTransferStatus,requestOwnershipTransfer,revokeOwnershipTransfer} from './ownership'
+import {changeStaffContinuity,listStaffContinuity} from './continuity'
 import {getVolunteerGrants,replaceVolunteerGrants} from '../volunteer/grants'
 
 type Route = {kind:'memberships';organizationId:string}
+ | {kind:'continuity';organizationId:string}
  | {kind:'membership';organizationId:string;membershipId:string}
  | {kind:'grants';organizationId:string;membershipId:string}
  | {kind:'volunteer-grants';organizationId:string;membershipId:string}
@@ -24,6 +26,8 @@ function route(path:string):Route|null {
   const organizationId=segment(member[1])
   return member[2]?{kind:(member[3] as 'grants'|'volunteer-grants'|'revoke'|undefined)??'membership',organizationId,membershipId:segment(member[2])}:{kind:'memberships',organizationId}
  }
+ const continuity=/^\/api\/v1\/organizations\/([^/]+)\/staff-continuity$/.exec(path)
+ if(continuity)return {kind:'continuity',organizationId:segment(continuity[1])}
  const transfer=/^\/api\/v1\/organizations\/([^/]+)\/ownership-transfer(?:\/([^/]+)(?:\/(accept|revoke))?)?$/.exec(path)
  if(!transfer)return null
  const organizationId=segment(transfer[1])
@@ -37,6 +41,19 @@ export async function handleStaffAccessRequest(ctx:RequestContext,request:Reques
  try{
   const url=new URL(request.url),matched=route(url.pathname)
   if(!matched)return authResponse(ctx,{error:'not_found'},404)
+  if(matched.kind==='continuity'){
+   if(transport!=='desktop')return authResponse(ctx,{error:'not_found'},404)
+   if(request.method!=='GET' && request.method!=='PATCH')return authResponse(ctx,{error:'method_not_allowed'},405,{Allow:'GET, PATCH'})
+   const principal=await authenticateRequest(ctx,request,transport)
+   if(request.method==='GET'){
+    const params=[...url.searchParams]
+    if(params.length>1 || (params.length===1 && params[0][0]!=='cursor'))throw new Stage0Error('invalid_input')
+    return authResponse(ctx,await listStaffContinuity(ctx,principal,matched.organizationId,url.searchParams.get('cursor')??undefined))
+   }
+   if(url.search)throw new Stage0Error('invalid_input')
+   const command:CommandContext={...ctx,principal,idempotencyKey:request.headers.get('Idempotency-Key')??''}
+   return authResponse(ctx,await changeStaffContinuity(command,matched.organizationId,await boundedJsonBody(request,4096)))
+  }
   const read=['memberships','membership','transfer'].includes(matched.kind)
   const methods=matched.kind==='volunteer-grants'?['GET','PATCH']:matched.kind==='request'?['GET','POST']:[read?'GET':matched.kind==='grants'?'PATCH':'POST']
   if(!methods.includes(request.method))return authResponse(ctx,{error:'method_not_allowed'},405,{Allow:methods.join(', ')})

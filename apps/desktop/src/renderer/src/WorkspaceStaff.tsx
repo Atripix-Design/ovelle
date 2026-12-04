@@ -3,6 +3,7 @@ import { RestrictedIncidents } from './RestrictedIncidents'
 import { useCallback, useEffect, useState } from 'react'
 import { Button, Checkbox, FAQRow, Field, LoadingBoundary, RecordDialog, RecordRow, Select } from '@ovelle/ui'
 import { useWorkspaceCommand, WorkspaceCommandError } from './useWorkspaceCommand'
+import { StaffContinuity } from './StaffContinuity'
 import { OwnershipTransfer } from './OwnershipTransfer'
 import type { Structure } from './WorkspaceAdministration'
 
@@ -189,6 +190,7 @@ export function WorkspaceStaff(props:Props) {
         </>:undefined}/></li>)}</ul>}
       </section>
     </div></LoadingBoundary>
+    <StaffContinuity key={'continuity:' + organizationId} organizationId={organizationId} staffRevision={revision} request={request}/>
     <OwnershipTransfer key={'ownership:' + organizationId} organizationId={organizationId} members={members} request={request} onChanged={refresh}/>
     <VolunteerAccommodations key={'accommodations:' + organizationId} organizationId={organizationId} request={request} members={members}/>
     <RestrictedIncidents key={'incidents:' + organizationId} organizationId={organizationId} request={request} members={members}/>
