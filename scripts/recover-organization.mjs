@@ -7,8 +7,9 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { backup, DatabaseSync } from 'node:sqlite'
 import { backupOverhead, openOrganizationBackup, sealOrganizationBackup } from './organization-backup-envelope.mjs'
+import { format, recoveryPdfMaximumBytes, recoveryPdfMinimumBytes, schemas } from '../src/cloudflare/stage0/domain/organization-recovery-schema.mjs'
 import {
-  format, recordFromValues, requireHistoryPrerequisites, requireNoHistoryDelivery, schemas,
+  recordFromValues, requireHistoryPrerequisites, requireNoHistoryDelivery,
   validateArchivedServiceHistory, validateTargetHistoryOrder,
 } from './organization-recovery-schema.mjs'
 import { readScheduledSource, requireBackupDay, writeScheduledSource } from './organization-recovery-source.mjs'
@@ -149,9 +150,9 @@ function unpack(spec, values, organizationId) {
     throw new Error('Recovery row has an invalid value.')
   }
   if (Object.hasOwn(row, 'content')) {
-    if (typeof row.content !== 'string' || row.content.length > 349_528) throw new Error('Invalid recovery document content.')
+    if (typeof row.content !== 'string' || row.content.length > 4 * Math.ceil(recoveryPdfMaximumBytes / 3)) throw new Error('Invalid recovery document content.')
     const bytes = Buffer.from(row.content, 'base64')
-    if (bytes.length < 12 || bytes.length > 262_144 || bytes.toString('base64') !== row.content || sha256(bytes) !== row.content_sha256) {
+    if (bytes.length < recoveryPdfMinimumBytes || bytes.length > recoveryPdfMaximumBytes || bytes.toString('base64') !== row.content || sha256(bytes) !== row.content_sha256) {
       throw new Error('Recovery document integrity check failed.')
     }
     row.content = bytes

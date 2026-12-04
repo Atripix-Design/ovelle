@@ -9,7 +9,7 @@ import { Readable } from 'node:stream'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { sealOrganizationBackup } from '../organization-backup-envelope.mjs'
-import { format as recoveryFormat, schemas as recoverySchemas } from '../organization-recovery-schema.mjs'
+import { format as recoveryFormat, schemas as recoverySchemas } from '../../src/cloudflare/stage0/domain/organization-recovery-schema.mjs'
 import { runScheduledBackup } from '../run-scheduled-backup.mjs'
 
 const command = fileURLToPath(new URL('../recover-organization.mjs', import.meta.url))

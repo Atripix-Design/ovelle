@@ -7,6 +7,11 @@ import {
 import {
   pinRecoveryCaptureEpoch, recoveryCaptureEpochPredicate, type RecoveryCaptureEpoch,
 } from '../../../src/cloudflare/stage0/backup/recovery-capture-epoch'
+import {
+  readRecoveryCapturePage, recoveryCapturePageBytes, recoveryCapturePageRows, requireCurrentRecoveryCapture,
+  type RecoveryCaptureCursor,
+} from '../../../src/cloudflare/stage0/backup/recovery-capture-pages'
+import { format as recoveryFormat, schemas as recoverySchemas } from '../../../src/cloudflare/stage0/domain/organization-recovery-schema.mjs'
 import { issueSession, prepareSessionIssuance, revokeSession } from '../../../src/cloudflare/stage0/auth/sessions'
 import { Bindings } from '../../../src/cloudflare/stage0/db'
 import type { CommandContext, Principal } from '../../../src/cloudflare/stage0/contracts'
@@ -306,4 +311,195 @@ it('provisions epochs for populated and newly created organizations across the m
   await f.execute("INSERT INTO programs(id,organization_id,name) VALUES('d1','org-d','First program')").run()
   expect(await epochFor('org-d')).toBe(initial + 1)
   expect((await f.execute('PRAGMA foreign_key_check').all()).results).toEqual([])
+})
+
+async function capturePin(principal = owner, organization = 'org-a') {
+  const pinned = await pinRecoveryCaptureEpoch(f.db, await issue(principal, organization))
+  if (!pinned) throw new Error('Missing capture pin')
+  return pinned
+}
+
+async function readCaptureTable(pin: RecoveryCaptureEpoch, table: string) {
+  const records: (string | number | null)[][] = []
+  let next: RecoveryCaptureCursor | null = null
+  do {
+    const page = await readRecoveryCapturePage(f.db, pin, table, next)
+    const encoded = new TextEncoder().encode(JSON.stringify(page.rows))
+    expect(page.encodedBytes).toBe(encoded.length)
+    expect(page.encodedBytes).toBeLessThanOrEqual(recoveryCapturePageBytes)
+    expect(page.rows.length).toBeLessThanOrEqual(recoveryCapturePageRows)
+    records.push(...page.rows)
+    next = page.next
+  } while (next)
+  return records
+}
+
+const toHex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+
+async function documentFixture() {
+  for (const [organization, program, location] of [['org-a', 'a1', 'ax'], ['org-b', 'b1', 'bx']]) {
+    await f.db.batch([
+      f.execute('INSERT INTO volunteer_people VALUES(?,?,?,1)', 'person-' + organization, organization, 'Fictional Volunteer'),
+      f.execute('INSERT INTO volunteer_people_scopes VALUES(?,?,?,?)', organization, 'person-' + organization, program, location),
+    ])
+  }
+  const bytes = new TextEncoder().encode('%PDF-1.7\nFictional PDF\n%%EOF')
+  const digest = toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)))
+  const addVersion = (id: string, organization = 'org-a', spec = 'unhex(?)', hash = digest) => {
+    const principal = organization === 'org-a' ? owner : otherOwner
+    return f.execute(`INSERT INTO volunteer_document_versions
+      VALUES(?,?,?,?,?,?,1,'Fixture',${spec},?,?,?,? ,?,1)`, id, organization, 'person-' + organization,
+    organization === 'org-a' ? 'a1' : 'b1', organization === 'org-a' ? 'ax' : 'bx',
+    id, toHex(bytes), hash, principal.accountId, principal.sessionId, id, id)
+  }
+  return { bytes, digest, addVersion }
+}
+
+it('reads the exact ordered V2 row domain, including private PDFs and service corrections', async () => {
+  const { bytes, digest, addVersion } = await documentFixture()
+  await f.db.batch([
+    addVersion('a-document'),
+    addVersion('b-private-document', 'org-b'),
+    f.execute("INSERT INTO volunteer_document_acknowledgements VALUES('a-document','a',?,'a-acknowledgement',2)", owner.sessionId),
+    f.execute("INSERT INTO volunteer_document_acknowledgements VALUES('b-private-document','b',?,'b-acknowledgement',2)", otherOwner.sessionId),
+    f.execute("INSERT INTO volunteer_occurrences VALUES('shift','org-a','a1','ax','Sorting',120000,240000,3,'published')"),
+    f.execute("INSERT INTO volunteer_role_requirements VALUES('org-a','shift','sorting','Sorting',3)"),
+    f.execute("INSERT INTO volunteer_readiness VALUES('org-a','shift','sorting','person-org-a','ready','a',5)"),
+    f.execute("INSERT INTO volunteer_assignments VALUES('service','org-a','shift','person-org-a','sorting','confirmed',1)"),
+    f.execute("INSERT INTO volunteer_assignments VALUES('canceled','org-a','shift','person-org-a','sorting','canceled',2)"),
+    f.execute("INSERT INTO volunteer_assignments VALUES('no-history','org-a','shift','person-org-a','sorting','canceled',3)"),
+    f.execute("INSERT INTO volunteer_assignment_cancellations VALUES('org-a','canceled','a',?,'cancel-request','Volunteer canceled',26)", owner.sessionId),
+    f.execute("INSERT INTO volunteer_attendance VALUES('org-a','service',60000,10860000)"),
+    f.execute("INSERT INTO volunteer_presence_events VALUES('presence','org-a','canceled','no_show','Staff recorded','a',?,'presence-request',20)", owner.sessionId),
+    f.execute("INSERT INTO volunteer_hours_submissions VALUES('hours','org-a','service',60000,10860000,0,'pending')"),
+    f.execute("INSERT INTO volunteer_hours_decisions(rowid,id,organization_id,submission_id,reviewer_account_id,decision,approved_minutes,reason,created_at) VALUES(CAST(? AS INTEGER),'z-clarify','org-a','hours','a','clarify',NULL,'Confirm time',50)",
+      '9007199254740996'),
+    f.execute("INSERT INTO volunteer_hours_clarification_responses VALUES('response','org-a','hours','z-clarify','Confirmed','staff_recorded','a',?,'response-request',50)", owner.sessionId),
+    f.execute("INSERT INTO volunteer_hours_decisions VALUES('y-approved','org-a','hours','a','approve',180,NULL,50)"),
+    f.execute("INSERT INTO volunteer_correction_requests VALUES('request','org-a','service','Correct minutes','a',?,'correction-request',52)", owner.sessionId),
+    f.execute("INSERT INTO volunteer_hours_decisions VALUES('a-adjusted','org-a','hours','a','adjust',165,'Reviewed',50)"),
+    f.execute("UPDATE volunteer_hours_submissions SET state='approved' WHERE organization_id='org-a' AND id='hours'"),
+    f.execute("INSERT INTO volunteer_correction_resolutions VALUES('resolution','org-a','request','a-adjusted',120000,10020000,'a',?,'resolution-request',54)", owner.sessionId),
+    f.execute("INSERT INTO volunteer_audit_events VALUES('service-audit','org-a','service','a',?,'audit-request','attendance.check_out',50)", owner.sessionId),
+  ])
+  const pin = await capturePin()
+  const expected = {
+    programs: [['a1','org-a','A1',1,null], ['a2','org-a','A2',1,null]],
+    locations: [['ax','org-a','AX',1,null], ['ay','org-a','AY',1,null]],
+    volunteer_people: [['org-a','person-org-a','Fictional Volunteer',1]],
+    volunteer_people_scopes: [['org-a','person-org-a','a1','ax']],
+    volunteer_occurrences: [['org-a','shift','a1','ax','Sorting',120000,240000,3,'published']],
+    volunteer_role_requirements: [['org-a','shift','sorting','Sorting',3]],
+    volunteer_document_versions: [['a-document','org-a','person-org-a','a1','ax','a-document',1,'Fixture',
+      btoa(String.fromCharCode(...bytes)),digest,'a',owner.sessionId,'a-document','a-document',1]],
+    volunteer_document_acknowledgements: [['a-document','a',owner.sessionId,'a-acknowledgement',2]],
+    volunteer_assignments: [['org-a','canceled','shift','person-org-a','sorting','canceled',2],
+      ['org-a','service','shift','person-org-a','sorting','confirmed',1]],
+    volunteer_assignment_cancellations: [['org-a','canceled','a',owner.sessionId,'cancel-request','Volunteer canceled',26]],
+    volunteer_attendance: [['org-a','service',60000,10860000]],
+    volunteer_presence_events: [['org-a','presence','canceled','no_show','Staff recorded','a',owner.sessionId,'presence-request',20]],
+    volunteer_hours_submissions: [['org-a','hours','service',60000,10860000,0,'approved']],
+    volunteer_hours_decisions: [['org-a','z-clarify','hours','a','clarify',null,'Confirm time',50],
+      ['org-a','y-approved','hours','a','approve',180,null,50], ['org-a','a-adjusted','hours','a','adjust',165,'Reviewed',50]],
+    volunteer_hours_clarification_responses: [['org-a','response','hours','z-clarify','Confirmed','staff_recorded','a',owner.sessionId,'response-request',50]],
+    volunteer_correction_requests: [['org-a','request','service','Correct minutes','a',owner.sessionId,'correction-request',52]],
+    volunteer_correction_resolutions: [['org-a','resolution','request','a-adjusted',120000,10020000,'a',owner.sessionId,'resolution-request',54]],
+    volunteer_audit_events: [['org-a','service-audit','service','a',owner.sessionId,'audit-request','attendance.check_out',50]],
+  }
+  expect(recoverySchemas.get(recoveryFormat)?.map(spec => spec.name)).toEqual(Object.keys(expected))
+  for (const [table, rows] of Object.entries(expected)) expect(await readCaptureTable(pin, table)).toEqual(rows)
+  const history = await readRecoveryCapturePage(f.db, pin, 'volunteer_hours_decisions', null)
+  expect(history.next?.key).toEqual(['9007199254740998'])
+  if (!history.next) throw new Error('Missing history cursor')
+  await expect(readRecoveryCapturePage(f.db, pin, 'volunteer_hours_decisions', {
+    ...history.next, key: ['9223372036854775808'],
+  })).rejects.toMatchObject({ code: 'invalid_input' })
+  await requireCurrentRecoveryCapture(f.db, pin)
+})
+
+it('guards every continuation and empty end against concurrent corrections, crossed scope and revoked pins', async () => {
+  await f.db.batch(Array.from({ length: 35 }, (_, index) =>
+    f.execute('INSERT INTO programs(id,organization_id,name) VALUES(?,?,?)', `local-${String(index).padStart(2, '0')}`, 'org-a', 'Fixture')))
+  const pin = await capturePin()
+  const other = await capturePin(otherOwner, 'org-b')
+  const first = await readRecoveryCapturePage(f.db, pin, 'programs', null)
+  expect(first.rows.length).toBe(recoveryCapturePageRows)
+  const cursor = first.next
+  if (!cursor) throw new Error('Missing continuation')
+  await expect(readRecoveryCapturePage(f.db, other, 'programs', cursor)).rejects.toMatchObject({ code: 'invalid_input' })
+  await expect(readRecoveryCapturePage(f.db, pin, 'locations', cursor)).rejects.toMatchObject({ code: 'invalid_input' })
+  await expect(readRecoveryCapturePage(f.db, pin, 'sessions', null)).rejects.toMatchObject({ code: 'invalid_input' })
+  await expect(readRecoveryCapturePage(f.db, { ...pin, organizationId: 'org-b' }, 'programs', null)).rejects.toMatchObject({ code: 'conflict' })
+  await expect(readRecoveryCapturePage(f.db, { ...pin, epoch: pin.epoch - 1 }, 'programs', null)).rejects.toMatchObject({ code: 'conflict' })
+  await f.execute("UPDATE programs SET name='Other tenant updated' WHERE id='b1'").run()
+  const second = await readRecoveryCapturePage(f.db, pin, 'programs', cursor)
+  expect(second.rows[0][0]).toBe('local-14')
+  const third = await readRecoveryCapturePage(f.db, pin, 'programs', second.next)
+  expect(third.rows[0][0]).toBe('local-30')
+  expect(third.rows.at(-1)?.[0]).toBe('local-34')
+  expect(await readRecoveryCapturePage(f.db, pin, 'programs', third.next)).toMatchObject({ rows: [], next: null })
+  const [page] = await Promise.allSettled([
+    readRecoveryCapturePage(f.db, pin, 'programs', third.next),
+    f.execute("UPDATE programs SET name='In scope mutation' WHERE id='a1'").run(),
+  ])
+  if (page.status === 'fulfilled') expect(page.value.rows).toEqual([])
+  else expect(page.reason).toMatchObject({ code: 'conflict' })
+  await expect(readRecoveryCapturePage(f.db, pin, 'programs', third.next)).rejects.toMatchObject({ code: 'conflict' })
+  await expect(requireCurrentRecoveryCapture(f.db, pin)).rejects.toMatchObject({ code: 'conflict' })
+  const current = await pinRecoveryCaptureEpoch(f.db, pin)
+  if (!current) throw new Error('Missing fresh pin')
+  await expect(readRecoveryCapturePage(f.db, current, 'programs', cursor)).rejects.toMatchObject({ code: 'invalid_input' })
+  await revokeBackupSchedule(command(), 'org-a', pin.id)
+  await expect(readRecoveryCapturePage(f.db, current, 'volunteer_document_versions', null)).rejects.toMatchObject({ code: 'conflict' })
+  await expect(requireCurrentRecoveryCapture(f.db, current)).rejects.toMatchObject({ code: 'conflict' })
+})
+
+it('rejects missing PDF bytes and mismatched digests under otherwise valid grants', async () => {
+  const { addVersion } = await documentFixture()
+  await f.db.batch([
+    addVersion('missing-blob', 'org-a', '?'),
+    addVersion('mismatched-digest', 'org-b', 'unhex(?)', '0'.repeat(64)),
+  ])
+  await expect(readRecoveryCapturePage(f.db, await capturePin(), 'volunteer_document_versions', null)).rejects.toThrow('Missing or invalid recovery document')
+  await expect(readRecoveryCapturePage(f.db, await capturePin(otherOwner, 'org-b'), 'volunteer_document_versions', null)).rejects.toThrow('integrity check')
+})
+
+it('splits large rows by SQL byte budget without losing adjacent 64-bit row identifiers', async () => {
+  await documentFixture()
+  await f.db.batch([
+    f.execute("INSERT INTO volunteer_occurrences VALUES('shift','org-a','a1','ax','Sorting',120000,240000,3,'published')"),
+    f.execute("INSERT INTO volunteer_role_requirements VALUES('org-a','shift','sorting','Sorting',3)"),
+    f.execute("INSERT INTO volunteer_readiness VALUES('org-a','shift','sorting','person-org-a','ready','a',5)"),
+    f.execute("INSERT INTO volunteer_assignments VALUES('service','org-a','shift','person-org-a','sorting','confirmed',1)"),
+    f.execute("INSERT INTO volunteer_hours_submissions VALUES('hours','org-a','service',60000,10860000,0,'approved')"),
+  ])
+  const bigReason = 'x'.repeat(265000)
+  const maxPdfLength = 262144
+  const maxPdf = '%PDF-1.7\n'.padEnd(maxPdfLength - 5, 'x') + '%%EOF'
+  const maxBytes = new TextEncoder().encode(maxPdf)
+  const digest = toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', maxBytes)))
+  await f.execute(`INSERT INTO volunteer_document_versions
+    VALUES('max-pdf','org-a','person-org-a','a1','ax','max-pdf',1,'Fixture',unhex(?),?,'a',?,'max-pdf','max-pdf',1)`,
+  toHex(maxBytes), digest, owner.sessionId).run()
+  const firstRowId = 9007199254740996n
+  const incoming = Array.from({ length: recoveryCapturePageRows }, (_, index) => `review-${index}`)
+  for (let index = 0; index < incoming.length; index++) {
+    await f.execute(`INSERT INTO volunteer_hours_decisions
+      (rowid,id,organization_id,submission_id,reviewer_account_id,decision,approved_minutes,reason,created_at)
+      VALUES(CAST(? AS INTEGER),?,'org-a','hours','a','approve',180,?,50)`,
+    String(firstRowId + BigInt(index)), incoming[index], bigReason).run()
+  }
+  const pin = await capturePin()
+  const first = await readRecoveryCapturePage(f.db, pin, 'volunteer_hours_decisions', null)
+  expect(first.rows.length).toBeGreaterThan(0)
+  expect(first.rows.length).toBeLessThan(recoveryCapturePageRows)
+  expect(first.next?.key).toEqual([String(firstRowId + BigInt(first.rows.length - 1))])
+  const second = await readRecoveryCapturePage(f.db, pin, 'volunteer_hours_decisions', first.next)
+  expect([...first.rows, ...second.rows].map(values => values[1])).toEqual(incoming)
+  expect(await readRecoveryCapturePage(f.db, pin, 'volunteer_hours_decisions', second.next)).toMatchObject({ rows: [], next: null })
+  const documents = await readCaptureTable(pin, 'volunteer_document_versions')
+  expect(documents).toHaveLength(1)
+  expect(atob(documents[0][8] as string)).toBe(maxPdf)
+  expect(documents[0][9]).toBe(digest)
+  await requireCurrentRecoveryCapture(f.db, pin)
 })
