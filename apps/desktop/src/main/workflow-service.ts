@@ -321,7 +321,8 @@ export function createWorkflowService(options:{origin:string;openApproval:Approv
       if (!value || typeof value!=='object' || Array.isArray(value) || Object.keys(value).join(',')!=='url' || typeof (value as {url?:unknown}).url!=='string' || !options.openProvider || active()!==current || signingOut) throw unavailable()
       let url:URL
       try {url=new URL((value as {url:string}).url)}catch{throw unavailable()}
-      if(url.origin!=='https://marketplace.stripe.com' || url.pathname!=='/oauth/v2/authorize' || url.username || url.password || url.hash || [...url.searchParams.keys()].sort().join(',')!=='client_id,redirect_uri,state' || !/^ca_[A-Za-z0-9]+$/.test(url.searchParams.get('client_id')??'') || url.searchParams.get('redirect_uri')!=='https://dev.ovelle.org/api/v1/giving/connections/stripe/callback' || !/^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get('state')??''))throw unavailable()
+      const validPath=url.pathname==='/oauth/v2/authorize' || /^\/oauth\/v2\/chnlink_[A-Za-z0-9]+\/authorize$/.test(url.pathname)
+      if(url.origin!=='https://marketplace.stripe.com' || !validPath || url.username || url.password || url.hash || [...url.searchParams.keys()].sort().join(',')!=='client_id,redirect_uri,state' || !/^ca_[A-Za-z0-9]+$/.test(url.searchParams.get('client_id')??'') || url.searchParams.get('redirect_uri')!=='https://dev.ovelle.org/api/v1/giving/connections/stripe/callback' || !/^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get('state')??''))throw unavailable()
       await options.openProvider(url.href)
       return {opened:true}
     }

@@ -57,8 +57,15 @@ test('opens only the registered Stripe Marketplace authorization URL outside the
  await service.signIn()
  const request={operation:'stripeStart',organizationId:'org-a',idempotencyKey:'connection-key-1234'}
  assert.deepEqual(await service.request(request),{opened:true});assert.deepEqual(opened,[url.href])
+ const sandbox=new URL(url);sandbox.pathname='/oauth/v2/chnlink_fixture123/authorize';reply=sandbox.href
+ assert.deepEqual(await service.request(request),{opened:true});assert.equal(opened[1],sandbox.href)
  reply=url.href.replace('marketplace.stripe.com','evil.example')
- await assert.rejects(service.request(request),/unavailable/);assert.equal(opened.length,1)
+ await assert.rejects(service.request(request),/unavailable/)
+ for(const path of ['/oauth/v2/chnlink_fixture%2Fbad/authorize','/oauth/v2/chnlink_/authorize','/oauth/v2/chnlink_fixture/authorize/other']) {
+  const invalid=new URL(sandbox);invalid.pathname=path;reply=invalid.href
+  await assert.rejects(service.request(request),/unavailable/)
+ }
+ assert.equal(opened.length,2)
 })
 
 test('opens only the fixed Blackbaud authorization URL outside the renderer',async()=>{
