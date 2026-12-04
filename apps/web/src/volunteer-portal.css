@@ -63,7 +63,7 @@
   padding: clamp(15px, 2.2vw, 25px);
   margin: 0;
 }
-.volunteer-summary dt { color: var(--ov-text-secondary); font-size: .875rem; font-weight: 550; }
+.volunteer-summary dt { color: var(--ov-text-secondary); font-size: .875rem; font-weight: 550; overflow-wrap: anywhere; }
 .volunteer-summary dd { margin: 4px 0 0; font-size: clamp(1.65rem, 4vw, 2.3rem); font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.12; }
 .volunteer-dashboard-grid, .volunteer-settings-grid {
   display: grid;

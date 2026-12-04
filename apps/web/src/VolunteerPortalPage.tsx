@@ -130,6 +130,7 @@ export default function VolunteerPortalPage() {
   const [changeError, setChangeError] = useState('')
   const [invitation, setInvitation] = useState<Invitation|null>(null)
   const [rows, setRows] = useState<Placement[]|null>(null)
+  const [scheduleTime, setScheduleTime] = useState(Date.now)
   const [updates, setUpdates] = useState<ShiftUpdate[]|null>([])
   const [groups, setGroups] = useState<Awaited<ReturnType<typeof ledGroupBookings>>|null>({ bookings: [], truncated: false })
   const [email, setEmail] = useState<VolunteerEmailPreference|null>(null)
@@ -177,6 +178,7 @@ export default function VolunteerPortalPage() {
       }
       if (sequence !== refreshSequence.current) return
       setGroupSignup(signup)
+      setScheduleTime(Date.now())
       setAccount(nextAccount); setRows(placementsResult?.placements ?? null); setUpdates(updatesResult?.updates ?? null)
       setGroups(groupResult)
       setEmail(emailResult)
@@ -263,9 +265,8 @@ export default function VolunteerPortalPage() {
     catch { setEmailError('Your email preference could not be saved. Refresh your shifts and try again.') }
     finally { setEmailPending(false) }
   }
-  const now = Date.now()
   const isUpcoming = (shift: Placement) => shift.assignmentStatus === 'confirmed' &&
-    shift.checkedOutAt === null && shift.hoursState === null && shift.endsAt > now
+    shift.checkedOutAt === null && shift.hoursState === null && shift.endsAt > scheduleTime
   const upcoming = rows
     ? rows.filter(isUpcoming).sort((left, right) => left.startsAt - right.startsAt)
     : loading ? [sampleLayout] : []
@@ -286,7 +287,7 @@ export default function VolunteerPortalPage() {
       {row.assignmentStatus === 'canceled' ? <p>Canceled</p> : row.hoursState ? <p>{status[row.hoursState]}{row.approvedMinutes === null ? '' : ` · ${row.approvedMinutes} minutes`}</p>
         : row.checkedInAt !== null && row.checkedOutAt !== null && csrf
           ? <VolunteerHoursForm csrf={csrf} placement={row} onSubmitted={() => void check()}/>
-          : <p>{row.endsAt > now ? 'Confirmed' : 'Confirmed. Submit hours after your coordinator records check-out.'}</p>}
+          : <p>{row.endsAt > scheduleTime ? 'Confirmed' : 'Confirmed. Submit hours after your coordinator records check-out.'}</p>}
       <a href={placementCalendarHref(row.id)} download="ovelle-shift.ics">
         {row.assignmentStatus === 'canceled' ? 'Download calendar cancellation' : 'Download calendar event'}
       </a>
