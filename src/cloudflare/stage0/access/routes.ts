@@ -1,3 +1,5 @@
+import { acknowledgeDocumentVersion, documentUploadBodyLimit, downloadDocumentVersion, listDocumentVersions, uploadDocumentVersion } from '../volunteer/documents'
+import { listGroupBookings, mutateGroupBooking, type GroupBookingOperation } from '../volunteer/group-bookings'
 import { createGivingRecord, endGivingSchedule, listGivingRecords } from '../giving/records'
 import { getVolunteer, updateVolunteer, updateOccurrence } from '../volunteer/record-edits'
 import type {CommandContext,Principal,RequestContext} from '../contracts'
@@ -12,9 +14,11 @@ import {reviewHours,listHours,listServiceHistory,submitHours} from '../volunteer
 import { readParticipationReport } from '../volunteer/participation-report'
 import { explainParticipationReport, type ReportExplanationProvider } from '../volunteer/participation-explanation'
 import {createVolunteer,listVolunteers} from '../volunteer/people'
+import { commitVolunteerImport, previewVolunteerImport } from '../volunteer/import-volunteers'
 import {listReadiness,decideReadiness,openReadiness} from '../volunteer/readiness'
 import {readRoster} from '../volunteer/roster'
 import {listSchedule,getOccurrence,createOccurrence,createRole,publishOccurrence} from '../volunteer/schedule'
+import { createShiftSeries, rescheduleShiftSeries } from '../volunteer/shift-series'
 import {listOnboardingEvents} from '../volunteer/onboarding-events'
 import {createAssignment,cancelAssignment} from '../volunteer/assignment'
 import {checkIn,checkOut,recordPresence} from '../volunteer/attendance'
@@ -30,17 +34,22 @@ type Route = {kind:'giving';organizationId:string} | {kind:'giving-end';organiza
  | {kind:'person-create';organizationId:string}
  | {kind:'person-record';organizationId:string;personId:string}
  | {kind:'person-search';organizationId:string}
+ | {kind:'volunteer-documents';organizationId:string;personId:string;versionId?:string;acknowledge:boolean}
+ | {kind:'volunteer-import';organizationId:string;action:'preview'|'commit'}
  | {kind:'readiness';organizationId:string}
  | {kind:'readiness-decision';organizationId:string}
  | {kind:'criterion-evidence';organizationId:string}
  | {kind:'criterion-create';organizationId:string;occurrenceId:string;roleId:string}
  | {kind:'schedule';organizationId:string}
+ | {kind:'series-create';organizationId:string}
+ | {kind:'series-reschedule';organizationId:string;seriesId:string}
  | {kind:'occurrence';organizationId:string;occurrenceId:string}
  | {kind:'roster';organizationId:string;occurrenceId:string}
  | {kind:'role-create';organizationId:string;occurrenceId:string}
  | {kind:'publish';organizationId:string;occurrenceId:string}
  | {kind:'hours-queue';organizationId:string}
  | {kind:'service-history';organizationId:string}
+ | {kind:'group-bookings';organizationId:string;occurrenceId:string;bookingId:string|null;action:GroupBookingOperation}
  | {kind:'participation-report';organizationId:string}
  | {kind:'participation-explanation';organizationId:string}
  | {kind:'corrections';organizationId:string}
@@ -63,6 +72,11 @@ type Route = {kind:'giving';organizationId:string} | {kind:'giving-end';organiza
  | {kind:'policies';organizationId:string} | {kind:'audit';organizationId:string}
  | {kind:'programs'|'locations';organizationId:string;resourceId?:string}
 function route(path:string):Route|null{
+ const documents=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-documents\/([^/]+)(?:\/([^/]+)(\/(?:acknowledge))?)?$/.exec(path)
+ if(documents)return {kind:'volunteer-documents',organizationId:segment(documents[1]),personId:segment(documents[2]),
+  versionId:documents[3]?segment(documents[3]):undefined,acknowledge:!!documents[4]}
+ const volunteerImport=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-imports\/(preview|commit)$/.exec(path)
+ if(volunteerImport)return {kind:'volunteer-import',organizationId:segment(volunteerImport[1]),action:volunteerImport[2] as 'preview'|'commit'}
  if(path==='/api/v1/organizations')return {kind:'create'}
  const giving=/^\/api\/v1\/organizations\/([^/]+)\/giving$/.exec(path)
  if(giving)return {kind:'giving',organizationId:segment(giving[1])}
@@ -89,6 +103,8 @@ function route(path:string):Route|null{
  if(corrections)return {kind:'corrections',organizationId:segment(corrections[1])}
  const correctionResolve=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-corrections\/([^/]+)\/resolve$/.exec(path)
  if(correctionResolve)return {kind:'correction-resolve',organizationId:segment(correctionResolve[1]),correctionId:segment(correctionResolve[2])}
+ const group=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-groups\/([^/]+)(?:\/([^/]+)\/(assign|admit|release|leader|signup-link|revoke-signup-link))?$/.exec(path)
+ if(group)return {kind:'group-bookings',organizationId:segment(group[1]),occurrenceId:segment(group[2]),bookingId:group[3]?segment(group[3]):null,action:group[4] as GroupBookingOperation || 'reserve'}
  const report=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-participation-report(\/explain)?$/.exec(path)
  if(report)return {kind:report[2]?'participation-explanation':'participation-report',organizationId:segment(report[1])}
  const history=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-service-history$/.exec(path)
@@ -117,6 +133,9 @@ function route(path:string):Route|null{
  if(occurrence)return {kind:'occurrence',organizationId:segment(occurrence[1]),occurrenceId:segment(occurrence[2])}
  const schedule=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-schedule$/.exec(path)
  if(schedule)return {kind:'schedule',organizationId:segment(schedule[1])}
+ const series=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-series(?:\/([^/]+)\/reschedule)?$/.exec(path)
+ if(series)return series[2]?{kind:'series-reschedule',organizationId:segment(series[1]),seriesId:segment(series[2])}
+   :{kind:'series-create',organizationId:segment(series[1])}
  const submission=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-assignments\/([^/]+)\/hours$/.exec(path)
  if(submission)return {kind:'hours-submit',organizationId:segment(submission[1]),assignmentId:segment(submission[2])}
  const correctionRequest=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-assignments\/([^/]+)\/corrections$/.exec(path)
@@ -158,6 +177,63 @@ export async function handleOrganizationRequest(ctx:RequestContext,request:Reque
  try{
   const url=new URL(request.url),matched=route(url.pathname)
   if(!matched || ((matched.kind==='participation-report' || matched.kind==='participation-explanation') && transport!=='desktop'))return authResponse(ctx,{error:'not_found'},404)
+  if (matched.kind === 'series-create' || matched.kind === 'series-reschedule') {
+   if (transport !== 'desktop') return authResponse(ctx,{error:'not_found'},404)
+   if (request.method !== 'POST') return authResponse(ctx,{error:'method_not_allowed'},405,{Allow:'POST'})
+   query(url, [])
+   const principal = await authenticateRequest(ctx, request, transport)
+   const command = { ...ctx, principal, idempotencyKey: request.headers.get('Idempotency-Key') ?? '' }
+   const scope = ['programId', 'locationId', 'startsAt', 'endsAt']
+   const input = exactObject(await boundedJsonBody(request, 4096), matched.kind === 'series-create'
+     ? [...scope, 'title', 'capacity', 'count']
+     : [...scope, 'occurrenceId', 'expectedStartsAt', 'expectedEndsAt'], true)
+   const values = { ...input, organizationId: matched.organizationId }
+   return matched.kind === 'series-create'
+     ? authResponse(ctx, await createShiftSeries(command, values), 201)
+     : authResponse(ctx, await rescheduleShiftSeries(command, { ...values, seriesId: matched.seriesId }))
+  }
+  if(matched.kind==='group-bookings'){
+   if(transport!=='desktop')return authResponse(ctx,{error:'not_found'},404)
+   const methods=matched.bookingId?['POST']:['GET','POST']
+   if(!methods.includes(request.method))return authResponse(ctx,{error:'method_not_allowed'},405,{Allow:methods.join(', ')})
+   const principal=await authenticateRequest(ctx,request,transport)
+   if(request.method==='GET')return authResponse(ctx,await listGroupBookings(ctx,principal,matched.organizationId,matched.occurrenceId,query(url,['programId','locationId'])))
+   query(url,[])
+   const command={...ctx,principal,idempotencyKey:request.headers.get('Idempotency-Key')??''}
+   return authResponse(ctx,await mutateGroupBooking(command,matched.organizationId,matched.occurrenceId,matched.action,matched.bookingId,await boundedJsonBody(request,4096)),['reserve','assign','admit','signup-link'].includes(matched.action)?201:200)
+  }
+  if(matched.kind==='volunteer-documents'){
+   if(transport!=='desktop')return authResponse(ctx,{error:'not_found'},404)
+   const {organizationId,personId,versionId,acknowledge}=matched
+   const methods=versionId?[acknowledge?'POST':'GET']:['GET','POST']
+   if(!methods.includes(request.method))return authResponse(ctx,{error:'method_not_allowed'},405,{Allow:methods.join(', ')})
+   const principal=await authenticateRequest(ctx,request,transport)
+   const fields=['programId','locationId']
+   if(request.method==='GET'){
+    const {programId,locationId}=query(url,fields)
+    const scope={organizationId,personId,programId,locationId}
+    return authResponse(ctx,versionId?await downloadDocumentVersion(ctx,principal,scope,versionId):await listDocumentVersions(ctx,principal,scope))
+   }
+   query(url,[])
+   const input=exactObject(await boundedJsonBody(request,acknowledge?2048:documentUploadBodyLimit),
+    acknowledge?fields:[...fields,'title','data','replaces'],true)
+   const scope={organizationId,personId,programId:input.programId as string,locationId:input.locationId as string}
+   const command={...ctx,principal,idempotencyKey:request.headers.get('Idempotency-Key')??''}
+   return versionId?authResponse(ctx,await acknowledgeDocumentVersion(command,scope,versionId)):
+    authResponse(ctx,await uploadDocumentVersion(command,scope,input),201)
+  }
+  if(matched.kind==='volunteer-import'){
+   if(transport!=='desktop')return authResponse(ctx,{error:'not_found'},404)
+   if(request.method!=='POST')return authResponse(ctx,{error:'method_not_allowed'},405,{Allow:'POST'})
+   query(url,[])
+   const principal=await authenticateRequest(ctx,request,transport)
+   const fields=['programId','locationId','csv']
+   const preview=matched.action==='preview'
+   const parsed=exactObject(await boundedJsonBody(request,16_384),preview?fields:[...fields,'previewDigest'],true)
+   const command={...ctx,principal,idempotencyKey:request.headers.get('Idempotency-Key')??''}
+   const response=await (preview?previewVolunteerImport:commitVolunteerImport)(command,{...parsed,organizationId:matched.organizationId})
+   return authResponse(ctx,response,preview?200:201)
+  }
   if(matched.kind==='participation-explanation'){
    if(request.method!=='POST')return authResponse(ctx,{error:'method_not_allowed'},405,{Allow:'POST'})
    query(url,[])

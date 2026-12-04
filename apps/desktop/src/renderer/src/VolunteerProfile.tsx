@@ -3,6 +3,7 @@ import { Button, LoadingBoundary, RecordRow } from '@ovelle/ui'
 import { formatHours, Initials } from './WorkspaceRecords'
 import type { Scope, ServiceRecord, Volunteer } from './WorkspaceRecords'
 import VolunteerSetup from './VolunteerSetup'
+import { VolunteerDocuments } from './VolunteerDocuments'
 
 export function VolunteerProfile({ personId, scope, request, onBack, onShift, onSaved, onHours }: {
   personId: string; scope: Scope; request: (input: unknown) => Promise<unknown>;
@@ -37,6 +38,7 @@ export function VolunteerProfile({ personId, scope, request, onBack, onShift, on
         {history?.nextCursor && <p className="workspace-section-empty">Additional service records are available in Service hours.</p>}
       </section>
     </LoadingBoundary>}
+    {person?.editable && !error && <VolunteerDocuments personId={personId} scope={scope} request={request} />}
     {editing && person && <VolunteerSetup person={person} scope={scope} request={request} onClose={() => setEditing(false)}
       onSaved={saved => { setPerson({ ...saved, editable: true }); setEditing(false); onSaved() }} />}
   </>

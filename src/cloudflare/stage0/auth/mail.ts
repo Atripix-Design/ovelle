@@ -9,7 +9,7 @@ import { secretPattern } from './secrets'
  * Keep nominated-contact normalization shared; structured addresses plus this
  * transport restriction avoid interpreting its permissive local part as headers.
  */
-function mailbox(value: unknown): string {
+export function deliveryMailbox(value: unknown): string {
   const address = normalizedEmail(value)
   if (/[\p{Cc},;:"\\()[\]]/u.test(address)) throw new Stage0Error('invalid_input')
   return address
@@ -17,10 +17,16 @@ function mailbox(value: unknown): string {
 const failed = (): DeliveryResult => ({ status: 'failed', retryable: false })
 const escapeHtml = (value: string) => value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll("'", '&#39;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 
+export function acceptedEmailMessageId(value: unknown): string | undefined {
+  // Preserve the provider's RFC-style acknowledgement without storing raw diagnostics.
+  const safeId = /^(?:[A-Za-z0-9][A-Za-z0-9._:@/-]*|<[A-Za-z0-9][A-Za-z0-9._:/-]*@[A-Za-z0-9][A-Za-z0-9.-]*>)$/
+  return typeof value === 'string' && value.length <= 256 && !/\p{Cc}/u.test(value) && safeId.test(value) ? value : undefined
+}
+
 function compose(origin: string, sender: string, input: AuthEmail): EmailMessageBuilder {
   if (!input || typeof input !== 'object') throw new Stage0Error('invalid_input')
   const { to, kind, url } = input
-  const recipient = mailbox(to)
+  const recipient = deliveryMailbox(to)
   if (kind === 'signup_code' || kind === 'reset_code') {
     const { code } = input
     if (typeof code !== 'string' || !/^[0-9]{6}$/.test(code)) throw new Stage0Error('invalid_input')
@@ -71,7 +77,7 @@ export function createAuthMailer(config: Stage0Config, binding: Pick<SendEmail, 
     const expected = environment === 'production' || environment === 'development' ? hostedAuthOrigins[environment] : null
     if (!expected || configuredOrigin !== expected || rpId !== new URL(expected).hostname || typeof binding?.send !== 'function') throw new Stage0Error('configuration')
     origin = configuredOrigin
-    sender = mailbox(emailFrom)
+    sender = deliveryMailbox(emailFrom)
     // Capture authority once: later mutation of the caller's config or binding
     // cannot redirect this mailer or replace its transport.
     send = binding.send.bind(binding)
@@ -81,11 +87,8 @@ export function createAuthMailer(config: Stage0Config, binding: Pick<SendEmail, 
       try {
         const message = compose(origin, sender, input)
         const result = await send(message)
-        const id = result?.messageId
-        // Cloudflare returns RFC-style <id@domain> acknowledgements. Preserve
-        // the provider's ID, while still excluding controls, lists and markup.
-        const safeId = /^(?:[A-Za-z0-9][A-Za-z0-9._:@/-]*|<[A-Za-z0-9][A-Za-z0-9._:/-]*@[A-Za-z0-9][A-Za-z0-9.-]*>)$/
-        if (typeof id !== 'string' || id.length > 256 || /\p{Cc}/u.test(id) || !safeId.test(id)) return failed()
+        const id = acceptedEmailMessageId(result?.messageId)
+        if (!id) return failed()
         return { status: 'accepted', providerId: id }
       } catch {
         // A thrown request or malformed acknowledgement can follow acceptance.

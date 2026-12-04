@@ -7,6 +7,7 @@ import ScheduleEditor from "./ScheduleEditor";
 import ReadinessEvidence from "./ReadinessEvidence";
 import ReadinessIntake from "./ReadinessIntake";
 import RecruitmentPanel from "./RecruitmentPanel";
+import GroupBookingsPanel from "./GroupBookingsPanel";
 import ReadinessAssignment from "./ReadinessAssignment";
 import HoursSubmission from "./HoursSubmission";
 import OrganizationSetup from "./OrganizationSetup";
@@ -26,6 +27,7 @@ import { WorkspaceStaff } from "./WorkspaceStaff";
 import type { Structure } from "./WorkspaceAdministration";
 import { WorkspaceHours } from "./WorkspaceHours";
 import { WorkspaceReports } from "./WorkspaceReports";
+import { WorkspaceImports } from "./WorkspaceImports";
 import { WorkspaceScopeField } from "./WorkspaceScopeField";
 import type { Hours } from "./WorkspaceHours";
 import { VolunteerProfile } from "./VolunteerProfile";
@@ -105,10 +107,10 @@ const emptyWorkspaceTitle: Partial<Record<WorkspaceView, string>> = {
   recognition: "No recognition records",
   administration: "Organization settings",
   access: "No access changes to review",
-  "data-operations": "No imports or exports",
+  "data-operations": "Manage volunteer data",
   "form-templates": "No form templates",
   "role-requirements": "No role requirements",
-  imports: "No import batches",
+  imports: "Volunteer imports",
 };
 
 /** Live data is always fetched through the fixed, main-process native bridge. */
@@ -616,7 +618,8 @@ export default function LiveWorkspace({ demo, demoToggle }: {
   const organization = organizations.find(item => item.id === org);
   const hoursScreen = screen === "hours" || screen === "recognition" || screen === "follow-up";
   const reportsScreen = screen === "reports";
-  const needsScope = hoursScreen || reportsScreen || ["schedule", "opportunities", "directory", "person", "roster"].includes(screen);
+  const importsScreen = screen === "imports";
+  const needsScope = hoursScreen || reportsScreen || importsScreen || ["schedule", "opportunities", "directory", "person", "roster"].includes(screen);
   const scope = { organizationId: org, programId: program, locationId: location };
   const locationLabel = locations.find(item => item.id === location)?.name ?? "";
   const scoped = Boolean(org && program && location);
@@ -772,7 +775,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
   );
   const tabs = page !== "volunteers" && views.length > 1 && screen !== "person" && (
     <nav className="workflow-tabs workspace-tabs" aria-label={`${label} views`}>
-      {views.filter(([view]) => view !== "person" && !["intake", "duplicates", "groups", "access", "data-operations"].includes(view)).map(([view, title]) => (
+      {views.filter(([view]) => view !== "person" && !["intake", "duplicates", "groups", "access"].includes(view)).map(([view, title]) => (
         <button type="button" key={view} aria-current={tab === view ? "page" : undefined}
           disabled={busy} onClick={() => navigate(view)}>{title}</button>
       ))}
@@ -874,7 +877,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                 New volunteer
               </Button>}
             </div>
-            {(hoursScreen || reportsScreen)
+            {(hoursScreen || reportsScreen || importsScreen)
               ? <div className="workspace-hours-context">{tabs}{programAndLocation}</div>
               : tabs}
             {screen === "schedule" && scoped && <ScheduleMonthToolbar month={month} view={scheduleView} disabled={mutating}
@@ -903,6 +906,8 @@ export default function LiveWorkspace({ demo, demoToggle }: {
               request={workflowRequest!} scope={scope} onBack={() => navigate(personReturn)} onSaved={() => setRevision(value => value + 1)}
               onShift={openShiftById} onHours={id => navigate("recognition", id)} />}
             {scoped && reportsScreen && <WorkspaceReports key={JSON.stringify([org, program, location])} scope={scope} request={workflowRequest!} />}
+            {scoped && importsScreen && <WorkspaceImports key={JSON.stringify([org, program, location])}
+              scope={scope} locationName={locationLabel} request={workflowRequest!} onImported={() => setRevision(value => value + 1)} />}
             {scoped && hoursScreen && <WorkspaceHours records={hours} loading={loading} cursor={cursor} onMore={() => void loadMore()}
               selectedId={submissionId} select={setSubmissionId} scope={scope} request={workflowRequest!} locationName={locationLabel}
               onChanged={(view, id) => { navigate(view, id); setRevision(value => value + 1); }} view={screen}
@@ -919,7 +924,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                   : !program ? "Choose or add a program to continue."
                   : "Choose or add a service location to continue."}
               </EmptyState>
-            ) : !hoursScreen && !reportsScreen && screen !== "person" && screen !== "directory" && (
+            ) : !hoursScreen && !reportsScreen && !importsScreen && screen !== "person" && screen !== "directory" && (
               <LoadingBoundary loading={loading} label="Loading workflow">
                 <section className="workflow-card workspace-record-panel">
                   {(screen === "schedule" || screen === "opportunities") && <>
@@ -952,9 +957,9 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                     key={quickEdit.kind === "create" ? `new:${quickEdit.anchor.dataset.calendarDay}`
                       : quickEdit.anchor.dataset.calendarEntry ?? quickEdit.item.id}
                     selection={quickEdit} location={locationLabel} scope={scope} request={workflowRequest!}
-                    onDismiss={() => setQuickEdit(null)} onBusyChange={setMutating} onSaved={item => {
+                    onDismiss={() => setQuickEdit(null)} onBusyChange={setMutating} onSaved={(item, message) => {
                       setQuickEdit(null);
-                      setScheduleNotice(quickEdit.kind === "create" ? "Shift draft created" : "Shift updated");
+                      setScheduleNotice(message ?? (quickEdit.kind === "create" ? "Shift draft created" : "Shift updated"));
                       if (screen === "schedule" && (quickEdit.kind === "create" || item.startsAt !== quickEdit.item.startsAt || item.endsAt !== quickEdit.item.endsAt)) {
                         const savedMonth = startOfMonth(new Date(item.startsAt));
                         if (+savedMonth !== +month) setMonth(savedMonth);
@@ -980,6 +985,9 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                   </section>}
                   {screen === "roster" && shift && selectedShift && !guest && !demoMode &&
                     <RecruitmentPanel key={shift} request={workflowRequest!} scope={scope} occurrenceId={shift}/>}
+                  {screen === "roster" && shift && selectedShift?.status === "published" && !demoMode &&
+                    <GroupBookingsPanel key={shift} request={workflowRequest!} scope={scope} occurrenceId={shift} leaderEnabled={!guest} revision={revision}
+                      onChanged={() => setRevision(value => value + 1)}/>}
                   {screen === "roster" && shift && <div className="roster-heading"><div><h2>Volunteers</h2><p>Manage assignments and attendance for this shift.</p></div><Button variant={addingToRoster ? "secondary" : "primary"} disabled={busy} aria-expanded={addingToRoster} aria-controls="volunteer-assignment-setup" onClick={() => { selectedCaseIdentity.current = null; setSelectedCase(null); setAddingToRoster(value => !value); }}>{addingToRoster ? "Done adding" : "Add volunteer"}</Button></div>}
                   {screen === "roster" &&
                     (!shift ? (

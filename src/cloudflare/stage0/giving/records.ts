@@ -1,4 +1,5 @@
 import type { CommandContext, Principal, RequestContext } from '../contracts'
+import { donorPaymentRows, type DonationRow } from './donor-ledger'
 import { givingOwnerPredicate } from './policy'
 import { loadLiveSession } from '../auth/sessions'
 import { secretDigest } from '../auth/secrets'
@@ -86,5 +87,11 @@ export async function listGivingRecords(ctx: RequestContext, principal: Principa
     (SELECT l.checked_through FROM giving_stripe_links l WHERE l.organization_id=g.organization_id AND l.record_id=g.id AND l.unlinked_at IS NULL) AS stripeCheckedThrough,
     (SELECT e.ended_at FROM giving_schedule_ends e WHERE e.organization_id=g.organization_id AND e.record_id=g.id) AS scheduleEndedAt
     FROM giving_records g WHERE g.organization_id=${q.add(organizationId)} AND (${readPolicy}) ORDER BY g.date DESC,g.id DESC LIMIT 1001`).bind(...q.values).all()
-  return { records: rows.results.slice(0,1000), truncated: rows.results.length > 1000 }
+  const provider = new Bindings()
+  const providerPolicy = givingOwnerPredicate(provider,principal,organizationId,ctx.clock.now())
+  const donorRows = await donorPaymentRows(ctx, {
+    sql: `c.organization_id=${provider.add(organizationId)} AND (${providerPolicy})`, values: provider.values,
+  }).all<DonationRow>()
+  return { records: rows.results.slice(0,1000), truncated: rows.results.length > 1000,
+    ...(donorRows.results.length ? { donorPayments: donorRows.results.map(({ confirmationUrl: _privateDonorLink, ...row }) => row) } : {}) }
 }

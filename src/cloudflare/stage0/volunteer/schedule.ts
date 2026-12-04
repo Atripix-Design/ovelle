@@ -9,6 +9,11 @@ import { accessPredicate } from '../access/policy'
 import { decodeWorkflowCursor,encodeWorkflowCursor } from './pagination'
 import { uncommittedFutureOccurrence } from './record-edits'
 
+function withSeriesLink<T extends { seriesId: string | null }>(row: T) {
+  const { seriesId, ...occurrence } = row
+  return seriesId === null ? occurrence : { ...occurrence, seriesId }
+}
+
 /** Resolve the occurrence, roles and requirements from one scoped snapshot. */
 export async function getOccurrence(ctx: RequestContext, principal: Principal, organizationId: string, id: string, query: Record<string, string>) {
   const { programId, locationId } = query
@@ -17,16 +22,20 @@ export async function getOccurrence(ctx: RequestContext, principal: Principal, o
   const now = ctx.clock.now(), b = new Bindings()
   const policy = accessPredicate(b, principal, organizationId, 'program.read', { kind: 'program_location', programId, locationId }, now)
   const occurrenceQuery = ctx.db.prepare(`SELECT o.id,o.title,o.starts_at AS startsAt,o.ends_at AS endsAt,o.capacity,o.status,
+    sm.series_id AS seriesId,
     e.address AS eventAddress,e.description AS eventDescription,e.banner_data_url AS eventBanner,
     (SELECT count(*) FROM volunteer_assignments a WHERE a.organization_id=o.organization_id AND a.occurrence_id=o.id AND a.status='confirmed') AS assigned,
-    (SELECT count(*) FROM volunteer_offers x WHERE x.organization_id=o.organization_id AND x.occurrence_id=o.id AND x.state='offered' AND x.expires_at>${b.add(now)}) AS held
+    (SELECT count(*) FROM volunteer_offers x WHERE x.organization_id=o.organization_id AND x.occurrence_id=o.id AND x.state='offered' AND x.expires_at>${b.add(now)})
+    +COALESCE((SELECT sum(h.seats) FROM volunteer_group_holds h WHERE h.organization_id=o.organization_id AND h.occurrence_id=o.id),0) AS held
     FROM volunteer_occurrences o LEFT JOIN onboarding_event_drafts e ON e.organization_id=o.organization_id AND e.occurrence_id=o.id
+    LEFT JOIN volunteer_shift_series_members sm ON sm.organization_id=o.organization_id AND sm.occurrence_id=o.id
     WHERE o.organization_id=${b.add(organizationId)} AND o.id=${b.add(id)} AND o.program_id=${b.add(programId)} AND o.location_id=${b.add(locationId)} AND (${policy})`).bind(...b.values)
   const rb = new Bindings()
   const rolePolicy = accessPredicate(rb, principal, organizationId, 'program.read', { kind: 'program_location', programId, locationId }, now)
   const rolesQuery = ctx.db.prepare(`SELECT r.role_id AS id,r.name,r.capacity,
     (SELECT count(*) FROM volunteer_assignments a WHERE a.organization_id=r.organization_id AND a.occurrence_id=r.occurrence_id AND a.role_id=r.role_id AND a.status='confirmed') AS assigned,
-    (SELECT count(*) FROM volunteer_offers x WHERE x.organization_id=r.organization_id AND x.occurrence_id=r.occurrence_id AND x.role_id=r.role_id AND x.state='offered' AND x.expires_at>${rb.add(now)}) AS held
+    (SELECT count(*) FROM volunteer_offers x WHERE x.organization_id=r.organization_id AND x.occurrence_id=r.occurrence_id AND x.role_id=r.role_id AND x.state='offered' AND x.expires_at>${rb.add(now)})
+    +COALESCE((SELECT h.seats FROM volunteer_group_holds h WHERE h.organization_id=r.organization_id AND h.occurrence_id=r.occurrence_id AND h.role_id=r.role_id),0) AS held
     FROM volunteer_role_requirements r JOIN volunteer_occurrences o ON o.organization_id=r.organization_id AND o.id=r.occurrence_id
     WHERE o.organization_id=${rb.add(organizationId)} AND o.id=${rb.add(id)} AND o.program_id=${rb.add(programId)} AND o.location_id=${rb.add(locationId)} AND (${rolePolicy}) ORDER BY r.name,r.role_id LIMIT 101`).bind(...rb.values)
   const cb = new Bindings()
@@ -36,9 +45,9 @@ export async function getOccurrence(ctx: RequestContext, principal: Principal, o
     WHERE o.organization_id=${cb.add(organizationId)} AND o.id=${cb.add(id)} AND o.program_id=${cb.add(programId)} AND o.location_id=${cb.add(locationId)} AND (${criterionPolicy})
     ORDER BY c.role_id,c.name,c.id LIMIT 101`).bind(...cb.values)
   const [occurrences,roles,criteria] = await ctx.db.batch([occurrenceQuery,rolesQuery,criteriaQuery])
-  const occurrence = occurrences.results[0]
+  const occurrence = occurrences.results[0] as (Record<string, unknown> & { seriesId: string | null }) | undefined
   if (!occurrence) throw new Stage0Error('not_found')
-  return { occurrence, roles: roles.results.slice(0,100), truncated: roles.results.length > 100, criteria:criteria.results.slice(0,100), criteriaTruncated:criteria.results.length > 100 }
+  return { occurrence: withSeriesLink(occurrence), roles: roles.results.slice(0,100), truncated: roles.results.length > 100, criteria:criteria.results.slice(0,100), criteriaTruncated:criteria.results.length > 100 }
 }
 
 /** Read a bounded window using the live program/location grant intersection. */
@@ -59,21 +68,35 @@ export async function listSchedule(ctx: RequestContext, principal: Principal, or
   const policy = accessPredicate(b, principal, organizationId, 'program.read', { kind: 'program_location', programId, locationId }, now)
   const after=position?`AND (o.starts_at>${b.add(position.time)} OR (o.starts_at=${b.add(position.time)} AND o.id>${b.add(position.ids[0])}))`:''
   const rowsQuery = ctx.db.prepare(`SELECT o.id,o.title,o.starts_at AS startsAt,o.ends_at AS endsAt,o.capacity,o.status,
+    sm.series_id AS seriesId,
     (o.status IN ('draft','published') AND (${canEdit})) AS canEdit,
     (o.status='draft' OR (o.status='published' AND (${canMove}))) AS canMove,
     (SELECT count(*) FROM volunteer_assignments a WHERE a.organization_id=o.organization_id AND a.occurrence_id=o.id AND a.status='confirmed') AS assigned,
-    (SELECT count(*) FROM volunteer_offers x WHERE x.organization_id=o.organization_id AND x.occurrence_id=o.id AND x.state='offered' AND x.expires_at>${heldAt}) AS held
-    FROM volunteer_occurrences o WHERE o.organization_id=${org} AND o.program_id=${program} AND o.location_id=${location}
+    (SELECT count(*) FROM volunteer_offers x WHERE x.organization_id=o.organization_id AND x.occurrence_id=o.id AND x.state='offered' AND x.expires_at>${heldAt})
+    +COALESCE((SELECT sum(h.seats) FROM volunteer_group_holds h WHERE h.organization_id=o.organization_id AND h.occurrence_id=o.id),0) AS held
+     FROM volunteer_occurrences o LEFT JOIN volunteer_shift_series_members sm ON sm.organization_id=o.organization_id AND sm.occurrence_id=o.id
+     WHERE o.organization_id=${org} AND o.program_id=${program} AND o.location_id=${location}
       AND o.starts_at<${upper} AND o.ends_at>${lower} AND (${policy}) ${after} ORDER BY o.starts_at,o.id LIMIT 101`).bind(...b.values)
   // Check the scope even when the requested month has no occurrences.
   const cb = new Bindings()
   const canCreate = volunteerWritePredicate(cb, principal, organizationId, {kind:'program_location',programId,locationId}, 'schedule.manage', now)
   const [rows, permission] = await Promise.all([
-    rowsQuery.all<{id:string; title:string; startsAt:number; endsAt:number; capacity:number; status:string; assigned:number; held:number; canEdit:number; canMove:number}>(),
+    rowsQuery.all<{id:string; title:string; startsAt:number; endsAt:number; capacity:number; status:string; assigned:number; held:number; canEdit:number; canMove:number; seriesId:string|null}>(),
     ctx.db.prepare(`SELECT 1 WHERE ${canCreate}`).bind(...cb.values).first(),
   ])
   const occurrences=rows.results.slice(0,100),last=occurrences.at(-1)
-  return { occurrences, canCreate: Boolean(permission), truncated: rows.results.length > 100, nextCursor:rows.results.length>100 && last?encodeWorkflowCursor(scope,{time:last.startsAt,ids:[last.id]}):null }
+  return { occurrences: occurrences.map(withSeriesLink), canCreate: Boolean(permission), truncated: rows.results.length > 100, nextCursor:rows.results.length>100 && last?encodeWorkflowCursor(scope,{time:last.startsAt,ids:[last.id]}):null }
+}
+
+export function draftOccurrenceStatements(ctx: CommandContext, scope: { organizationId: string; programId: string; locationId: string },
+  draft: { id: string; title: string; startsAt: number; endsAt: number; capacity: number }, now: number) {
+  const { organizationId, programId, locationId } = scope
+  return [
+    ctx.db.prepare("INSERT INTO volunteer_occurrences VALUES(?,?,?,?,?,?,?,?,'draft')")
+      .bind(draft.id, organizationId, programId, locationId, draft.title, draft.startsAt, draft.endsAt, draft.capacity),
+    ctx.db.prepare("INSERT INTO volunteer_occurrence_events VALUES(?,?,?,?,?,?,'occurrence.create',?)")
+      .bind(ctx.ids.next(), organizationId, draft.id, ctx.principal.accountId, ctx.principal.sessionId, ctx.requestId, now),
+  ]
 }
 
 /** Create one draft occurrence. Publication and requirements are separate decisions. */
@@ -100,11 +123,11 @@ export async function createOccurrence(ctx: CommandContext, value: unknown): Pro
   const b=new Bindings(),policy=volunteerWritePredicate(b,ctx.principal,org,{kind:'program_location',programId:program,locationId:location},'schedule.manage',ctx.clock.now())
   const eventGuard=onboardingEventId===undefined?'1':`EXISTS(SELECT 1 FROM onboarding_event_drafts WHERE id=${b.add(onboardingEventId as string)} AND organization_id=${b.add(org)} AND program_id=${b.add(program)} AND location_id=${b.add(location)} AND occurrence_id IS NULL)`
   const id=ctx.ids.next()
+  const draft = { id, title: name, startsAt: startsAt as number, endsAt: endsAt as number, capacity: capacity as number }
   try { await guardedBatch(ctx,`${policy} AND ${eventGuard}`,b.values,[
-    ctx.db.prepare("INSERT INTO volunteer_occurrences VALUES(?,?,?,?,?,?,?,?,'draft')").bind(id,org,program,location,name,startsAt as number,endsAt as number,capacity as number),
+    ...draftOccurrenceStatements(ctx, { organizationId: org, programId: program, locationId: location }, draft, ctx.clock.now()),
     ...(onboardingEventId===undefined?[]:[ctx.db.prepare('UPDATE onboarding_event_drafts SET occurrence_id=? WHERE organization_id=? AND id=?').bind(id,org,onboardingEventId as string)]),
     ctx.db.prepare('INSERT INTO volunteer_occurrence_receipts VALUES(?,?,?,?,?)').bind(ctx.principal.accountId,org,ctx.idempotencyKey,digest,id),
-    ctx.db.prepare("INSERT INTO volunteer_occurrence_events VALUES(?,?,?,?,?,?,'occurrence.create',?)").bind(ctx.ids.next(),org,id,ctx.principal.accountId,ctx.principal.sessionId,ctx.requestId,ctx.clock.now()),
   ]) } catch(error) {
     if ((error instanceof Stage0Error && error.code==='conflict') || (error instanceof Error && error.message.includes('UNIQUE constraint failed'))) { const saved=await replay();if(saved)return saved;throw new Stage0Error('conflict') }
     throw error

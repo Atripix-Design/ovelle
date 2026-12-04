@@ -61,6 +61,10 @@ test('guest workflow creates and reopens an isolated local organization', async 
     assert.equal(renamed.status, 200, await renamed.clone().text())
     const person = await write('/volunteers', { displayName: 'Local Volunteer' })
     const personPath = `/volunteers/${person.id}`
+    const documentPath = `/volunteer-documents/${person.id}`
+    const pdf = Buffer.from('%PDF-1.4\n% guest persistence fixture\n%%EOF\n').toString('base64')
+    const version = await write(documentPath, { title: 'Fixture PDF', data: pdf, replaces: null })
+    await write(`${documentPath}/${version.id}/acknowledge`, {})
     const personEdit = { displayName: 'Local Volunteer Updated', expectedName: 'Local Volunteer' }
     for (let index = 0; index < 2; index++) {
       const edited = await patch(personPath, personEdit, 'local-test-edit-volunteer')
@@ -121,6 +125,14 @@ test('guest workflow creates and reopens an isolated local organization', async 
     assert.equal(restoredHours.submission.name, 'Local Volunteer Updated')
     assert.equal(restoredHours.submission.title, publishedEdit.title)
     assert.ok(restoredHours.decisions.some(item => item.decision === 'approve'))
+    const documentUrl = `https://dev.ovelle.org/api/v1/native/organizations/${organization.id}${documentPath}`
+    const restoredDocument = await reopened.fetch(`${documentUrl}/${version.id}?${query}`, { headers: { Authorization: `Bearer ${reopened.session.token}` } })
+    assert.equal(restoredDocument.status, 200)
+    assert.deepEqual(await restoredDocument.json(), { data: pdf })
+    const restoredDocumentVersions = await reopened.fetch(`${documentUrl}?${query}`, { headers: { Authorization: `Bearer ${reopened.session.token}` } })
+    const { versions } = await restoredDocumentVersions.json()
+    assert.equal(versions[0].acknowledgementCount, 1)
+    assert.equal(versions[0].id, version.id)
     reopened.close()
   } finally { await rm(dir, { recursive: true, force: true }) }
 })

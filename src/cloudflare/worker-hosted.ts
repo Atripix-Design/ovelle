@@ -3,23 +3,32 @@ import publicWorker from './worker'
 import { createStage0Backend } from './stage0/backend'
 import { developmentPasswordRuntime, productionPasswordRuntime } from './stage0/auth/password/runtime'
 import { developmentSquareRuntime } from './stage0/giving/square-runtime'
+import { donorPath, donorRuntime } from './stage0/giving/donor-config'
 import { developmentStripeRuntime } from './stage0/giving/stripe-runtime'
 import { developmentJustGivingRuntime } from './stage0/giving/justgiving-runtime'
 
 import { reportExplanationRuntime } from './stage0/volunteer/report-explanation-runtime'
+import { runScheduledVolunteerEmail, volunteerEmailRuntime } from './stage0/volunteer/placement-email-delivery'
 
 interface Env { APP_ENV: string; DB: D1Database; AUTH_EMAIL?: SendEmail; [key: string]: unknown }
 
 /** Hosted entry points expose only the reviewed account, workflow and staff routes.
  * Identity linking, recovery and unrelated administration remain separate. */
 function workflowPath(path: string): boolean {
+  if (donorPath(path)) return true
   if (['/api/v1/auth/prelogin', '/api/v1/auth/enrollment', '/api/v1/auth/enrollment/contact', '/api/v1/auth/enrollment/confirm', '/api/v1/me', '/api/v1/auth/logout', '/api/v1/auth/logout-all', '/api/v1/auth/desktop/requests', '/api/v1/auth/desktop/exchange', '/api/v1/auth/desktop/approve', '/api/v1/native/me', '/api/v1/native/auth/logout', '/api/v1/native/me/organizations', '/api/v1/native/organizations'].includes(path)) return true
   if (/^\/api\/v1\/auth\/oidc\/(google|microsoft)\/(start|callback)$/.test(path)) return true
   if (/^\/api\/v1\/auth\/saml\/(start|callback|enrollment(?:\/(contact|confirm))?)$/.test(path)) return true
   if (/^\/api\/v1\/auth\/passkeys\/(register|step-up)\/(start|finish)$/.test(path)) return true
   if (/^\/api\/v1\/auth\/password\/(login|signup|reset)\/(start|status|confirm|registration|proof|finish)$/.test(path)) return true
   if (/^\/api\/v1\/(?:volunteer\/(?:invitation\/(?:preview|accept)|placements(?:\/[^/]+\/hours)?|opportunities(?:\/[^/]+\/apply)?|applications)|native\/organizations\/[^/]+\/(?:volunteer-invitations|volunteer-recruitment\/[^/]+\/(?:overview|listing)))$/.test(path)) return true
+  if (/^\/api\/v1\/volunteer\/(?:group-bookings(?:\/[^/]+\/release-request)?|group-signup\/(?:preview|request))$/.test(path) || /^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-groups\/[^/]+(?:\/[^/]+\/(?:assign|admit|release|leader|signup-link|revoke-signup-link))?$/.test(path)) return true
   if (/^\/api\/v1\/volunteer\/(?:updates|placements\/[^/]+\/calendar)$/.test(path)) return true
+  if (path === '/api/v1/volunteer/email-preferences') return true
+  if (/^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-series(?:\/[^/]+\/reschedule)?$/.test(path)) return true
+  if (/^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-documents\/[^/]+(?:\/[^/]+(?:\/acknowledge)?)?$/.test(path)) return true
+  if (/^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-imports\/(?:preview|commit)$/.test(path)) return true
+  if (/^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-walk-ins$/.test(path)) return true
   if (/^\/api\/v1\/invitations\/(preview|accept)$/.test(path)) return true
   if (/^\/api\/v1\/native\/organizations\/[^/]+\/(?:invitations(?:\/[^/]+(?:\/(?:resend|revoke))?)?|memberships(?:\/[^/]+(?:\/(?:grants|volunteer-grants|revoke))?)?)$/.test(path)) return true
   if (path === '/api/v1/giving/connections/square/callback' || /^\/api\/v1\/native\/organizations\/[^/]+\/giving\/connections\/square\/(status|preview|start|revoke|link|unlink)$/.test(path)) return true
@@ -37,6 +46,9 @@ export function createHostedWorker(environment: 'development' | 'production', or
   const expectedOrigin = environment === 'development' ? 'https://dev.ovelle.org' : 'https://ovelle.org'
   if (origin !== expectedOrigin) throw new Error('Invalid hosted Worker origin')
   return {
+    async scheduled(_controller: ScheduledController, env: Env) {
+      await runScheduledVolunteerEmail(env, environment)
+    },
     async fetch(request: Parameters<NonNullable<import('@cloudflare/workers-types').ExportedHandler<Env>['fetch']>>[0], env: Env, executionContext?: ExecutionContext) {
       const url = new URL(request.url)
       if (env.APP_ENV !== environment || url.origin !== origin || !workflowPath(url.pathname)) return publicWorker.fetch(request, env as never)
@@ -52,7 +64,13 @@ export function createHostedWorker(environment: 'development' | 'production', or
         const square = environment === 'development' && url.pathname.includes('/giving/connections/square/') ? developmentSquareRuntime(env) : undefined
         const stripe = environment === 'development' && url.pathname.includes('/giving/connections/stripe/') ? developmentStripeRuntime(env) : undefined
         const justGiving = environment === 'development' && url.pathname.includes('/giving/connections/justgiving/') ? developmentJustGivingRuntime(env) : undefined
-        return await createStage0Backend(env, { db: env.DB, email: env.AUTH_EMAIL, password, defer, square, stripe, justGiving, reportExplanation: reportExplanationRuntime(env, environment) }).fetch(request, ip)
+        const donor = donorPath(url.pathname)
+          ? donorRuntime(env, environment) : undefined
+        return await createStage0Backend(env, {
+          db: env.DB, email: env.AUTH_EMAIL, password, defer, square, stripe, justGiving, donor,
+          reportExplanation: reportExplanationRuntime(env, environment),
+          volunteerEmailAvailable: Boolean(volunteerEmailRuntime(env, environment)),
+        }).fetch(request, ip)
       } catch { return unavailable() }
     },
   }

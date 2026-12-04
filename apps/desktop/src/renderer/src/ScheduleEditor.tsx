@@ -24,6 +24,7 @@ export default function ScheduleEditor({ request, scope, draft, onboardingEvent,
   const [start, setStart] = useState(localDateTime(draft?.startsAt))
   const [end, setEnd] = useState(localDateTime(draft?.endsAt))
   const [capacity, setCapacity] = useState(String(draft?.capacity ?? 1))
+  const [repeatCount, setRepeatCount] = useState('1')
   const [role, setRole] = useState(''), [roleCapacity, setRoleCapacity] = useState('1')
   const [criterionRole, setCriterionRole] = useState(''), [criterionName, setCriterionName] = useState('')
   const [confirmPublish, setConfirmPublish] = useState(false)
@@ -41,17 +42,20 @@ export default function ScheduleEditor({ request, scope, draft, onboardingEvent,
   }, [draft?.id, scope.organizationId, scope.programId, scope.locationId, request, revision])
   const startsAt = draft && start === localDateTime(draft.startsAt) ? draft.startsAt : localDateTimeMs(start)
   const endsAt = draft && end === localDateTime(draft.endsAt) ? draft.endsAt : localDateTimeMs(end)
-  const seats = Number(capacity), roleSeats = Number(roleCapacity)
+  const seats = Number(capacity), roleSeats = Number(roleCapacity), count = Number(repeatCount)
+  const canRepeat = !draft && !onboardingEvent
   const valid = title.trim().length > 0 && Number.isSafeInteger(startsAt) && startsAt >= 0 &&
-    Number.isSafeInteger(endsAt) && endsAt > startsAt && Number.isSafeInteger(seats) && seats > 0 && seats <= 100000
+    Number.isSafeInteger(endsAt) && endsAt > startsAt && Number.isSafeInteger(seats) && seats > 0 && seats <= 100000 &&
+    (!canRepeat || (Number.isInteger(count) && count >= 1 && count <= 12 && (count === 1 || startsAt > Date.now())))
   const dirty = Boolean(draft && (title.trim() !== draft.title || startsAt !== draft.startsAt || endsAt !== draft.endsAt || seats !== draft.capacity))
   const base = { ...scope, title: title.trim(), startsAt, endsAt, capacity: seats }
   const save = () => {
     const input = draft ? { ...base, operation: 'updateOccurrence', occurrenceId: draft.id,
       expectedTitle: draft.title, expectedStartsAt: draft.startsAt, expectedEndsAt: draft.endsAt, expectedCapacity: draft.capacity }
+      : canRepeat && count > 1 ? { ...base, operation: 'createShiftSeries', count }
       : { ...base, operation: 'createOccurrence', ...(onboardingEvent && { onboardingEventId: onboardingEvent.id }) }
-    void send<{ id: string }>(input, result => {
-      onSaved({ ...base, id: result.id, status: 'draft', held: 0, assigned: 0 })
+    void send<{ id: string; seriesId?: string }>(input, result => {
+      onSaved({ ...base, id: result.id, seriesId: result.seriesId ?? draft?.seriesId, status: 'draft', held: 0, assigned: 0 })
       refresh()
     })
   }
@@ -76,7 +80,9 @@ export default function ScheduleEditor({ request, scope, draft, onboardingEvent,
   const locked = busy || Boolean(retry)
   return <RecordDialog title={draft ? 'Edit shift draft' : 'New shift'} busy={busy} onClose={onClose} className="workspace-shift-dialog" footer={<>
     <Button variant="secondary" disabled={locked} onClick={onClose}>Close editor</Button>
-    {(!draft || dirty) && <Button disabled={locked || !valid} onClick={save}>{draft ? 'Save changes' : 'Create draft'}</Button>}
+    {(!draft || dirty) && <Button disabled={locked || !valid} onClick={save}>
+      {draft ? 'Save changes' : canRepeat && count > 1 ? 'Create weekly drafts' : 'Create draft'}
+    </Button>}
     {draft && !dirty && !confirmPublish && <Button disabled={locked || !draftReady} onClick={() => setConfirmPublish(true)}>Review publication</Button>}
     {confirmPublish && <Button disabled={locked || dirty || !draftReady} onClick={publish}>Confirm publication</Button>}
   </>}>
@@ -91,6 +97,9 @@ export default function ScheduleEditor({ request, scope, draft, onboardingEvent,
           <Field label="Capacity" type="number" min="1" max="100000" value={capacity} onChange={e => { setCapacity(e.target.value); setConfirmPublish(false) }} disabled={locked} />
           <Field label="Location" value={locationName} readOnly />
         </div>
+        {canRepeat && <Field label="Weekly occurrences" type="number" min={1} max={12} value={repeatCount}
+          hint="Includes the first shift. Weekly drafts keep the organization’s local time."
+          onChange={event => setRepeatCount(event.target.value)} disabled={locked} />}
       </div>
       <aside className="workspace-shift-preview" aria-label="Shift preview">
         <img src={cover} alt="" />

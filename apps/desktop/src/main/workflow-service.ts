@@ -1,6 +1,6 @@
 import type { AccountProfile } from '../contracts/workflow.js'
 import type { ApprovalOpener } from './handoff.js'
-type Spec = {path:string; method:'GET'|'POST'|'PATCH'; query?:string[]; optionalQuery?:string[]; body?:string[]; optionalBody?:string[]}
+type Spec = {path:string; method:'GET'|'POST'|'PATCH'; query?:string[]; optionalQuery?:string[]; body?:string[]; optionalBody?:string[]; maxBodyBytes?:number}
 const scoped=['programId','locationId']
 const identity=[...scoped,'occurrenceId','roleId','personId']
 const specs:Record<string,Spec>={
@@ -29,8 +29,14 @@ const specs:Record<string,Spec>={
   updateProgram:{path:'/organizations/:organizationId/programs/:programId',method:'PATCH',body:['name','expectedVersion']},
   updateLocation:{path:'/organizations/:organizationId/locations/:locationId',method:'PATCH',body:['name','expectedVersion']},
   volunteer:{path:'/organizations/:organizationId/volunteers/:personId',method:'GET',query:scoped},
+  volunteerDocuments:{path:'/organizations/:organizationId/volunteer-documents/:personId',method:'GET',query:scoped},
+  downloadVolunteerDocument:{path:'/organizations/:organizationId/volunteer-documents/:personId/:versionId',method:'GET',query:scoped},
+  uploadVolunteerDocument:{path:'/organizations/:organizationId/volunteer-documents/:personId',method:'POST',body:[...scoped,'title','data','replaces'],maxBodyBytes:352_000},
+  acknowledgeVolunteerDocument:{path:'/organizations/:organizationId/volunteer-documents/:personId/:versionId/acknowledge',method:'POST',body:scoped},
   updateVolunteer:{path:'/organizations/:organizationId/volunteers/:personId',method:'PATCH',body:[...scoped,'displayName','expectedName']},
   updateOccurrence:{path:'/organizations/:organizationId/volunteer-occurrences/:occurrenceId',method:'PATCH',body:[...scoped,'title','startsAt','endsAt','capacity','expectedTitle','expectedStartsAt','expectedEndsAt','expectedCapacity']},
+  createShiftSeries:{path:'/organizations/:organizationId/volunteer-series',method:'POST',body:[...scoped,'title','startsAt','endsAt','capacity','count']},
+  rescheduleShiftSeries:{path:'/organizations/:organizationId/volunteer-series/:seriesId/reschedule',method:'POST',body:[...scoped,'occurrenceId','startsAt','endsAt','expectedStartsAt','expectedEndsAt']},
   organizations:{path:'/me/organizations',method:'GET',optionalQuery:['limit','cursor']},
   createOrganization:{path:'/organizations',method:'POST',body:['name','contactEmail','timeZone','firstProgram','officeAddress'],optionalBody:['firstEventAddress','firstEventDescription','firstEventBanner']},
   eventDrafts:{path:'/organizations/:organizationId/event-drafts',method:'GET',query:scoped},
@@ -58,6 +64,8 @@ const specs:Record<string,Spec>={
   corrections:{path:'/organizations/:organizationId/volunteer-corrections',method:'GET',query:scoped,optionalQuery:['cursor']},
   participationExplanation:{path:'/organizations/:organizationId/volunteer-participation-report/explain',method:'POST',body:[...scoped,'from','until']},
   participationReport:{path:'/organizations/:organizationId/volunteer-participation-report',method:'GET',query:[...scoped,'from','until','filter']},
+  previewVolunteerImport:{path:'/organizations/:organizationId/volunteer-imports/preview',method:'POST',body:[...scoped,'csv']},
+  commitVolunteerImport:{path:'/organizations/:organizationId/volunteer-imports/commit',method:'POST',body:[...scoped,'csv','previewDigest']},
   serviceHistory:{path:'/organizations/:organizationId/volunteer-service-history',method:'GET',query:scoped,optionalQuery:['personId','cursor']},
   volunteers:{path:'/organizations/:organizationId/volunteers',method:'GET',query:scoped,optionalQuery:['cursor']},
   searchVolunteers:{path:'/organizations/:organizationId/volunteers/search',method:'POST',body:[...scoped,'search'],optionalBody:['cursor']},
@@ -74,6 +82,14 @@ const specs:Record<string,Spec>={
   recruitmentOverview:{path:'/organizations/:organizationId/volunteer-recruitment/:occurrenceId/overview',method:'POST',body:scoped},
   setRecruitmentListing:{path:'/organizations/:organizationId/volunteer-recruitment/:occurrenceId/listing',method:'POST',body:[...scoped,'listed']},
   createVolunteerInvitation:{path:'/organizations/:organizationId/volunteer-invitations',method:'POST',body:[...identity,'email']},
+  groupBookings:{path:'/organizations/:organizationId/volunteer-groups/:occurrenceId',method:'GET',query:scoped},
+  reserveGroupBooking:{path:'/organizations/:organizationId/volunteer-groups/:occurrenceId',method:'POST',body:[...scoped,'roleId','name','places']},
+  assignGroupPlace:{path:'/organizations/:organizationId/volunteer-groups/:occurrenceId/:bookingId/assign',method:'POST',body:[...scoped,'personId']},
+  admitGroupApplicant:{path:'/organizations/:organizationId/volunteer-groups/:occurrenceId/:bookingId/admit',method:'POST',body:[...scoped,'personId','applicantId']},
+  createGroupSignupLink:{path:'/organizations/:organizationId/volunteer-groups/:occurrenceId/:bookingId/signup-link',method:'POST',body:[...scoped,'token']},
+  revokeGroupSignupLink:{path:'/organizations/:organizationId/volunteer-groups/:occurrenceId/:bookingId/revoke-signup-link',method:'POST',body:[...scoped,'linkId']},
+  releaseGroupPlaces:{path:'/organizations/:organizationId/volunteer-groups/:occurrenceId/:bookingId/release',method:'POST',body:scoped},
+  changeGroupLeader:{path:'/organizations/:organizationId/volunteer-groups/:occurrenceId/:bookingId/leader',method:'POST',body:[...scoped,'email']},
   assign:{path:'/organizations/:organizationId/volunteer-assignments',method:'POST',body:identity},
   registerWalkIn:{path:'/organizations/:organizationId/volunteer-walk-ins',method:'POST',body:identity},
   joinWaitlist:{path:'/organizations/:organizationId/volunteer-occurrences/:occurrenceId/waitlist',method:'POST',body:[...scoped,'roleId','personId']},
@@ -197,7 +213,7 @@ export function createWorkflowService(options:{origin:string;openApproval:Approv
     const input=value as Record<string,unknown>,operation=input.operation
     if(typeof operation!=='string' || !Object.hasOwn(specs,operation))throw invalid()
     const spec=specs[operation],pathKeys=[...spec.path.matchAll(/:([A-Za-z]+)/g)].map(match=>match[1])
-    const needsIdempotency=spec.method!=='GET' && !['searchVolunteers','participationExplanation'].includes(operation)
+    const needsIdempotency=spec.method!=='GET' && !['searchVolunteers','participationExplanation','previewVolunteerImport'].includes(operation)
     const required=[...pathKeys,...(spec.query??[]),...(spec.body??[]),...(needsIdempotency?['idempotencyKey']:[])]
     const allowed=new Set(['operation',...required,...(spec.optionalQuery??[]),...(spec.optionalBody??[])])
     if(Object.keys(input).some(k=>!allowed.has(k)) || required.some(k=>!Object.hasOwn(input,k) || input[k]===undefined))throw invalid()
@@ -219,7 +235,7 @@ export function createWorkflowService(options:{origin:string;openApproval:Approv
         }else if(v!==null && typeof v!=='string' && typeof v!=='boolean' && !(typeof v==='number' && Number.isSafeInteger(v)))throw invalid()
         data[name]=v
       }
-      body=JSON.stringify(data);if(Buffer.byteLength(body)>(operation==='createOrganization'?1_500_000:16_384))throw invalid()
+      body=JSON.stringify(data);if(Buffer.byteLength(body)>(spec.maxBodyBytes ?? (operation==='createOrganization'?1_500_000:16_384)))throw invalid()
       headers['Content-Type']='application/json';if(needsIdempotency)headers['Idempotency-Key']=input.idempotencyKey as string
     }
     const current=active();if(!current)throw new Error('Sign in required')

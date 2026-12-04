@@ -108,7 +108,8 @@ function shiftValues(title: unknown, start: unknown, end: unknown, capacity: unk
 export function uncommittedFutureOccurrence(b: Bindings, now: number) {
   return `o.starts_at>${b.add(now)}
     AND NOT EXISTS(SELECT 1 FROM volunteer_assignments a WHERE a.organization_id=o.organization_id AND a.occurrence_id=o.id AND a.status='confirmed')
-    AND NOT EXISTS(SELECT 1 FROM volunteer_offers x WHERE x.organization_id=o.organization_id AND x.occurrence_id=o.id AND x.state='offered' AND x.expires_at>${b.add(now)})`
+    AND NOT EXISTS(SELECT 1 FROM volunteer_offers x WHERE x.organization_id=o.organization_id AND x.occurrence_id=o.id AND x.state='offered' AND x.expires_at>${b.add(now)})
+    AND NOT EXISTS(SELECT 1 FROM volunteer_group_holds h WHERE h.organization_id=o.organization_id AND h.occurrence_id=o.id)`
 }
 
 export async function updateOccurrence(ctx: CommandContext, value: unknown) {

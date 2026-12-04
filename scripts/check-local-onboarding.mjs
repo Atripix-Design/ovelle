@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { access, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
+import { access, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
@@ -330,6 +330,34 @@ try {
   await page.getByRole('button', { name: 'Review new volunteer' }).click()
   await page.getByRole('button', { name: 'Confirm new volunteer' }).click()
   await page.getByRole('heading', { name: 'Local Volunteer', exact: true }).waitFor()
+  const documents = page.getByRole('region', { name: 'Private documents' })
+  await documents.getByRole('button', { name: 'Add document' }).press('Enter')
+  await documents.getByLabel('Document title').fill('Volunteer agreement')
+  const originalPDF = Buffer.from('%PDF-1.4\n% guest Electron fixture\n%%EOF\n')
+  await documents.getByLabel('Private PDF', { exact: true }).setInputFiles({
+    name: 'synthetic.pdf', mimeType: 'application/pdf', buffer: originalPDF,
+  })
+  await documents.getByRole('button', { name: 'Save version' }).press('Enter')
+  await documents.getByText('Version 1', { exact: false }).waitFor()
+  const savedPDF = join(userData, 'reviewed-fixture.pdf')
+  await app.evaluate(({ BrowserWindow }, path) => {
+    BrowserWindow.getAllWindows()[0].webContents.session.once('will-download', (_event, item) => item.setSavePath(path))
+  }, savedPDF)
+  await documents.getByRole('button', { name: 'Download Volunteer agreement version 1' }).press('Enter')
+  await documents.getByRole('button', { name: 'Acknowledge review' }).press('Enter')
+  await documents.getByRole('button', { name: 'Confirm review' }).press('Enter')
+  await documents.getByText('Review acknowledged', { exact: true }).waitFor()
+  await documents.getByRole('button', { name: 'Add version' }).press('Enter')
+  await documents.getByLabel('Private PDF', { exact: true }).setInputFiles({
+    name: 'synthetic-next.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n% adjusted guest fixture\n%%EOF\n'),
+  })
+  await documents.getByRole('button', { name: 'Save version' }).press('Enter')
+  const replacement = documents.getByRole('listitem').filter({ hasText: 'Version 2' })
+  await replacement.getByText('Awaiting review', { exact: true }).waitFor()
+  await documents.getByRole('listitem').filter({ hasText: 'Version 1' }).getByText('Review acknowledged', { exact: true }).waitFor()
+  assert.deepEqual(await readFile(savedPDF), originalPDF)
+  console.log('Private volunteer documents passed in guest Electron, including download and version-specific review.')
+
   await page.getByRole('button', { name: 'Edit volunteer', exact: true }).click()
   await page.getByLabel('Volunteer name').fill('Local Volunteer Updated')
   await page.getByRole('button', { name: 'Save changes', exact: true }).click()
@@ -337,6 +365,45 @@ try {
   await page.getByRole('button', { name: 'Back', exact: true }).click()
   await page.getByRole('list', { name: 'Volunteer directory' }).getByText('Local Volunteer Updated').waitFor()
   assert.equal(await page.getByRole('navigation', { name: 'Volunteers views' }).count(), 0)
+  async function openImports() {
+    await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Administration' }).click()
+    await page.getByRole('button', { name: 'Data operations', exact: true }).click()
+    await page.getByRole('button', { name: 'Imports', exact: true }).click()
+  }
+  const importedNames = ['Harper Vale', 'Milo Pine', 'Ng, Sky']
+  const inputFile = { name: 'volunteers.csv', mimeType: 'text/csv', buffer: Buffer.from('display_name\nHarper Vale\nMilo Pine\n"Ng, Sky"') }
+  await openImports()
+  await page.getByLabel('Volunteer CSV', { exact: true }).setInputFiles(inputFile)
+  const importButton = page.getByRole('button', { name: 'Import volunteers', exact: true })
+  assert.equal(await importButton.isEnabled(), false)
+  await page.getByRole('button', { name: 'Preview import', exact: true }).click()
+  await page.getByRole('heading', { name: 'Import review' }).waitFor()
+  for (const name of importedNames) await page.getByText(name, { exact: true }).waitFor()
+  for (const width of [640, 1920]) {
+    await page.setViewportSize({ width, height: 760 })
+    const panel = page.getByRole('region', { name: 'Volunteer CSV import' })
+    assert.ok(await panel.evaluate(element => element.scrollWidth <= element.clientWidth + 1))
+  }
+  await page.setViewportSize({ width: 1100, height: 760 })
+  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Volunteers' }).click()
+  await page.getByRole('list', { name: 'Volunteer directory' }).getByText('Local Volunteer Updated').waitFor()
+  for (const name of importedNames) assert.equal(await page.getByText(name, { exact: true }).count(), 0)
+  await openImports()
+  await page.getByLabel('Volunteer CSV', { exact: true }).setInputFiles(inputFile)
+  await page.getByRole('button', { name: 'Preview import', exact: true }).click()
+  await page.getByRole('heading', { name: 'Import review' }).waitFor()
+  await importButton.focus()
+  await importButton.press('Enter')
+  await page.getByText('3 volunteers imported into the selected directory.', { exact: true }).waitFor()
+  await page.getByLabel('Volunteer CSV', { exact: true }).setInputFiles(inputFile)
+  await page.getByRole('button', { name: 'Preview import', exact: true }).click()
+  await page.getByText('This batch already imported 3 volunteers into the selected directory.', { exact: true }).waitFor()
+  assert.equal(await importButton.isEnabled(), false)
+  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Volunteers' }).click()
+  for (const name of importedNames) {
+    await page.getByRole('list', { name: 'Volunteer directory' }).getByText(name, { exact: true }).waitFor()
+    assert.equal(await page.getByRole('list', { name: 'Volunteer directory' }).getByText(name, { exact: true }).count(), 1)
+  }
   await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Service hours' }).click()
   await page.getByText('No hours to review', { exact: true }).waitFor()
   await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Schedule' }).click()
@@ -377,6 +444,14 @@ try {
   await workspace.getByRole('button', { name: 'Today', exact: true }).click()
   await page.getByRole('button', { name: 'Open roster', exact: true }).click()
   await page.getByRole('heading', { name: 'Volunteers', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Group bookings', exact: true }).press('Enter')
+  const groupBookings = page.getByRole('region', { name: 'Group bookings', exact: true })
+  await groupBookings.getByRole('textbox', { name: 'Group name' }).fill('Neighborhood crew')
+  await groupBookings.getByRole('combobox', { name: 'Role for reservation' }).click()
+  await page.getByRole('option', { name: 'Pantry volunteer', exact: true }).click()
+  await groupBookings.getByRole('textbox', { name: 'Places to reserve' }).fill('1')
+  await groupBookings.getByRole('button', { name: 'Reserve places' }).press('Enter')
+  await groupBookings.getByText('Pantry volunteer · 1 reserved · 0 assigned · 1 held', { exact: true }).waitFor()
   await page.getByRole('button', { name: 'Add volunteer', exact: true }).click()
   await page.getByRole('combobox', { name: 'Volunteer', exact: true }).click()
   await page.getByRole('option', { name: 'Local Volunteer Updated', exact: true }).click()
@@ -387,7 +462,11 @@ try {
   await page.getByRole('button', { name: 'Review ready decision' }).click()
   await page.getByRole('button', { name: 'Confirm decision' }).click()
   await page.getByRole('button', { name: 'Review assignment' }).click()
+  await page.getByRole('combobox', { name: 'Place to assign' }).click()
+  await page.getByRole('option', { name: 'Neighborhood crew · 1 held' }).click()
   await page.getByRole('button', { name: 'Confirm assignment' }).click()
+  await page.getByRole('button', { name: 'Local Volunteer Updated', exact: true }).waitFor()
+  await groupBookings.getByText('Pantry volunteer · 1 reserved · 1 assigned · 0 held', { exact: true }).waitFor()
   await page.getByRole('button', { name: 'Local Volunteer Updated', exact: true }).click()
   await page.getByRole('heading', { name: 'Local Volunteer Updated', exact: true }).waitFor()
   await page.getByRole('button', { name: 'Back', exact: true }).click()

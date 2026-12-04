@@ -1,3 +1,5 @@
+import { browserRequestOptions as requestOptions } from './browser-account-client'
+export { browserAccountCsrf as volunteerSession } from './browser-account-client'
 type Shift = {
   title: string
   organizationName: string
@@ -15,28 +17,15 @@ export type Placement = Shift & {
   hoursState: 'pending'|'clarification'|'approved'|'rejected'|null
   approvedMinutes: number|null
 }
-const requestOptions = {
-  credentials: 'same-origin',
-  cache: 'no-store',
-  redirect: 'error',
-  referrerPolicy: 'no-referrer',
-} as const
 const secret = /^[A-Za-z0-9_-]{43}$/
 
 export function takeVolunteerInvite(location: Location, history: History) {
   if (location.pathname !== '/volunteer' || !location.hash) return null
   const token = location.hash.slice(1)
   history.replaceState(history.state, '', '/volunteer')
-  return secret.test(token) ? token : null
-}
-
-export async function volunteerSession() {
-  const response = await fetch('/api/v1/me', requestOptions)
-  if (response.status === 401) return null
-  if (!response.ok) throw new Error('unavailable')
-  const { csrfToken } = await response.json() as { csrfToken?: string }
-  if (typeof csrfToken !== 'string' || !secret.test(csrfToken)) throw new Error('unavailable')
-  return csrfToken
+  const group = token.startsWith('group=')
+  const value = group ? token.slice('group='.length) : token
+  return secret.test(value) ? { token: value, kind: group ? 'group' : 'invitation' } as const : null
 }
 
 export class VolunteerRequestError extends Error {
@@ -67,6 +56,48 @@ export type ShiftUpdate = {
   occurredAt: number
 }
 export function shiftUpdates() { return request<{ updates: ShiftUpdate[] }>('/updates') }
+export type VolunteerEmailPreference = {
+  available: boolean
+  enabled: boolean
+  activity: {
+    id: number
+    kind: 'shift_confirmed' | 'shift_changed' | 'shift_canceled' | 'hours_approved' | 'hours_adjusted' | 'hours_clarification' | 'hours_declined'
+    title: string
+    state: 'queued' | 'sending' | 'retry' | 'accepted' | 'failed' | 'unknown' | 'skipped'
+    occurredAt: number
+  }[]
+}
+export function emailPreferences() { return request<VolunteerEmailPreference>('/email-preferences') }
+export function updateEmailPreference(csrf: string, enabled: boolean) {
+  return request<VolunteerEmailPreference>('/email-preferences', csrf, { enabled })
+}
+export type LedGroupBooking = {
+  id: string
+  name: string
+  organization: string
+  shift: string
+  role: string
+  startsAt: number
+  timeZone: string
+  canRequestRelease: boolean
+  releaseRequested: boolean
+  heldPlaces: number
+  confirmedPlaces: number
+  members: { name: string; readiness: 'ready'|'pending'|'blocked' }[]
+}
+export function ledGroupBookings() {
+  return request<{ bookings: LedGroupBooking[]; truncated: boolean }>('/group-bookings')
+}
+export type GroupSignup = { title: string; startsAt: number; timeZone: string; status: 'open'|'requested'|'confirmed'|'filled' }
+export function previewGroupSignup(csrf: string, token: string) {
+  return request<GroupSignup>('/group-signup/preview', csrf, { token })
+}
+export function requestGroupSignup(csrf: string, token: string) {
+  return request<{ status: 'requested'|'confirmed' }>('/group-signup/request', csrf, { token })
+}
+export function requestGroupRelease(csrf: string, bookingId: string) {
+  return request<{ requested: true }>(`/group-bookings/${encodeURIComponent(bookingId)}/release-request`, csrf, {})
+}
 export function placementCalendarHref(id: string) {
   return `/api/v1/volunteer/placements/${encodeURIComponent(id)}/calendar`
 }

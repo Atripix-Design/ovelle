@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { assertGivingSchema, givingSchemaRequirements, givingSchemaQuery } from './require-giving-schema.mjs'
 
-const sql=readFileSync(new URL('../../migrations/0025_giving_records.sql',import.meta.url),'utf8')
+const sql=['0025_giving_records.sql', '0037_donor_giving.sql']
+  .map(name=>readFileSync(new URL(`../../migrations/${name}`,import.meta.url),'utf8')).join('\n')
 test('delivery rejects missing migration records, objects, and critical columns',()=>{
   const requirements=givingSchemaRequirements(sql)
   const result=names=>[{success:true,results:names.map(name=>({name}))}]
@@ -16,6 +17,8 @@ test('delivery rejects missing migration records, objects, and critical columns'
   assert.throws(()=>assertGivingSchema([{success:false,results:[]}],requirements),/Could not verify/)
   assert.throws(()=>givingSchemaRequirements('CREATE TABLE giving_records (id TEXT);'),/Incomplete/)
   assert.match(givingSchemaQuery(),/JOIN pragma_table_info\(t.value\)/)
+  for(const missing of ['migration:0037_donor_giving.sql','donor-open-unique','donor-payment-primary-key','donor-event-primary-key'])
+    assert.throws(()=>assertGivingSchema(result(requirements.filter(name=>name!==missing)),requirements),/missing or incomplete/)
 })
 
 test('the direct development deployment checks Giving before deploying the Worker',()=>{

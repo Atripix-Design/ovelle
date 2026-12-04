@@ -7,6 +7,19 @@ import {secretDigest} from '../auth/secrets'
 import {volunteerWritePredicate} from './policy'
 import {decodeWorkflowCursor,encodeWorkflowCursor} from './pagination'
 
+export function volunteerPersonStatements(ctx: CommandContext, person: {
+  organizationId: string; programId: string; locationId: string; displayName: string;
+}, id: string) {
+  const { organizationId, programId, locationId, displayName } = person
+  const now = ctx.clock.now()
+  return [
+    ctx.db.prepare('INSERT INTO volunteer_people VALUES(?,?,?,?)').bind(id, organizationId, displayName, now),
+    ctx.db.prepare('INSERT INTO volunteer_people_scopes VALUES(?,?,?,?)').bind(organizationId, id, programId, locationId),
+    ctx.db.prepare('INSERT INTO volunteer_people_events VALUES(?,?,?,?,?,?,?)')
+      .bind(ctx.ids.next(), organizationId, id, ctx.principal.accountId, ctx.principal.sessionId, ctx.requestId, now),
+  ]
+}
+
 /** Creates a minimal record. A name alone does not establish unique identity. */
 export async function createVolunteer(ctx:CommandContext,value:unknown):Promise<{id:string}> {
   const input=exactObject(value,['organizationId','programId','locationId','displayName'],true)
@@ -28,10 +41,8 @@ export async function createVolunteer(ctx:CommandContext,value:unknown):Promise<
   const b=new Bindings(),policy=volunteerWritePredicate(b,ctx.principal,org,{kind:'program_location',programId:program,locationId:location},'people.create',ctx.clock.now())
   const id=ctx.ids.next()
   try {await guardedBatch(ctx,policy,b.values,[
-    ctx.db.prepare('INSERT INTO volunteer_people VALUES(?,?,?,?)').bind(id,org,name,ctx.clock.now()),
-    ctx.db.prepare('INSERT INTO volunteer_people_scopes VALUES(?,?,?,?)').bind(org,id,program,location),
+    ...volunteerPersonStatements(ctx, { organizationId: org, programId: program, locationId: location, displayName: name }, id),
     ctx.db.prepare('INSERT INTO volunteer_people_receipts VALUES(?,?,?,?,?)').bind(ctx.principal.accountId,org,ctx.idempotencyKey,digest,id),
-    ctx.db.prepare('INSERT INTO volunteer_people_events VALUES(?,?,?,?,?,?,?)').bind(ctx.ids.next(),org,id,ctx.principal.accountId,ctx.principal.sessionId,ctx.requestId,ctx.clock.now()),
   ])} catch(error) {
     if ((error instanceof Stage0Error && error.code==='conflict') || (error instanceof Error && error.message.includes('UNIQUE constraint failed'))) {const saved=await replay();if(saved)return saved;throw new Stage0Error('conflict')}
     throw error
