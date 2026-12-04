@@ -55,9 +55,14 @@ export async function subscribedPlacementNotices(ctx: RequestContext, tokenDiges
     entry.placementId !== null && entry.sequence !== null)
 }
 
-/** Use after the guarded shift update, in the same transaction. Replays and
- * edits that leave calendar fields unchanged never create another revision. */
-export function recordPlacementChanges(ctx: CommandContext, organizationId: string, occurrenceId: string, now: number) {
+type PlacementChangeTarget = { occurrenceId: string } | { upcomingLocationId: string }
+
+/** Append revisions in the guarded transaction that updated the shift or its
+ * venue. Venue renames preserve the snapshots of shifts that have started. */
+export function recordPlacementChanges(ctx: CommandContext, organizationId: string, target: PlacementChangeTarget, now: number) {
+  const [filter, values] = 'occurrenceId' in target
+    ? ['o.id=?', [target.occurrenceId]] as const
+    : ['o.location_id=? AND o.starts_at>?', [target.upcomingLocationId, now]] as const
   return ctx.db.prepare(`INSERT INTO volunteer_placement_notices
     SELECT n.organization_id,n.assignment_id,n.sequence+1,'changed',
       o.title,l.name,o.starts_at,o.ends_at,?
@@ -67,7 +72,7 @@ export function recordPlacementChanges(ctx: CommandContext, organizationId: stri
     JOIN volunteer_placement_notices n ON n.organization_id=a.organization_id AND n.assignment_id=a.id
       AND n.sequence=(SELECT max(last.sequence) FROM volunteer_placement_notices last
         WHERE last.organization_id=a.organization_id AND last.assignment_id=a.id)
-    WHERE a.organization_id=? AND a.occurrence_id=? AND a.status='confirmed'
+    WHERE a.organization_id=? AND ${filter} AND a.status='confirmed'
       AND (n.title<>o.title OR n.location<>l.name OR n.starts_at<>o.starts_at OR n.ends_at<>o.ends_at)`)
-    .bind(now, organizationId, occurrenceId)
+    .bind(now, organizationId, ...values)
 }

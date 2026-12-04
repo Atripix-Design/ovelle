@@ -5,6 +5,7 @@ import { Stage0Error } from '../errors'
 import { loadLiveSession } from '../auth/sessions'
 import { withReceipt, commit } from '../commands'
 import { accessPredicate } from './policy'
+import { recordPlacementChanges } from '../volunteer/placement-notices'
 import { authorizeOrganization, getOrganization } from './organizations'
 
 export interface CreateOrganizationInput { name: string; contactEmail: string; timeZone: string; firstProgram: string | null; firstLocation?: string; officeAddress?: string; firstEventAddress?: string; firstEventDescription?: string; firstEventBanner?: string | null }
@@ -140,7 +141,11 @@ async function saveStructure(ctx: CommandContext, input: SaveProgramInput, kind:
       ? ctx.db.prepare(`INSERT INTO ${table}(id,organization_id,name) VALUES(?,?,?)`).bind(resourceId, org, name)
       : ctx.db.prepare(`UPDATE ${table} SET name=?,archived_at=?,version=version+1 WHERE id=? AND organization_id=? AND version=? AND archived_at IS NULL`).bind(name, result.archivedAt, id, org, expectedVersion!)
     const event = kind === 'program' ? (id === undefined ? 'program.create' : normalized.archived ? 'program.archive' : 'program.update') : (id === undefined ? 'location.create' : normalized.archived ? 'location.archive' : 'location.update')
-    return commit(ctx, `${kind}.save`, org, org, digest, b, guard, [statement, auditStatement(ctx, event, resourceId, ctx.principal, org)], result)
+    return commit(ctx, `${kind}.save`, org, org, digest, b, guard, [
+      statement,
+      ...(event === 'location.update' ? [recordPlacementChanges(ctx, org, { upcomingLocationId: resourceId }, ctx.clock.now())] : []),
+      auditStatement(ctx, event, resourceId, ctx.principal, org),
+    ], result)
   })
 }
 export const saveProgram = (ctx: CommandContext, input: SaveProgramInput): Promise<StructureSnapshot> => saveStructure(ctx, input, 'program')
