@@ -1,4 +1,5 @@
 import type { DemoWorkspace } from "../../contracts/workflow";
+import { CalendarSettingsLink } from "./CalendarSettingsLink";
 import { WorkspaceConnections } from './WorkspaceConnections';
 import { WorkspaceGiving } from "./WorkspaceGiving";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -872,6 +873,8 @@ export default function LiveWorkspace({ demo, demoToggle }: {
               {scheduleContext && (programAndLocation || scoped && (screen === "schedule" || screen === "opportunities")) &&
                 <div className="schedule-header-tools">
                   {programAndLocation}
+                  {screen === "schedule" && org && workflowRequest && !guest && !demoMode &&
+                    <CalendarSettingsLink key={org} organization={org} request={workflowRequest}/>}
                   {scoped && (screen === "schedule" || screen === "opportunities") && <Button className="workspace-action schedule-new-shift" size="compact"
                     disabled={busy} aria-haspopup="dialog" onClick={() => openConstructor()}>New shift</Button>}
                 </div>}

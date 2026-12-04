@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button, DatePicker, EmptyState, LoadingBoundary } from '@ovelle/ui'
 import { localDateTime, shiftDay } from './schedule-dates'
 import { formatHours } from './WorkspaceRecords'
@@ -18,7 +18,7 @@ type FollowUpPriority = 'openCheckouts' | 'awaitingReview' | 'noShows'
 type Question = 'attendance' | 'follow-up' | 'prioritize'
 type Answer = { kind: 'attendance'; shifts: number; confirmed: number; attended: number; approvedMinutes: number }
   | { kind: 'follow-up'; priority: FollowUpPriority | null; source: 'rules' | 'ai' }
-type Attempt = { report: Report; question: Question; key: string }
+type Attempt = { report: Report; question: Question; key: string; trigger: HTMLButtonElement }
 type Guidance = Attempt & ({ status: 'loading' | 'error' } | { status: 'ready'; answer: Answer })
 
 const followUpCopy: Record<FollowUpPriority, string> = {
@@ -112,6 +112,7 @@ export function WorkspaceReports({ request, scope, local }: { request: (input: u
   const [busy, setBusy] = useState(true)
   const [guidance, setGuidance] = useState<Guidance | null>(null)
   const activeAttempt = useRef<Attempt | null>(null)
+  const answerElement = useRef<HTMLDivElement>(null)
   const { organizationId, programId, locationId } = scope
 
   useEffect(() => {
@@ -137,12 +138,12 @@ export function WorkspaceReports({ request, scope, local }: { request: (input: u
     setPending({ ...selection, filter })
   }
 
-  async function ask(report: Report, selection: Selection, question: Question) {
+  async function ask(report: Report, selection: Selection, question: Question, trigger: HTMLButtonElement) {
     const range = reportWindow(selection)
     if (!range || activeAttempt.current?.report === report) return
     const previous = guidance?.report === report && guidance.question === question ? guidance : null
     if (previous?.status === 'ready') return
-    const attempt = { report, question, key: previous?.key ?? crypto.randomUUID() }
+    const attempt = { report, question, key: previous?.key ?? crypto.randomUUID(), trigger }
     activeAttempt.current = attempt
     setGuidance({ ...attempt, status: 'loading' })
     try {
@@ -159,6 +160,12 @@ export function WorkspaceReports({ request, scope, local }: { request: (input: u
   // Render the expected measurement structure before the first report arrives.
   const loaded = result ? 'report' in result ? result : null : { report: expectedReport, selection: pending }
   const currentGuidance = guidance?.report === loaded?.report ? guidance : null
+  useLayoutEffect(() => {
+    // Reveal a completed answer without moving focus or interrupting someone who has moved on.
+    if (currentGuidance && currentGuidance.status !== 'loading' && document.activeElement === currentGuidance.trigger) {
+      answerElement.current?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+    }
+  }, [currentGuidance])
   return <section className="workflow-card workspace-report" aria-label="Participation report">
     <form className="workspace-form" onSubmit={event => { event.preventDefault(); run(dates, 'all') }}>
       <p>Reports use published shifts starting in the selected date range ({zone}).</p>
@@ -196,15 +203,15 @@ export function WorkspaceReports({ request, scope, local }: { request: (input: u
           <h3 id="participation-questions">Participation questions</h3>
           <div className="live-actions">
             <Button variant="secondary" size="compact" aria-disabled={currentGuidance?.status === 'loading'}
-              onClick={() => void ask(loaded.report, loaded.selection, 'attendance')}>Summarize attendance</Button>
+              onClick={event => void ask(loaded.report, loaded.selection, 'attendance', event.currentTarget)}>Summarize attendance</Button>
             <Button variant="secondary" size="compact" aria-disabled={currentGuidance?.status === 'loading'}
-              onClick={() => void ask(loaded.report, loaded.selection, 'follow-up')}>Explain follow-up</Button>
+              onClick={event => void ask(loaded.report, loaded.selection, 'follow-up', event.currentTarget)}>Explain follow-up</Button>
             {!local && <Button variant="secondary" size="compact" aria-disabled={currentGuidance?.status === 'loading'}
               aria-describedby="participation-ai-privacy"
-              onClick={() => void ask(loaded.report, loaded.selection, 'prioritize')}>Ask AI to prioritize</Button>}
+              onClick={event => void ask(loaded.report, loaded.selection, 'prioritize', event.currentTarget)}>Ask AI to prioritize</Button>}
           </div>
           {!local && <p id="participation-ai-privacy">If available, AI receives only counts for missing checkouts, pending reviews, and recorded no-shows.</p>}
-          {currentGuidance && <div role="status" aria-label="Participation answer">
+          {currentGuidance && <div ref={answerElement} role="status" aria-label="Participation answer">
             {currentGuidance.status === 'loading' && <p>Checking the selected date range…</p>}
             {currentGuidance.status === 'error' && <p>Could not answer for this date range. Check your connection and report access, then choose the question again.</p>}
             {currentGuidance.status === 'ready' && (currentGuidance.answer.kind === 'attendance' ?

@@ -13,14 +13,17 @@ export type CalendarOrganizerRuntime = Readonly<{
   organizations: ReadonlySet<string>
   providers: Readonly<Partial<Record<CalendarProvider, CalendarOrganizerProviderSettings>>>
 }>
-type Route = { action: 'callback'; provider: CalendarProvider }
+type Route = { action: 'directory' } | { action: 'callback'; provider: CalendarProvider }
   | { action: 'start' | 'calendars' | 'select'; organizationId: string; provider: CalendarProvider }
-  | { action: 'status' | 'enable' | 'drain' | 'consent'; organizationId: string }
+  | { action: 'status' | 'enable' | 'drain' | 'consent' | 'native-entry'; organizationId: string }
 const callbackPrefix = '/api/v1/volunteer/calendar-organizer/oauth'
 const organizationIdPattern = /^[A-Za-z0-9_-]{1,128}$/
 
 export const calendarOrganizerCallbackPath = (provider: CalendarProvider) => `${callbackPrefix}/${provider}/callback`
 export function calendarOrganizerRoute(path: string): Route | null {
+  if (path === '/api/v1/me/calendar-organizer') return { action: 'directory' }
+  const nativeEntry = /^\/api\/v1\/(?:native\/)?organizations\/([A-Za-z0-9_-]{1,128})\/calendar-settings$/.exec(path)
+  if (nativeEntry) return { action: 'native-entry', organizationId: nativeEntry[1] }
   for (const provider of ['google', 'microsoft'] as const) {
     if (path === calendarOrganizerCallbackPath(provider)) return { action: 'callback', provider }
   }

@@ -79,6 +79,8 @@ const specs:Record<string,Spec>={
   acceptOwnershipTransfer:{path:'/organizations/:organizationId/ownership-transfer/:transferId/accept',method:'POST',body:['expectedVersion']},
   cancelOwnershipTransfer:{path:'/organizations/:organizationId/ownership-transfer/:transferId/revoke',method:'POST',body:['expectedVersion']},
   createLocation:{path:'/organizations/:organizationId/locations',method:'POST',body:['name']},
+  calendarSettingsAvailability:{path:'/organizations/:organizationId/calendar-settings',method:'GET'},
+  openCalendarSettings:{path:'/organizations/:organizationId/calendar-settings',method:'GET'},
   schedule:{path:'/organizations/:organizationId/volunteer-schedule',method:'GET',query:[...scoped,'from','until'],optionalQuery:['cursor']},
   occurrence:{path:'/organizations/:organizationId/volunteer-occurrences/:occurrenceId',method:'GET',query:scoped},
   readiness:{path:'/organizations/:organizationId/volunteer-readiness',method:'GET',query:scoped,optionalQuery:['cursor']},
@@ -290,6 +292,17 @@ export function createWorkflowService(options:{origin:string;openApproval:Approv
       if (!validNativeIdentity(value) || active() !== current || signingOut) throw unavailable()
       const { displayName, email } = value.account
       return { displayName, email } satisfies AccountProfile
+    }
+    if (operation==='calendarSettingsAvailability' || operation==='openCalendarSettings') {
+      const access=await readJson(response,1024) as {available?:unknown} | null
+      if(!access || access.available!==true || active()!==current || signingOut || !options.openProvider)throw unavailable()
+      if(operation==='calendarSettingsAvailability')return {available:true}
+      const organization=input.organizationId
+      if(typeof organization!=='string' || !/^[A-Za-z0-9_-]{1,128}$/.test(organization))throw invalid()
+      const url=new URL('/account/calendar',options.origin)
+      url.searchParams.set('organization',organization)
+      await options.openProvider(url.href)
+      return {opened:true}
     }
     if (operation==='squareStart') {
       if (options.origin!=='https://dev.ovelle.org') throw unavailable()

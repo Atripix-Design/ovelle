@@ -111,6 +111,7 @@ it('runs dedicated setup in the browser and returns only private callback and or
   expect(pending).toContain('HttpOnly; Secure; SameSite=Strict')
   const receipt = await finished.text()
   expect(receipt).toContain('Calendar authorization saved')
+  expect(receipt).toContain('href="/account/calendar?organization=org-a&amp;provider=google"')
   expect(receipt).not.toMatch(/fixture-code|provider-refresh-secret|provider-access-secret|fixture-client-secret/)
   const pendingHeader = pending.split(';')[0]
   expect((await send(api, googlePath + '/calendars', owner, empty, {}, pendingHeader)).status).toBe(200)
@@ -125,6 +126,32 @@ it('runs dedicated setup in the browser and returns only private callback and or
   expect(tokenCalls).toBe(1)
   expect((await send(api, '/api/v1/auth/oidc/google/callback?code=x&state=y', null, undefined, nav, bindingHeader)).headers.get('Location'))
     .toBe('/account/sign-in?result=failed')
+})
+
+it('discovers calendar settings only for the live owner, and keeps desktop transport read-only', async () => {
+  const browserDirectory = '/api/v1/me/calendar-organizer'
+  const desktopEntry = '/api/v1/native/organizations/org-a/calendar-settings'
+  const api = backend()
+  const weak = await issueSession(f.ctx, { accountId: 'a', method: 'password' }, 'browser')
+  const volunteer = await issueSession(f.ctx, { accountId: 'c', method: 'password' }, 'browser')
+  const native = await issueSession(f.ctx, { accountId: 'a', method: 'passkey' }, 'desktop')
+  const nativeVolunteer = await issueSession(f.ctx, { accountId: 'c', method: 'password' }, 'desktop')
+  const headers = { Authorization: `Bearer ${native.token}` }
+  expect((await send(backend({enabled:false}), browserDirectory)).status).toBe(404)
+  expect((await send(api, browserDirectory, null)).status).toBe(401)
+  expect(await (await send(api, browserDirectory, weak)).json()).toMatchObject({ organizations: [{ id: 'org-a' }], providers: ['google'], verified: false })
+  expect(await (await send(api, browserDirectory, owner)).json()).toMatchObject({ organizations: [{ id: 'org-a' }], verified: true })
+  expect(await (await send(api, browserDirectory, volunteer)).json()).toMatchObject({ organizations: [] })
+  expect((await send(api, browserDirectory, null, undefined, headers)).status).toBe(401)
+  expect((await send(api, desktopEntry)).status).toBe(401)
+  expect((await send(api, desktopEntry.replace('/native',''))).status).toBe(404)
+  expect(await (await send(api, desktopEntry, null, undefined, headers)).json()).toEqual({ available: true })
+  expect((await send(api, desktopEntry, null, undefined, { Authorization: `Bearer ${nativeVolunteer.token}` })).status).toBe(404)
+  expect((await send(backend({enabled:false}), desktopEntry, null, undefined, headers)).status).toBe(404)
+  expect((await send(api, desktopEntry.replace('org-a','org-b'), null, undefined, headers)).status).toBe(404)
+  expect((await send(api, organizerPath + '/status', null, undefined, headers)).status).toBe(401)
+  f.advance(300_000)
+  expect(await (await send(api, browserDirectory, owner)).json()).toMatchObject({ organizations: [{ id: 'org-a' }], verified: false })
 })
 
 it('denies wrong origin, CSRF, transport, runtime binding, owner freshness and body fields', async () => {

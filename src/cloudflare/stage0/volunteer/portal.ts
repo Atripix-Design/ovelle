@@ -158,7 +158,7 @@ export async function acceptPortalInvite(ctx: CommandContext, token: unknown) {
 
 export async function listPortalPlacements(ctx: CommandContext) {
   const session = liveSessionCondition(ctx.principal, ctx.clock.now())
-  const rows = await ctx.db.prepare(`SELECT i.id,
+  const rows = await ctx.db.prepare(`SELECT i.id,i.organization_id AS organizationId,
       o.title,org.name AS organizationName,r.name AS role,o.starts_at AS startsAt,o.ends_at AS endsAt,org.time_zone AS timeZone,
       a.status AS assignmentStatus,t.checked_in_at AS checkedInAt,t.checked_out_at AS checkedOutAt,h.state AS hoursState,
       CASE WHEN h.state='approved' THEN decision.approved_minutes END AS approvedMinutes
@@ -169,7 +169,7 @@ export async function listPortalPlacements(ctx: CommandContext) {
     LEFT JOIN volunteer_hours_decisions decision ON decision.organization_id=h.organization_id AND decision.submission_id=h.id
       AND decision.rowid=(SELECT max(last.rowid) FROM volunteer_hours_decisions last WHERE last.organization_id=h.organization_id AND last.submission_id=h.id)
     WHERE i.account_id=? AND (${session.sql}) ORDER BY o.starts_at DESC,i.id LIMIT 50`)
-    .bind(ctx.principal.accountId, ...session.values).all<Omit<Placement, 'organizationId'|'assignmentId'|'programId'|'locationId'>>()
+    .bind(ctx.principal.accountId, ...session.values).all<Omit<Placement, 'assignmentId'|'programId'|'locationId'>>()
   return rows.results
 }
 

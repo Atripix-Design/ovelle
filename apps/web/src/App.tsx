@@ -5,6 +5,8 @@ import ComponentPreview from "../../shared/ComponentPreview"
 import DesktopApprovalPage from "./DesktopApprovalPage"
 import AccountSignInPage from "./AccountSignInPage"
 import AccountLanding from "./AccountLanding"
+import CalendarOrganizerPage from "./CalendarOrganizerPage"
+import { calendarOrganizerSettingsPath } from "./calendar-organizer-client"
 import AccountEnrollmentPage from "./AccountEnrollmentPage"
 import AccountVerifyContactPage from "./AccountVerifyContactPage"
 import AccountPasswordPage from "./AccountPasswordPage"
@@ -47,6 +49,7 @@ export default function App() {
   if (pathname === '/giving') return <DonorGivingPage/>
   const donation = /^\/give\/([a-z0-9-]{1,64})\/?$/.exec(pathname)
   if (donation) return <DonorGivingPage slug={donation[1]}/>
+  if (pathname === calendarOrganizerSettingsPath) return <CalendarOrganizerPage/>;
   if (pathname === "/account/staff-invitation") return <StaffInvitationPage/>;
   if (pathname === "/account") {
     let hasHandoff = false

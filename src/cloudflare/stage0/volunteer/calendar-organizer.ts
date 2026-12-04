@@ -32,6 +32,21 @@ function owner(ctx: CommandContext, organizationId: string) {
   }
 }
 
+/** Discovery exposes only the current owner's rollout-enabled organizations.
+ * A live browser session can discover where to verify its passkey without
+ * gaining the recent passkey authority required by organizer commands. */
+export async function listCalendarOrganizerOrganizations(ctx: CommandContext, enabled: ReadonlySet<string>) {
+  const now = ctx.clock.now()
+  const session = liveSessionCondition(ctx.principal, now)
+  const { results } = await ctx.db.prepare(`SELECT o.id, o.name FROM organizations o
+    JOIN organization_memberships m ON m.organization_id=o.id AND m.account_id=o.owner_account_id AND m.state='active'
+    WHERE o.owner_account_id=? AND o.id IN (SELECT value FROM json_each(?)) AND (${session.sql})
+    ORDER BY o.name, o.id`).bind(ctx.principal.accountId, JSON.stringify([...enabled]), ...session.values).all<{ id: string; name: string }>()
+  const at = ctx.principal.passkeyVerifiedAt
+  const verified = ctx.principal.assurance === 'passkey' && at !== null && at > now - calendarOwnerPasskeyWindow && at <= now
+  return { organizations: results, verified }
+}
+
 type OrganizerState = 'inactive' | 'active' | 'draining' | 'authorization_lost'
 
 export const calendarOrganizerOutstanding = (time = '?') => `SELECT 1 FROM volunteer_calendar_invitation_deliveries d

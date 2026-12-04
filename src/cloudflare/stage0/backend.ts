@@ -78,8 +78,9 @@ function route(path: string, transport: Principal['transport']): Kind | null {
   if ((transport === 'browser' && path === '/api/v1/giving/connections/square/callback') || /^\/api\/v1\/organizations\/[^/]+\/giving\/connections\/square\/(status|preview|start|revoke|link|unlink)$/.test(path)) return 'square'
   if ((transport === 'browser' && path === '/api/v1/giving/connections/stripe/callback') || /^\/api\/v1\/organizations\/[^/]+\/giving\/connections\/stripe\/(status|preview|start|retire|link|unlink)$/.test(path)) return 'stripe'
   if ((transport === 'browser' && path === '/api/v1/giving/connections/justgiving/callback') || /^\/api\/v1\/organizations\/[^/]+\/giving\/connections\/justgiving\/(status|preview|start|retire)$/.test(path)) return 'justgiving'
+  const calendarAction = calendarOrganizerRoute(path)?.action
+  if (calendarAction && (calendarAction === 'native-entry' ? transport === 'desktop' : transport === 'browser')) return 'calendar-organizer'
   if (transport === 'browser') {
-    if (calendarOrganizerRoute(path)) return 'calendar-organizer'
     if (backupAuthorizationRoute(path)) return 'backup-authorization'
     if (/^\/api\/v1\/volunteer\/(?:incidents|accommodations|support)(?:\/[^/]+)?$/.test(path)) return 'volunteer-portal'
     if (donorPath(path)) return 'donor'
