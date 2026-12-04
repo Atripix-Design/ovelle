@@ -25,6 +25,7 @@ interface RecoveryCapturePage {
 }
 interface CaptureResult {
   permitted: number
+  cursor_valid: number
   candidates: number | null
   recovery_rowid: string | null
   [column: string]: unknown
@@ -46,12 +47,17 @@ function checkCursor(pin: RecoveryCaptureEpoch, spec: OrganizationRecoveryTable,
   }
 }
 
-function keyset(b: Bindings, spec: OrganizationRecoveryTable, cursor: RecoveryCaptureCursor | null): string {
-  if (!cursor) return '1'
-  if (spec.order === 'rowid') return `source.rowid>CAST(${b.add(cursor.key[0])} AS INTEGER)`
+function keyset(b: Bindings, spec: OrganizationRecoveryTable, cursor: RecoveryCaptureCursor) {
+  if (spec.order === 'rowid') {
+    const key = b.add(cursor.key[0])
+    return { after: `source.rowid>CAST(${key} AS INTEGER)`, at: `source.rowid=CAST(${key} AS INTEGER)` }
+  }
   const columns = spec.key.map(column => `source.${column}`)
   const keys = cursor.key.map(value => b.add(value))
-  return columns.length === 1 ? `${columns[0]}>${keys[0]}` : `(${columns.join(',')})>(${keys.join(',')})`
+  if (columns.length === 1) return { after: `${columns[0]}>${keys[0]}`, at: `${columns[0]}=${keys[0]}` }
+  const tuple = `(${columns.join(',')})`
+  const position = `(${keys.join(',')})`
+  return { after: `${tuple}>${position}`, at: `${tuple}=${position}` }
 }
 
 function pageStatement(db: D1Database, pin: RecoveryCaptureEpoch, spec: OrganizationRecoveryTable, cursor: RecoveryCaptureCursor | null) {
@@ -59,7 +65,9 @@ function pageStatement(db: D1Database, pin: RecoveryCaptureEpoch, spec: Organiza
   const organization = b.add(pin.organizationId)
   const policy = recoveryCaptureEpochPredicate(b, pin, organization)
   const scope = spec.where.replaceAll('$organization', organization)
-  const after = keyset(b, spec, cursor)
+  const position = cursor && keyset(b, spec, cursor)
+  const anchor = position ? `SELECT 1 FROM ${spec.name} source
+    WHERE EXISTS(SELECT 1 FROM permitted) AND (${scope}) AND (${position.at}) LIMIT 1` : 'SELECT 1 FROM permitted'
   const keys = spec.order === 'rowid' ? ['rowid'] : spec.key
   const sort = keys.map(column => `source.${column}`)
   const projectedKeys = sort.map((column, index) => `${column} AS order_${index}`)
@@ -75,17 +83,18 @@ function pageStatement(db: D1Database, pin: RecoveryCaptureEpoch, spec: Organiza
     : `24+6*coalesce(length(CAST(source.${column} AS BLOB)),0)`).join('+')
   const headerColumns = spec.columns.map(column => `NULL AS ${column}`).join(',')
   return db.prepare(`WITH permitted AS MATERIALIZED (SELECT 1 WHERE (${policy})),
+    anchored AS MATERIALIZED (${anchor}),
     candidates AS MATERIALIZED (
       SELECT source.rowid AS candidate_rowid,${projectedKeys.join(',')},256+${weight} AS weight
-      FROM ${spec.name} source WHERE EXISTS(SELECT 1 FROM permitted) AND (${scope}) AND (${after})
+      FROM ${spec.name} source WHERE EXISTS(SELECT 1 FROM anchored) AND (${scope}) AND (${position?.after ?? '1'})
       ORDER BY ${sort.join(',')} LIMIT ${recoveryCapturePageRows}
     ), ranked AS (
       SELECT candidate_rowid,SUM(weight) OVER (ORDER BY ${order} ROWS UNBOUNDED PRECEDING) AS position FROM candidates
     )
-    SELECT 0 AS position,EXISTS(SELECT 1 FROM permitted) AS permitted,
+    SELECT 0 AS position,EXISTS(SELECT 1 FROM permitted) AS permitted,EXISTS(SELECT 1 FROM anchored) AS cursor_valid,
       (SELECT count(*) FROM candidates) AS candidates,NULL AS recovery_rowid,${headerColumns}
     UNION ALL
-    SELECT ranked.position,1,NULL,CAST(source.rowid AS TEXT),${projection.join(',')}
+    SELECT ranked.position,1,1,NULL,CAST(source.rowid AS TEXT),${projection.join(',')}
     FROM ranked JOIN ${spec.name} source ON source.rowid=ranked.candidate_rowid
     WHERE ranked.position<=${recoveryCapturePageBytes - pageEnvelopeAllowance}
     ORDER BY position`).bind(...b.values)
@@ -121,8 +130,8 @@ async function archiveRow(spec: OrganizationRecoveryTable, pin: RecoveryCaptureE
   return values
 }
 
-/** Cursors are internal continuation data for this capture. Do not accept them
- * from an external caller. Continue until next is null, then validate the pin. */
+/** Continuations belong to the same grant, epoch and scoped table. The SQL
+ * independently finds their anchor before opening the next page. */
 export async function readRecoveryCapturePage(
   primary: D1Database, pin: RecoveryCaptureEpoch, table: string, cursor: RecoveryCaptureCursor | null,
 ): Promise<RecoveryCapturePage> {
@@ -133,6 +142,7 @@ export async function readRecoveryCapturePage(
   const result = await pageStatement(primary, pin, spec, cursor).all<CaptureResult>()
   const [header, ...results] = result.results
   if (header?.permitted !== 1) throw new Stage0Error('conflict')
+  if (header.cursor_valid !== 1) throw new Stage0Error('invalid_input')
   if (results.length === 0 && header.candidates !== 0) throw new Error('Recovery row exceeds the capture page limit.')
   const rows: ArchiveValue[][] = []
   let encodedBytes = 2
