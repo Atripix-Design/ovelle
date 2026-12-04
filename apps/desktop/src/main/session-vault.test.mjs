@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createSessionVault } from './session-vault.ts'
+import { createWorkflowService } from './workflow-service.ts'
 
 const key=randomBytes(32)
 const storage={
@@ -13,6 +14,47 @@ const storage={
  decryptString(data){const cipher=createDecipheriv('aes-256-gcm',key,data.subarray(0,12));cipher.setAuthTag(data.subarray(12,28));return Buffer.concat([cipher.update(data.subarray(28)),cipher.final()]).toString('utf8')}
 }
 const session={token:'T'.repeat(43),expiresAt:Date.now()+60_000}
+
+test('missing or unusable vault files do not query the operating system keychain', async () => {
+ const dir = await mkdtemp(join(tmpdir(), 'ovelle-vault-unusable-'))
+ const path = join(dir, 'ovelle-production-workflow-session.bin')
+ const queried = []
+ const vault = createSessionVault(dir, {
+  ...storage,
+  isEncryptionAvailable() { queried.push('availability'); throw new Error('Keychain unavailable') },
+  decryptString() { queried.push('decrypt'); throw new Error('Keychain unavailable') },
+ }, 'darwin', 'production')
+ try {
+  assert.equal(await vault.load(), null)
+  for (const size of [0, 8_193]) {
+   await writeFile(path, Buffer.alloc(size))
+   assert.equal(await vault.load(), null)
+  }
+  assert.deepEqual(queried, [])
+ } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('production workflow starts signed out without touching Keychain when the vault is absent', async () => {
+ const dir = await mkdtemp(join(tmpdir(), 'ovelle-vault-signed-out-'))
+ let keychainQueries = 0
+ let networkRequests = 0
+ const vault = createSessionVault(dir, {
+  ...storage,
+  isEncryptionAvailable() { keychainQueries++; throw new Error('Keychain locked') },
+ }, 'darwin', 'production')
+ try {
+  const workflow = createWorkflowService({
+   origin: 'https://ovelle.org',
+   vault,
+   handoff: async () => assert.fail('A fresh session cannot start a handoff automatically'),
+   openApproval: async () => assert.fail('A fresh session cannot start approval automatically'),
+   fetcher: async () => { networkRequests++; throw new Error('Unexpected online verification') },
+  })
+  assert.deepEqual(await workflow.status(), { signedIn: false, persistent: false })
+  assert.equal(keychainQueries, 0)
+  assert.equal(networkRequests, 0)
+ } finally { await rm(dir, { recursive: true, force: true }) }
+})
 
 test('production and development retain separate encrypted sessions',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'ovelle-vault-environments-'))
