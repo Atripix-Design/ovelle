@@ -6,15 +6,18 @@ import {
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { backup, DatabaseSync } from 'node:sqlite'
-import { backupOverhead, openOrganizationBackup, sealOrganizationBackup } from './organization-backup-envelope.mjs'
+import { backupOverhead, openOrganizationBackup, recoveryRecipientSpkiFingerprint, sealOrganizationBackup } from './organization-backup-envelope.mjs'
 import {
-  format, recordFromValues, requireHistoryPrerequisites, requireNoHistoryDelivery, schemas,
+  format, maximumRecoveryArchiveBytes as maximumBytes, maximumRecoveryRowsPerTable as maximumRows,
+  recoveryPdfMaximumBytes, recoveryPdfMinimumBytes, schemas,
+} from '../src/cloudflare/stage0/domain/organization-recovery-schema.mjs'
+import {
+  recordFromValues, requireHistoryPrerequisites, requireNoHistoryDelivery,
   validateArchivedServiceHistory, validateTargetHistoryOrder,
 } from './organization-recovery-schema.mjs'
+import { assemblePagedRecovery } from './organization-recovery-paged-source.mjs'
 import { readScheduledSource, requireBackupDay, writeScheduledSource } from './organization-recovery-source.mjs'
 
-const maximumBytes = 64 * 1024 * 1024
-const maximumRows = 100_000
 const tables = schemas.get(format)
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -76,6 +79,11 @@ function readPrivateFile(path, maximum) {
 function parseSnapshot(bytes, organizationId, ownerAccountId) {
   const { data, sha256: checksum } = JSON.parse(bytes.toString('utf8'))
   if (checksum !== digest(data)) throw new Error('Recovery snapshot integrity check failed.')
+  validateArchiveData(data, organizationId, ownerAccountId)
+  return { data, sha256: checksum }
+}
+
+function validateArchiveData(data, organizationId, ownerAccountId) {
   const specs = schemas.get(data.format)
   if (!specs || data.organizationId !== organizationId || data.ownerAccountId !== ownerAccountId) {
     throw new Error('Recovery snapshot organization, owner or format mismatch.')
@@ -95,7 +103,6 @@ function parseSnapshot(bytes, organizationId, ownerAccountId) {
   }
   validateDocumentLineage(data.records, organizationId)
   if (data.format === format) validateArchivedServiceHistory(data.records)
-  return { data, sha256: checksum }
 }
 
 function archiveSummary({ data, sha256 }) {
@@ -149,9 +156,9 @@ function unpack(spec, values, organizationId) {
     throw new Error('Recovery row has an invalid value.')
   }
   if (Object.hasOwn(row, 'content')) {
-    if (typeof row.content !== 'string' || row.content.length > 349_528) throw new Error('Invalid recovery document content.')
+    if (typeof row.content !== 'string' || row.content.length > 4 * Math.ceil(recoveryPdfMaximumBytes / 3)) throw new Error('Invalid recovery document content.')
     const bytes = Buffer.from(row.content, 'base64')
-    if (bytes.length < 12 || bytes.length > 262_144 || bytes.toString('base64') !== row.content || sha256(bytes) !== row.content_sha256) {
+    if (bytes.length < recoveryPdfMinimumBytes || bytes.length > recoveryPdfMaximumBytes || bytes.toString('base64') !== row.content || sha256(bytes) !== row.content_sha256) {
       throw new Error('Recovery document integrity check failed.')
     }
     row.content = bytes
@@ -221,7 +228,11 @@ function plan(database, archived, targetIdentity) {
   return { counts, missing, planSha256 }
 }
 
-function insertPlannedRows(database, missing, specs) {
+function insertPlannedRows(database, missing, specs, organizationId) {
+  const epochTable = database.prepare("SELECT 1 FROM sqlite_master WHERE name='organization_recovery_epochs' AND type='table'").get()
+  const epoch = epochTable && database.prepare('SELECT epoch FROM organization_recovery_epochs WHERE organization_id=?')
+  const beforeEpoch = epoch && epoch.get(organizationId)?.epoch
+  if (epoch && !Number.isSafeInteger(beforeEpoch)) throw new Error('Missing recovery epoch for the requested organization.')
   const before = database.prepare('SELECT total_changes() AS count').get().count
   let inserts = 0
   if (specs === tables) requireHistoryPrerequisites(database, missing)
@@ -234,7 +245,12 @@ function insertPlannedRows(database, missing, specs) {
       inserts++
     }
   }
-  if (database.prepare('SELECT total_changes() AS count').get().count - before !== inserts) {
+  // A migrated clone must add exactly one intended epoch update per recovered
+  // row. Counting only that organization's actual delta preserves the veto on
+  // all other trigger effects, including cross-organization writes.
+  const epochChanges = epoch ? epoch.get(organizationId)?.epoch - beforeEpoch : 0
+  if ((epoch && epochChanges !== inserts) ||
+      database.prepare('SELECT total_changes() AS count').get().count - before !== inserts + epochChanges) {
     throw new Error('Recovery caused an unexpected trigger side effect.')
   }
   if (database.prepare('PRAGMA foreign_key_check').iterate().next().value) {
@@ -368,14 +384,27 @@ export function sealRecoveryArchive(workDir, { databaseFile, organizationId, own
     requireDetachedSource(sourcePath)
   }
   const archived = createArchive(sourcePath, organizationId, ownerAccountId, scheduledDay)
+  return sealArchive(archived, publicKey, keySha256 !== undefined)
+}
+
+export async function sealPagedRecoveryArchive(workDir, { source, organizationId, ownerAccountId, publicKeyFile, keySha256 }) {
+  const publicKey = readKey(privateDirectory(workDir), publicKeyFile)
+  if (sha256(publicKey) !== keySha256) throw new Error('Public recovery key does not match the pinned file digest.')
+  const recipientKeySha256 = recoveryRecipientSpkiFingerprint(publicKey)
+  const { data, requireCurrent } = await assemblePagedRecovery(source, { organizationId, ownerAccountId, recipientKeySha256 })
+  validateArchiveData(data, organizationId, ownerAccountId)
+  return { ...sealArchive({ data, sha256: digest(data) }, publicKey, true), requireCurrent }
+}
+
+function sealArchive(archived, publicKey, pinned) {
   const bytes = archiveBytes(archived)
   try {
     const sealed = sealOrganizationBackup(bytes, publicKey)
     const receipt = { ...archiveSummary(archived), encryptedSha256: sha256(sealed), encryptedBytes: sealed.length }
     // Retries compare the selected records independently of the actual
     // capture timestamp and randomized envelope encryption.
-    const snapshotSha256 = keySha256 === undefined ? undefined :
-      digest([archived.data.format, organizationId, ownerAccountId, archived.data.records])
+    const { data } = archived
+    const snapshotSha256 = pinned ? digest([data.format, data.organizationId, data.ownerAccountId, data.records]) : undefined
     return { sealed, receipt, snapshotSha256 }
   } finally {
     bytes.fill(0)
@@ -432,7 +461,7 @@ async function runRecoveryCommand([action, workDir, databaseFile, organizationId
       const ready = Object.values(counts).every(({ conflict }) => conflict === 0)
       if (!ready) return { ready, counts, planSha256 }
       if (restore && confirmation !== planSha256) throw new Error('Restore preview has changed. Run preview again.')
-      const inserts = insertPlannedRows(db, missing, schemas.get(archived.data.format))
+      const inserts = insertPlannedRows(db, missing, schemas.get(archived.data.format), organizationId)
       if (!restore) return { ready, counts, planSha256 }
       db.exec('COMMIT')
       return { ready, restored: true, counts, inserts, planSha256 }

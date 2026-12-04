@@ -32,6 +32,10 @@ function fingerprint(key) {
   return createHash('sha256').update(publicKey.export({ type: 'spki', format: 'der' })).digest()
 }
 
+export function recoveryRecipientSpkiFingerprint(publicPem) {
+  return fingerprint(recipientKey(publicPem, 'public')).toString('hex')
+}
+
 /** The writer needs only the recipient's public key. The private key stays with recovery. */
 export function sealOrganizationBackup(plaintext, publicPem) {
   const recipient = recipientKey(publicPem, 'public')

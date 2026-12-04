@@ -405,6 +405,10 @@ jobs:
         run: node scripts/dev-updater/publish-manifest.mjs
       - name: Upload packages and deploy Worker
         env:
+          GH_TOKEN: ${{ github.token }}
+          DELIVERY_SOURCE_EVENT: ${{ github.event_name }}
+          DELIVERY_SOURCE_SHA: ${{ github.sha }}
+          DELIVERY_SOURCE_REF: ${{ github.ref }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           APP_ENV: ${{ steps.source.outputs.environment }}

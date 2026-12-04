@@ -8,7 +8,7 @@ const root = resolve(import.meta.dirname, '../..')
 const node = process.execPath
 
 function copyPublicDeployFixture(directory) {
-  for (const file of ['deliver.mjs', 'deploy-worker.mjs', 'hosted-worker-target.mjs', 'production-auth-secrets.mjs']) {
+  for (const file of ['deliver.mjs', 'deploy-worker.mjs', 'hosted-worker-target.mjs', 'production-auth-secrets.mjs', 'verify-delivery-source.mjs']) {
     copyFileSync(join(root, 'scripts/ci', file), join(directory, 'scripts/ci', file))
   }
   const config = JSON.parse(readFileSync(join(root, 'wrangler.jsonc'), 'utf8'))
@@ -223,6 +223,71 @@ test('publishing uploads all packages before deployment and injects account conf
     writeFileSync(log, '')
     assert.notEqual(run({ CLOUDFLARE_ACCOUNT_ID: '' }).status, 0)
     assert.equal(readFileSync(log, 'utf8'), '')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('a transient R2 upload failure uses the existing token and still requires the exact source', () => {
+  const dir = mkdtempSync(join(root, '.ci-r2-fallback-test-'))
+  try {
+    for (const path of ['scripts/ci', 'apps/desktop', 'node_modules/.bin']) mkdirSync(join(dir, path), { recursive: true })
+    copyPublicDeployFixture(dir)
+    writeFileSync(join(dir, 'apps/desktop/package.json'), JSON.stringify({ version: '1.2.3' }))
+    const wrangler = join(dir, 'node_modules/.bin/wrangler')
+    writeFileSync(wrangler, `#!/bin/sh
+test -z "$GH_TOKEN" && test -z "$OVELLE_PRODUCTION_AUTH_SECRETS" || exit 3
+printf '%s\\n' "$*" >> "$TEST_COMMAND_LOG"
+case "$*" in
+  r2*arm64.dmg*) printf 'Failed to fetch /accounts/%s/r2/buckets/ovelle-storage-development/objects/releases/desktop/Ovelle-1.2.3-mac-arm64.dmg - %s: fixture\\n' "$CLOUDFLARE_ACCOUNT_ID" "$TEST_STATUS" >&2; exit 1 ;;
+esac
+`); chmodSync(wrangler, 0o755)
+    const gh = join(dir, 'gh')
+    writeFileSync(gh, `#!/bin/sh
+case "$2" in
+  */releases/tags/*) printf '%s\\n' "$TEST_RELEASE" ;;
+  *) printf '%s\\n' "$TEST_BRANCH_SHA" ;;
+esac
+`); chmodSync(gh, 0o755)
+    writeFileSync(join(dir, 'scripts/ci/upload-r2-multipart.mjs'), `
+      import { appendFileSync } from 'node:fs'
+      export function createR2MultipartClient(account, token) {
+        if (account !== 'a'.repeat(32) || token !== 'fixture-token') throw new Error('incorrect credentials')
+        return { destroy() {} }
+      }
+      export async function uploadVerifiedMultipart(client, target, path, expected, metadata, checkSource) {
+        if (!path.endsWith('/release/desktop/Ovelle-1.2.3-mac-arm64.dmg') || metadata.CacheControl !== 'no-store' ||
+            expected.size !== 123456 || expected.sha256 !== 'b'.repeat(64)) {
+          throw new Error('incorrect upload scope')
+        }
+        checkSource()
+        appendFileSync(process.env.TEST_COMMAND_LOG, 'multipart ' + target.Bucket + '/' + target.Key + '\\n')
+      }
+    `)
+    const log = join(dir, 'commands')
+    const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
+    const tag = `desktop-dev-${sha}`
+    const name = 'Ovelle-1.2.3-mac-arm64.dmg'
+    const release = { tag_name: tag, draft: false, prerelease: true, assets: [{ name, state: 'uploaded',
+      size: 123456, digest: `sha256:${'b'.repeat(64)}`,
+      browser_download_url: `https://github.com/Atripix-Design/ovelle/releases/download/${tag}/${name}` }] }
+    const run = changes => {
+      writeFileSync(log, '')
+      return spawnSync(node, [join(dir, 'scripts/ci/deliver.mjs'), 'development'], { cwd: root, env: {
+        ...process.env, CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32), CLOUDFLARE_API_TOKEN: 'fixture-token',
+        GH_TOKEN: 'fixture-github', TEST_COMMAND_LOG: log, TEST_STATUS: '500', TEST_BRANCH_SHA: sha,
+        DELIVERY_SOURCE_EVENT: 'push', DELIVERY_SOURCE_REF: 'refs/heads/development', DELIVERY_SOURCE_SHA: sha,
+        TEST_RELEASE: JSON.stringify(release),
+        PATH: `${dir}:${process.env.PATH}`, ...changes,
+      }, encoding: 'utf8' })
+    }
+    const valid = run({})
+    assert.equal(valid.status, 0, valid.stderr)
+    assert.match(readFileSync(log, 'utf8'), /^multipart ovelle-storage-development\/releases\/desktop\/Ovelle-1.2.3-mac-arm64.dmg$/m)
+    assert.match(readFileSync(log, 'utf8'), /^deploy --env development /m)
+    for (const changes of [{ TEST_STATUS: '403' }, { TEST_BRANCH_SHA: 'f'.repeat(40) }, { DELIVERY_SOURCE_REF: 'refs/heads/main' },
+      { TEST_RELEASE: JSON.stringify({ ...release, draft: true }) }]) {
+      assert.notEqual(run(changes).status, 0)
+      assert.doesNotMatch(readFileSync(log, 'utf8'), /multipart|deploy --env/)
+    }
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

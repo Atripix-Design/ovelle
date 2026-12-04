@@ -37,6 +37,10 @@ import type { JustGivingConnectionConfig } from './giving/justgiving-connection'
 
 import type { ParticipationAssistantProvider } from './volunteer/participation-assistant'
 import type { ReportExplanationProvider } from './volunteer/participation-explanation'
+import { handleBackupAuthorizationRequest } from './backup/schedule-authorization-routes'
+import { backupAuthorizationRoute, backupAuthorizationSchemaReady } from './backup/schedule-authorization-runtime'
+import { handleCalendarOrganizerRequest } from './volunteer/calendar-organizer-routes'
+import { calendarOrganizerRoute, calendarOrganizerSchemaReady, type CalendarOrganizerRuntime } from './volunteer/calendar-organizer-runtime'
 
 export interface Stage0BackendResources {
   reportExplanation?: ReportExplanationProvider
@@ -60,19 +64,23 @@ export interface Stage0BackendResources {
   square?: SquareConnectionConfig
   stripe?: StripeConnectionConfig
   justGiving?: JustGivingConnectionConfig
+  calendarOrganizer?: CalendarOrganizerRuntime
+  backupOwnerOrganizations?: ReadonlySet<string>
 }
 export interface Stage0Backend {
   fetch(request: Request, trustedIp: string): Promise<Response>
   browser(request: Request, trustedIp: string): Promise<Response>
   desktop(request: Request, trustedIp: string): Promise<Response>
 }
-type Kind = 'oidc' | 'saml' | 'passkey' | 'password' | 'recovery_codes' | 'recovery' | 'handoff' | 'session' | 'organization' | 'invitation' | 'staff' | 'square' | 'stripe' | 'justgiving' | 'volunteer-portal' | 'donor'
+type Kind = 'oidc' | 'saml' | 'passkey' | 'password' | 'recovery_codes' | 'recovery' | 'handoff' | 'session' | 'organization' | 'invitation' | 'staff' | 'square' | 'stripe' | 'justgiving' | 'volunteer-portal' | 'donor' | 'calendar-organizer' | 'backup-authorization'
 
 function route(path: string, transport: Principal['transport']): Kind | null {
   if ((transport === 'browser' && path === '/api/v1/giving/connections/square/callback') || /^\/api\/v1\/organizations\/[^/]+\/giving\/connections\/square\/(status|preview|start|revoke|link|unlink)$/.test(path)) return 'square'
   if ((transport === 'browser' && path === '/api/v1/giving/connections/stripe/callback') || /^\/api\/v1\/organizations\/[^/]+\/giving\/connections\/stripe\/(status|preview|start|retire|link|unlink)$/.test(path)) return 'stripe'
   if ((transport === 'browser' && path === '/api/v1/giving/connections/justgiving/callback') || /^\/api\/v1\/organizations\/[^/]+\/giving\/connections\/justgiving\/(status|preview|start|retire)$/.test(path)) return 'justgiving'
   if (transport === 'browser') {
+    if (calendarOrganizerRoute(path)) return 'calendar-organizer'
+    if (backupAuthorizationRoute(path)) return 'backup-authorization'
     if (/^\/api\/v1\/volunteer\/(?:incidents|accommodations|support)(?:\/[^/]+)?$/.test(path)) return 'volunteer-portal'
     if (donorPath(path)) return 'donor'
     if (/^\/api\/v1\/volunteer\/(?:invitation\/(?:preview|accept)|placements(?:\/[^/]+\/hours)?|opportunities(?:\/[^/]+\/apply)?|applications)$/.test(path)) return 'volunteer-portal'
@@ -181,6 +189,7 @@ export function createStage0Backend(bindings: Record<string, unknown>, resources
       createRegistrationResponse: candidate.server.createRegistrationResponse.bind(candidate.server) })
     password = { setup, ticketKey: Uint8Array.from(candidate.ticketKey), server }
   }
+  const backupOwnerOrganizations = new Set(resources.backupOwnerOrganizations)
   const db = resources.db
   if (typeof db?.prepare !== 'function' || typeof db?.batch !== 'function') throw new Stage0Error('configuration')
   const mailer = createAuthMailer(config, resources.email)
@@ -222,7 +231,8 @@ export function createStage0Backend(bindings: Record<string, unknown>, resources
       if (url.origin !== config.origin) throw new Stage0Error('forbidden')
       const kind = route(url.pathname, transport)
       if (!kind) throw new Stage0Error('not_found')
-      const callbackQuery = (kind === 'oidc' || kind === 'square' || kind === 'stripe' || kind === 'justgiving') && url.pathname.endsWith('/callback') && request.method === 'GET'
+      if (kind === 'calendar-organizer' && (!resources.calendarOrganizer || !await calendarOrganizerSchemaReady(db))) throw new Stage0Error('not_found')
+      const callbackQuery = (kind === 'oidc' || kind === 'square' || kind === 'stripe' || kind === 'justgiving' || kind === 'calendar-organizer') && url.pathname.endsWith('/callback') && request.method === 'GET'
       const supportQuery = transport === 'desktop' && kind === 'volunteer-portal'
         && /^\/api\/v1\/organizations\/[^/]+\/volunteer-support(?:\/[^/]+)?$/.test(url.pathname)
       const queryAllowed = callbackQuery || request.method === 'GET' && (kind === 'organization' || supportQuery)
@@ -253,6 +263,12 @@ export function createStage0Backend(bindings: Record<string, unknown>, resources
         case 'justgiving':
           if (!justGiving) throw new Stage0Error('not_found')
           response = await handleJustGivingRequest(ctx, request, transport, justGiving); break
+        case 'backup-authorization':
+          if (!backupOwnerOrganizations.has(backupAuthorizationRoute(url.pathname)!.organizationId) ||
+              !await backupAuthorizationSchemaReady(db)) throw new Stage0Error('not_found')
+          response = await handleBackupAuthorizationRequest(ctx, request, backupOwnerOrganizations); break
+        case 'calendar-organizer':
+          response = await handleCalendarOrganizerRequest(ctx, request, resources.calendarOrganizer!, getSettings); break
       }
     } catch (error) {
       const safe = error instanceof Stage0Error ? error : new Stage0Error('configuration')

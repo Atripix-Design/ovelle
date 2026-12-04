@@ -23,6 +23,40 @@ function environment(db: D1Database) {
     AUTH_ORIGIN: origin, AUTH_RP_ID: 'dev.ovelle.org', AUTH_EMAIL_FROM: 'accounts@dev.mail.ovelle.org', TURNSTILE_SITE_KEY: 'fixture-site', TURNSTILE_SECRET_KEY: 'fixture-secret', AUTH_ADMISSION_KEY: validKey,
     ASSETS: { fetch: async () => new Response('asset') }, STORAGE: {}, R2_ACCOUNT_ID: 'fixture', R2_BUCKET_NAME: 'fixture', R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '' }
 }
+
+it('keeps calendar routes dark until hosted configuration is complete and preserves ordinary login', async () => {
+  const f = await databaseFixture()
+  f.ctx.clock.now = Date.now
+  const owner = await issueSession(f.ctx, { accountId: 'a', method: 'passkey' }, 'browser')
+  await f.execute(`INSERT INTO identity_connections(id,protocol,provider,issuer,client_id,created_at)
+    VALUES('google','oidc','google','https://accounts.google.com','fixture-client',1)`).run()
+  const env = environment(f.db)
+  const configured = { ...env, CALENDAR_ORGANIZER_ENABLED: 'true', CALENDAR_ORGANIZER_ORGANIZATIONS: 'org-a',
+    CALENDAR_ORGANIZER_PROVIDERS: 'google', CALENDAR_ORGANIZER_VAULT_KEY: 'C' + 'A'.repeat(42), CALENDAR_ORGANIZER_VAULT_KEY_VERSION: 'key-1',
+    AUTH_GOOGLE_CONNECTION_ID: 'google', AUTH_GOOGLE_CONNECTION_VERSION: '1', AUTH_GOOGLE_CLIENT_ID: 'fixture-client', AUTH_GOOGLE_CLIENT_SECRET: 'fixture-secret' }
+  const startPath = '/api/v1/organizations/org-a/calendar-organizer/google/start'
+  function start(path = startPath, edge = true) {
+    const value = request(path, { method: 'POST', body: {}, ip: '192.0.2.9', edge })
+    value.headers.set('Cookie', `__Host-ovelle_session=${owner.token}`)
+    value.headers.set('Origin', origin)
+    value.headers.set('X-CSRF-Token', owner.csrfToken!)
+    return value
+  }
+  for (const disabled of [env, { ...configured, CALENDAR_ORGANIZER_ORGANIZATIONS: '' },
+    { ...configured, CALENDAR_ORGANIZER_VAULT_KEY: validKey }, { ...configured, CALENDAR_ORGANIZER_PROVIDERS: 'google,microsoft' }]) {
+    expect((await worker.fetch(start(), disabled)).status).toBe(404)
+  }
+  expect((await worker.fetch(start(startPath, false), configured)).status).toBe(503)
+  expect((await worker.fetch(start(startPath.replace('org-a', 'org-b')), configured)).status).toBe(404)
+  expect((await worker.fetch(start(startPath.replace('/api/v1/', '/api/v1/native/')), configured)).status).toBe(404)
+  const started = await worker.fetch(start(), configured)
+  expect(started.status).toBe(200)
+  expect(started.headers.get('Set-Cookie')).toContain('__Host-ovelle_calendar_organizer_binding=')
+  const result = await worker.fetch(request('/api/v1/auth/prelogin', { edge: true, ip: '192.0.2.9' }), configured)
+  expect(result.status).toBe(200)
+  expect(result.headers.get('Set-Cookie')).toContain('__Host-ovelle_prelogin=')
+  expect(result.headers.get('Set-Cookie')).not.toContain('calendar_organizer')
+})
 it('keeps hosted identity and event drafts outside the public Worker and its database', async () => {
   const env = { APP_ENV: 'production' } as Parameters<typeof publicWorker.fetch>[1]
   for (const path of ['/api/v1/auth/prelogin', '/api/v1/native/organizations/example/event-drafts']) {

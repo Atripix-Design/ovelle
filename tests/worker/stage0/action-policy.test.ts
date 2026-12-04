@@ -16,6 +16,7 @@ const expected = [
   ['staff.manage_coordinators', true, 'admin'],
   ['staff.manage_admins', true, 'owner-only'],
   ['audit.read', false, 'admin'],
+  ['backup.schedule', true, 'owner-only'],
   ['ownership.transfer', true, 'owner-only'],
 ] as const
 
@@ -55,12 +56,13 @@ it('keeps the migrated membership vocabulary aligned without treating stored gra
   const f = await databaseFixture()
   // Historical storage recognizes owner-only actions; live authorization still
   // requires ownership. Invitation issuance has the narrower contract below.
-  for (const [action] of expected) {
+  const storedActions = expected.filter(([action]) => action !== 'backup.schedule')
+  for (const [action] of storedActions) {
     await f.execute("INSERT INTO membership_grants(id,membership_id,organization_id,action,scope_kind) VALUES(?,'mc-a','org-a',?,'organization')", action, action).run()
   }
   expect((await f.execute('SELECT action FROM membership_grants ORDER BY action').all<{ action: string }>()).results.map(row => row.action))
-    .toEqual(expected.map(([action]) => action).sort())
-  for (const action of ['finance.read', 'program.delete', 'toString', '', 'PROGRAM.READ']) {
+    .toEqual(storedActions.map(([action]) => action).sort())
+  for (const action of ['backup.schedule', 'finance.read', 'program.delete', 'toString', '', 'PROGRAM.READ']) {
     await expect(f.execute("INSERT INTO membership_grants(id,membership_id,organization_id,action,scope_kind) VALUES(?,'mc-a','org-a',?,'organization')", action, action).run())
       .rejects.toThrow('CHECK constraint failed')
   }

@@ -4,8 +4,9 @@ import { resolve } from 'node:path'
 import { addAbortSignal } from 'node:stream'
 import { pathToFileURL } from 'node:url'
 import { backupOverhead } from './organization-backup-envelope.mjs'
+import { createRecoveryHttpSource } from './organization-recovery-http-source.mjs'
 import { requireBackupDay } from './organization-recovery-source.mjs'
-import { sealRecoveryArchive } from './recover-organization.mjs'
+import { sealPagedRecoveryArchive, sealRecoveryArchive } from './recover-organization.mjs'
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
 const isSha256 = value => /^[a-f0-9]{64}$/.test(value ?? '')
@@ -72,9 +73,12 @@ function createClient({ endpoint, credentials }, requestHandler) {
   })
 }
 
-async function publishAndVerify(client, target, { sealed, receipt, snapshotSha256 }) {
+async function publishAndVerify(client, target, { sealed, receipt, snapshotSha256, requireCurrent }) {
   let wrote = false
   const send = command => client.send(command, { abortSignal: AbortSignal.timeout(60_000) })
+  // This is a live authorization failure, independent of a lost storage reply.
+  // Check it outside the upload/readback retry path.
+  if (requireCurrent) await requireCurrent()
   try {
     await send(new PutObjectCommand({
       ...target, IfNoneMatch: '*', ContentType: 'application/octet-stream',
@@ -119,14 +123,18 @@ async function publishAndVerify(client, target, { sealed, receipt, snapshotSha25
 }
 
 export async function runScheduledBackup(workDir, day, {
-  environment = process.env, request = fetch, requestHandler,
+  environment = process.env, request = fetch, requestHandler, source,
 } = {}) {
   requireBackupDay(day)
   const profile = requireProfile(environment)
   const { organizationId, ownerAccountId, keySha256 } = profile
-  const archive = sealRecoveryArchive(workDir, {
-    organizationId, ownerAccountId, keySha256, databaseFile: `source-${day}.sqlite`, publicKeyFile: 'recipient.pem', scheduledDay: day,
-  })
+  const recipient = { organizationId, ownerAccountId, keySha256, publicKeyFile: 'recipient.pem' }
+  const { OVELLE_BACKUP_CAPTURE_ORIGIN: origin, OVELLE_BACKUP_CAPTURE_TOKEN: token } = environment
+  const captureSource = source === undefined && (origin !== undefined || token !== undefined)
+    ? createRecoveryHttpSource({ origin, token, fetcher: request }) : source
+  const archive = captureSource === undefined
+    ? sealRecoveryArchive(workDir, { ...recipient, databaseFile: `source-${day}.sqlite`, scheduledDay: day })
+    : await sealPagedRecoveryArchive(workDir, { ...recipient, source: captureSource })
   const scope = sha256(JSON.stringify([organizationId, ownerAccountId, keySha256]))
   const key = `organization-recovery/v1/${scope}/${day}.ovelle`
   await checkAnonymousDenial(request, profile, key)
@@ -147,9 +155,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
 
 Use Node 22.16+ with --experimental-sqlite. Use recover-organization.mjs
 prepare-backup-source to create source-YYYY-MM-DD.sqlite from an approved
-detached database. Keep the dated source and recipient.pem in a dedicated
-private writer directory. Retries use
-the same date and source. The writer needs only the RSA-3072 public key.
+detached database, or set OVELLE_BACKUP_CAPTURE_ORIGIN and
+OVELLE_BACKUP_CAPTURE_TOKEN for the enrolled hosted source. Keep recipient.pem
+in a private writer directory. Retries use the same date and source. The writer
+needs only the RSA-3072 public key.
 
 Set OVELLE_BACKUP_ORGANIZATION, OVELLE_BACKUP_OWNER, and
 OVELLE_BACKUP_PUBLIC_KEY_SHA256 (SHA-256 of recipient.pem). Set
