@@ -10,6 +10,7 @@ import { developmentJustGivingRuntime } from './stage0/giving/justgiving-runtime
 import { participationAssistantRuntime, reportExplanationRuntime } from './stage0/volunteer/report-explanation-runtime'
 import { recognitionEmailRuntime, runRecognitionDelivery } from './stage0/volunteer/recognition-delivery'
 import { runScheduledVolunteerEmail, volunteerEmailRuntime } from './stage0/volunteer/placement-email-delivery'
+import { calendarOrganizerRoute, calendarOrganizerRuntime } from './stage0/volunteer/calendar-organizer-runtime'
 
 interface Env { APP_ENV: string; DB: D1Database; AUTH_EMAIL?: SendEmail; [key: string]: unknown }
 
@@ -59,7 +60,13 @@ export function createHostedWorker(environment: 'development' | 'production', or
     },
     async fetch(request: Parameters<NonNullable<import('@cloudflare/workers-types').ExportedHandler<Env>['fetch']>>[0], env: Env, executionContext?: ExecutionContext) {
       const url = new URL(request.url)
-      if (env.APP_ENV !== environment || url.origin !== origin || !workflowPath(url.pathname)) return publicWorker.fetch(request, env as never)
+      if (env.APP_ENV !== environment || url.origin !== origin) return publicWorker.fetch(request, env as never)
+      const calendarRoute = calendarOrganizerRoute(url.pathname)
+      const calendarCandidate = calendarRoute ? calendarOrganizerRuntime(env) : undefined
+      const calendarOrganizer = calendarRoute && calendarCandidate
+        && (!('organizationId' in calendarRoute) || calendarCandidate.organizations.has(calendarRoute.organizationId))
+        && (!('provider' in calendarRoute) || calendarCandidate.providers[calendarRoute.provider]) ? calendarCandidate : undefined
+      if (!workflowPath(url.pathname) && !calendarOrganizer) return publicWorker.fetch(request, env as never)
       // Reject Worker subrequests: their CF-Connecting-IP is not an edge client IP.
       const ip = request.headers.get('CF-Connecting-IP')
       if (!request.cf || request.headers.has('CF-Worker') || !ip || ip.length > 64 || !/^[a-f0-9:.]+$/i.test(ip)) return unavailable()
@@ -75,7 +82,7 @@ export function createHostedWorker(environment: 'development' | 'production', or
         const donor = donorPath(url.pathname)
           ? donorRuntime(env, environment) : undefined
         return await createStage0Backend(env, {
-          db: env.DB, email: env.AUTH_EMAIL, password, defer, square, stripe, justGiving, donor,
+          db: env.DB, email: env.AUTH_EMAIL, password, defer, square, stripe, justGiving, donor, calendarOrganizer,
           reportExplanation: reportExplanationRuntime(env, environment),
           participationAssistant: participationAssistantRuntime(env, environment),
           recognitionEmailAvailable: Boolean(recognitionEmailRuntime(env, environment)),

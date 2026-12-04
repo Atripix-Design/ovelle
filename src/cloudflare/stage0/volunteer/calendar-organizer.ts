@@ -5,6 +5,8 @@ import { guardedBatch } from '../db'
 import { Stage0Error } from '../errors'
 import type { CalendarProvider } from './calendar-invitation-provider'
 
+export const calendarOwnerPasskeyWindow = 300_000
+
 /** Supplied by the trusted calendar authorization adapter after verifying the
  * OAuth transaction and organizer calendar. Never read from an HTTP body. */
 export type VerifiedCalendarOrganizer = {
@@ -14,15 +16,19 @@ export type VerifiedCalendarOrganizer = {
   connectionId: string
   calendarId: string
 }
+type OrganizerActivationProvider = Readonly<{
+  provider: CalendarProvider; identityConnectionId: string; clientId: string; version: number; vault: { keyVersion: string }
+}>
 
 function owner(ctx: CommandContext, organizationId: string) {
-  const session = liveSessionCondition(ctx.principal, ctx.clock.now())
+  const now = ctx.clock.now()
+  const session = liveSessionCondition(ctx.principal, now)
   return {
     sql: `(${session.sql}) AND EXISTS(SELECT 1 FROM organizations o
       JOIN organization_memberships m ON m.organization_id=o.id AND m.account_id=o.owner_account_id AND m.state='active'
-      JOIN stage0_live_sessions s ON s.id=? AND s.assurance='passkey'
+      JOIN stage0_live_sessions s ON s.id=? AND s.assurance='passkey' AND s.passkey_verified_at>? AND s.passkey_verified_at<=?
       WHERE o.id=? AND o.owner_account_id=?)`,
-    values: [...session.values, ctx.principal.sessionId, organizationId, ctx.principal.accountId],
+    values: [...session.values, ctx.principal.sessionId, now - calendarOwnerPasskeyWindow, now, organizationId, ctx.principal.accountId],
   }
 }
 
@@ -66,7 +72,8 @@ export async function registerCalendarOrganizer(ctx: CommandContext, verified: V
 
 /** Opt-out drains the existing organizer. Only the same, still-authorized
  * owner can reactivate it, and only once withdrawal has finished. */
-export async function setCalendarOrganizerEnabled(ctx: CommandContext, organizationId: string, enabled: boolean) {
+export async function setCalendarOrganizerEnabled(ctx: CommandContext, organizationId: string, enabled: boolean,
+  configured?: readonly OrganizerActivationProvider[]) {
   if (typeof enabled !== 'boolean') throw new Stage0Error('invalid_input')
   const authority = owner(ctx, organizationId)
   if (!await ctx.db.prepare(`SELECT 1 WHERE ${authority.sql}`).bind(...authority.values).first()) throw new Stage0Error('not_found')
@@ -74,8 +81,16 @@ export async function setCalendarOrganizerEnabled(ctx: CommandContext, organizat
   const expectedState = enabled
     ? `AND o.account_id=? AND (o.state='active' OR (o.state IN ('inactive','draining') AND NOT EXISTS(${calendarOrganizerOutstanding()})))`
     : ''
-  await guardedBatch(ctx, `(${authority.sql}) AND EXISTS(SELECT 1 FROM volunteer_calendar_organizers o WHERE o.organization_id=? ${expectedState})`,
-    [...authority.values, organizationId, ...(enabled ? [ctx.principal.accountId, now, now] : [])], [
+  const providers = enabled && configured ? configured : []
+  const durable = enabled && configured ? `AND EXISTS(SELECT 1 FROM volunteer_calendar_organizer_credentials c
+      JOIN stage0_trusted_identities i ON i.id=c.identity_id AND i.account_id=c.account_id AND i.provider=c.provider
+        AND i.client_id=c.client_id AND i.version=c.identity_version AND i.connection_version=c.identity_connection_version
+      WHERE c.organization_id=o.organization_id AND c.account_id=o.account_id AND c.provider=o.provider AND c.calendar_id=o.calendar_id
+        AND c.connection_id=o.connection_id AND c.organizer_epoch=o.epoch AND c.revoked_at IS NULL AND c.retired_at IS NULL
+        AND (${providers.length ? providers.map(() => '(c.provider=? AND c.client_id=? AND c.configuration_version=? AND c.key_version=? AND i.connection_id=? AND i.connection_version=c.configuration_version)').join(' OR ') : '0'}))` : ''
+  await guardedBatch(ctx, `(${authority.sql}) AND EXISTS(SELECT 1 FROM volunteer_calendar_organizers o WHERE o.organization_id=? ${expectedState} ${durable})`,
+    [...authority.values, organizationId, ...(enabled ? [ctx.principal.accountId, now, now] : []),
+      ...providers.flatMap(settings => [settings.provider, settings.clientId, settings.version, settings.vault.keyVersion, settings.identityConnectionId])], [
       ctx.db.prepare(`UPDATE volunteer_calendar_organizers SET state=?,version=version+1
         WHERE organization_id=? AND state NOT IN (?,'authorization_lost')`)
         .bind(enabled ? 'active' : 'draining', organizationId, enabled ? 'active' : 'draining'),
@@ -85,7 +100,6 @@ export async function setCalendarOrganizerEnabled(ctx: CommandContext, organizat
 /** Report unresolved calendar work without exposing provider tokens or event IDs. */
 export async function getCalendarOrganizerStatus(ctx: CommandContext, organizationId: string) {
   const authority = owner(ctx, organizationId)
-  if (!await ctx.db.prepare(`SELECT 1 WHERE ${authority.sql}`).bind(...authority.values).first()) throw new Stage0Error('not_found')
   const now = ctx.clock.now()
   const row = await ctx.db.prepare(`SELECT o.state,
     EXISTS(${calendarOrganizerOutstanding()}) AS outstanding,
@@ -93,9 +107,10 @@ export async function getCalendarOrganizerStatus(ctx: CommandContext, organizati
       JOIN accounts a ON a.id=g.owner_account_id AND a.disabled_at IS NULL
       JOIN organization_memberships m ON m.organization_id=g.id AND m.account_id=a.id AND m.state='active'
       WHERE g.id=o.organization_id AND g.owner_account_id=o.account_id) AS authorized
-    FROM volunteer_calendar_organizers o WHERE o.organization_id=? AND (${authority.sql})`)
-    .bind(now, now, organizationId, ...authority.values).first<{ state: OrganizerState; outstanding: number; authorized: number }>()
+    FROM organizations root LEFT JOIN volunteer_calendar_organizers o ON o.organization_id=root.id WHERE root.id=? AND (${authority.sql})`)
+    .bind(now, now, organizationId, ...authority.values).first<{ state: OrganizerState | null; outstanding: number; authorized: number }>()
   if (!row) throw new Stage0Error('not_found')
+  if (row.state === null) return { state: 'unconfigured', outstanding: false }
   const outstanding = row.outstanding === 1
   const state = !row.authorized ? 'authorization_lost' : row.state === 'draining' && !outstanding ? 'drained' : row.state
   return { state, outstanding }

@@ -276,6 +276,7 @@ it('stops provider reconciliation when the organizer starts draining mid-request
   f.advance(3_600_001)
   expect(await runCalendarInvitations(deps, organizationId)).toMatchObject({ delivered: 1 })
   expect(calls.map(call => call.method)).toEqual(['POST', 'GET', 'DELETE'])
+  owner = await issueSession(f.ctx, { accountId: 'a', method: 'passkey' }, 'desktop')
   expect(await getCalendarOrganizerStatus(command(owner), organizationId)).toEqual({ state: 'drained', outstanding: false })
 })
 

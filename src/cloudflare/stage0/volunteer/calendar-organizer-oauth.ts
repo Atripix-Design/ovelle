@@ -6,8 +6,9 @@ import { guardedBatch } from '../db'
 import { encodeBase64Url } from '../domain/base64url'
 import { Stage0Error } from '../errors'
 import type { CalendarProvider } from './calendar-invitation-provider'
-import { calendarOrganizerOutstanding, calendarOrganizerUpsert } from './calendar-organizer'
+import { calendarOrganizerOutstanding, calendarOrganizerUpsert, calendarOwnerPasskeyWindow } from './calendar-organizer'
 import { organizerCalendarCatalog, validOrganizerCalendarId } from './calendar-organizer-calendars'
+import { calendarOrganizerCallbackPath } from './calendar-organizer-runtime'
 import { calendarAuthorizationScopes, hasCalendarScopes } from './calendar-organizer-token-provider'
 import { isCalendarGrantToken, openCalendarGrant, sealCalendarGrant, sealCalendarOrganizerCredential, type CalendarGrantVault } from './calendar-organizer-vault'
 
@@ -19,7 +20,7 @@ const authorizationEndpoints = {
 
 type Settings = Readonly<{ provider: CalendarProvider; clientId: string; version: number }>
 type GrantSettings = Settings & Readonly<{ vault: CalendarGrantVault }>
-type ExchangeSettings = GrantSettings & Readonly<{ clientSecret: string; fetcher?: CustomFetch }>
+type ExchangeSettings = GrantSettings & Readonly<{ clientSecret: string; identityConnectionId?: string; fetcher?: CustomFetch }>
 type Initiator = { organizationId: string; accountId: string }
 type ClaimedCalendarAuthorization = Readonly<Initiator & {
   provider: CalendarProvider
@@ -42,7 +43,7 @@ function callbackUri(ctx: RequestContext, settings: Settings) {
   if (!Object.hasOwn(authorizationEndpoints, settings.provider) || typeof settings.clientId !== 'string'
     || !settings.clientId.trim() || settings.clientId.length > 1024 || /\p{Cc}/u.test(settings.clientId)
     || !Number.isSafeInteger(settings.version) || settings.version < 1) throw new Stage0Error('configuration')
-  return `${ctx.config.origin}/api/v1/volunteer/calendar-organizer/oauth/${settings.provider}/callback`
+  return ctx.config.origin + calendarOrganizerCallbackPath(settings.provider)
 }
 
 function oauthSecrets(settings: Settings, callback: string, state: string, binding: string) {
@@ -80,7 +81,7 @@ export async function beginCalendarOrganizerOAuth(ctx: RequestContext, principal
         configuration_version,callback_uri,created_at,expires_at)
       SELECT ?1,?4,g.id,g.version,s.account_id,s.id,?5,?6,?7,?8,?2,?9 ${ownerSession}
       WHERE g.id=?10 AND s.account_id=?11 AND s.id=?12 AND ${recentOwner}
-      RETURNING organization_id`).bind(stateDigest, now, now - lifetime, bindingDigest, settings.provider, settings.clientId,
+      RETURNING organization_id`).bind(stateDigest, now, now - calendarOwnerPasskeyWindow, bindingDigest, settings.provider, settings.clientId,
       settings.version, callback, now + lifetime, organizationId, principal.accountId, principal.sessionId),
   ])
   if (!created.results.length) throw new Stage0Error('forbidden')
@@ -105,7 +106,7 @@ export async function claimCalendarOrganizerOAuth(ctx: RequestContext, settings:
     WHERE t.state_digest=?1 AND t.claimed_at IS NULL AND t.created_at<=?2 AND t.expires_at>?2
       AND t.binding_digest=?4 AND t.provider=?5 AND t.client_id=?6 AND t.configuration_version=?7
       AND t.callback_uri=?8 AND ${stillOwner}
-    RETURNING organization_id AS organizationId,account_id AS accountId`).bind(stateDigest, now, now - lifetime, bindingDigest,
+    RETURNING organization_id AS organizationId,account_id AS accountId`).bind(stateDigest, now, now - calendarOwnerPasskeyWindow, bindingDigest,
     settings.provider, settings.clientId, settings.version, expected).first<Initiator>()
   if (!row) throw new Stage0Error('unauthenticated')
   const claim: ClaimedCalendarAuthorization = Object.freeze({ ...row, provider: settings.provider, callbackUri: expected, code: codes[0], nonce, verifier })
@@ -122,7 +123,7 @@ export async function recheckCalendarOrganizerOAuth(ctx: RequestContext, setting
   const row = await ctx.db.prepare(`SELECT 1 FROM volunteer_calendar_oauth_transactions t
     WHERE t.state_digest=?1 AND t.claimed_at<=?2 AND t.expires_at>?2 AND t.provider=?4
       AND t.client_id=?5 AND t.configuration_version=?6 AND t.callback_uri=?7 AND ${stillOwner}`)
-    .bind(held.stateDigest, now, now - lifetime, settings.provider, settings.clientId, settings.version, callbackUri(ctx, settings)).first()
+    .bind(held.stateDigest, now, now - calendarOwnerPasskeyWindow, settings.provider, settings.clientId, settings.version, callbackUri(ctx, settings)).first()
   if (!row) throw new Stage0Error('unauthenticated')
 }
 
@@ -138,9 +139,11 @@ function grantSelectors(ctx: RequestContext, settings: Settings, initiator: Init
 /** Validate the claimed callback with the existing pinned OIDC verifier.
  * A provider login can only prove the exact identity already linked to the
  * initiating owner and OAuth client. Never link accounts from this callback. */
-export async function completeCalendarOrganizerOAuth(ctx: RequestContext, settings: ExchangeSettings, callback: URL, browserBinding: string) {
+export async function completeCalendarOrganizerOAuth(ctx: RequestContext, settings: ExchangeSettings, callback: URL, browserBinding: string,
+  organizations?: ReadonlySet<string>) {
   const response = new URL(callback.href)
   const claim = await claimCalendarOrganizerOAuth(ctx, settings, response, browserBinding)
+  if (organizations && !organizations.has(claim.organizationId)) throw new Stage0Error('not_found')
   const startedAt = ctx.clock.now()
   const { claims: identity, tokens, tenantId } = await exchangeVerifiedOidcGrant(ctx, settings, {
     state: response.searchParams.get('state')!, nonce: claim.nonce, verifier: claim.verifier,
@@ -153,8 +156,9 @@ export async function completeCalendarOrganizerOAuth(ctx: RequestContext, settin
 
   const linked = await ctx.db.prepare(`SELECT id AS identityId,version AS identityVersion,connection_version AS identityConnectionVersion
     FROM stage0_trusted_identities WHERE account_id=? AND provider=? AND protocol='oidc' AND client_id=?
-      AND issuer=? AND subject=? AND tenant_id IS ? ORDER BY id LIMIT 1`)
-    .bind(claim.accountId, claim.provider, settings.clientId, identity.iss, identity.sub, tenantId).first<Identity>()
+      AND issuer=? AND subject=? AND tenant_id IS ? AND (? IS NULL OR (connection_id=? AND connection_version=?)) ORDER BY id LIMIT 1`)
+    .bind(claim.accountId, claim.provider, settings.clientId, identity.iss, identity.sub, tenantId,
+      settings.identityConnectionId ?? null, settings.identityConnectionId ?? null, settings.version).first<Identity>()
   if (!linked) throw new Stage0Error('forbidden')
 
   const { stateDigest } = claims.get(claim)!
@@ -171,7 +175,7 @@ export async function completeCalendarOrganizerOAuth(ctx: RequestContext, settin
     FROM volunteer_calendar_oauth_transactions t JOIN stage0_trusted_identities i ON ${trustedIdentity}
     WHERE t.state_digest=?1 AND t.claimed_at<=?2 AND t.expires_at>=?7 AND ?7>?2 AND ${stillOwner}
       AND i.id=?8 AND i.version=?9 AND i.connection_version=?10
-    ON CONFLICT(state_digest) DO NOTHING RETURNING id`).bind(stateDigest, now, now - lifetime, id, settings.vault.keyVersion,
+    ON CONFLICT(state_digest) DO NOTHING RETURNING id`).bind(stateDigest, now, now - calendarOwnerPasskeyWindow, id, settings.vault.keyVersion,
     encrypted, expiresAt, linked.identityId, linked.identityVersion, linked.identityConnectionVersion).first()
   if (!saved) throw new Stage0Error('unauthenticated')
   return { grantId: id, expiresAt }
@@ -189,7 +193,7 @@ const pending = `SELECT t.organization_id AS organizationId,t.account_id AS acco
 
 async function pendingGrantSession(ctx: RequestContext, principal: Principal, organizationId: string, settings: GrantSettings, grantId: string) {
   if (principal.transport !== 'browser' || !secretPattern.test(grantId)) throw new Stage0Error('unauthenticated')
-  const values = (now: number) => [grantId, now, now - lifetime, settings.vault.keyVersion, organizationId,
+  const values = (now: number) => [grantId, now, now - calendarOwnerPasskeyWindow, settings.vault.keyVersion, organizationId,
     principal.accountId, principal.sessionId, settings.provider, settings.clientId, settings.version, callbackUri(ctx, settings)]
   const load = () => ctx.db.prepare(pending).bind(...values(ctx.clock.now())).first<PendingGrant>()
   const row = await load()
@@ -264,6 +268,6 @@ export async function revokeCalendarOrganizerPendingGrant(ctx: RequestContext, p
     WHERE p.id=?1 AND p.created_at<=?2 AND p.expires_at>?2 AND p.revoked_at IS NULL AND p.consumed_at IS NULL
       AND EXISTS(SELECT 1 FROM volunteer_calendar_oauth_transactions t WHERE t.state_digest=p.state_digest
         AND t.organization_id=?4 AND t.account_id=?5 AND t.session_id=?6 AND ${stillOwner})
-    RETURNING id`).bind(grantId, now, now - lifetime, organizationId, principal.accountId, principal.sessionId).first()
+    RETURNING id`).bind(grantId, now, now - calendarOwnerPasskeyWindow, organizationId, principal.accountId, principal.sessionId).first()
   if (!row) throw new Stage0Error('unauthenticated')
 }
