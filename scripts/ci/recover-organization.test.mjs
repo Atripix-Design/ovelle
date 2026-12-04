@@ -424,7 +424,7 @@ function scheduledFixture(t) {
   return { ...existing, backupDir, environment, privateKey }
 }
 
-function s3Fixture() {
+function s3Fixture(expectedSessionToken) {
   const objects = new Map()
   const attempts = []
   const privacyChecks = []
@@ -437,6 +437,7 @@ function s3Fixture() {
     loseNextWriteResponse: () => { lostResponse = true },
     request: async (url, options) => {
       assert.equal(options.redirect, 'error')
+      assert.equal(options.headers, undefined)
       privacyChecks.push(new URL(url).hostname)
       return url.includes('.r2.dev/') ? new Response(null, { status: 403 }) :
         new Response('<Code>InvalidArgument</Code><Message>Authorization</Message>', { status: 400 })
@@ -447,6 +448,8 @@ function s3Fixture() {
       assert.match(request.path, /^\/ovelle-backup-fixture\/organization-recovery\/v1\/[a-f0-9]{64}\/2026-12-03\.ovelle$/)
       assert.match(request.headers.authorization, /^AWS4-HMAC-SHA256 Credential=fixture-access-key\//)
       assert.equal(JSON.stringify(request.headers).includes('fixture-secret-key'), false)
+      assert.equal(request.headers['x-amz-security-token'], expectedSessionToken)
+      if (expectedSessionToken) assert.match(request.headers.authorization, /SignedHeaders=[^,]*x-amz-security-token/)
       attempts.push(request.method)
       const existing = objects.get(request.path)
       if (request.method === 'PUT') {
@@ -515,6 +518,23 @@ test('scheduled encrypted backup verifies lost responses, concurrent retries and
     assert.deepEqual(docs.map(row => row.created_at), [2, null])
     assert.equal(db.prepare("SELECT count(*) AS count FROM volunteer_email_outbox WHERE event_key='old-event'").get().count, 0)
   })
+})
+
+test('scheduled backup signs its create-only upload and readback with temporary R2 credentials', async t => {
+  const { backupDir, environment } = scheduledFixture(t)
+  const sessionToken = 'fixture-session-token'
+  const storage = s3Fixture(sessionToken)
+  const options = {
+    ...storage, environment: { ...environment, OVELLE_BACKUP_R2_SESSION_TOKEN: sessionToken },
+  }
+  const result = await runScheduledBackup(backupDir, snapshotDay, options)
+  assert.deepEqual(storage.attempts, ['PUT', 'GET'])
+  assert.equal(result.reused, false)
+  assert.equal(JSON.stringify(result).includes(sessionToken), false)
+  await assert.rejects(runScheduledBackup(backupDir, snapshotDay, {
+    ...options,
+    requestHandler: { async handle() { throw new Error(`Synthetic provider failure with fixture-secret-key and ${sessionToken}`) } },
+  }), { message: 'Could not verify a retained encrypted backup. Retry the same snapshot date.' })
 })
 
 test('scheduled backup refuses missing configuration, unsafe sources or public destinations before upload', async t => {
