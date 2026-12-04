@@ -19,6 +19,12 @@ try {
   const { secret } = await (await controlRequest('staff')).json()
   const staff = async (route, data) => controlRequest('native', { route, secret, data })
   assert.equal((await staff('volunteer-recruitment/shift/listing', { ...scoped, listed: true })).status, 200)
+  const intakeFields = [
+    { label: 'Which tasks interest you?', instructions: 'Use one short sentence.', kind: 'text', required: true },
+    { label: 'Can you attend orientation?', instructions: '', kind: 'yes_no', required: true },
+  ]
+  const formRoute = 'volunteer-recruitment/shift/form'
+  assert.equal((await staff(formRoute, { ...scoped, version: 0, fields: intakeFields })).status, 200)
   const bootstrap = await controlRequest('volunteer')
   assert.equal(bootstrap.status, 204)
   const cookie = /^__Host-ovelle_session=([^;]+)/.exec(bootstrap.headers.get('Set-Cookie'))
@@ -48,12 +54,34 @@ try {
   await signIn()
   await page.getByRole('button', { name: 'Check sign-in' }).click()
   await page.getByRole('button', { name: 'Submit application' }).click()
+  await page.getByText('Answer this question to continue.', { exact: true }).first().waitFor()
+  const formUpdated = [{ ...intakeFields[0], label: 'Which sorting tasks interest you?' }, intakeFields[1]]
+  assert.equal((await staff(formRoute, { ...scoped, version: 1, fields: formUpdated })).status, 200)
+  async function fillIntake(textLabel) {
+    await page.getByRole('textbox', { name: textLabel }).fill('Sort produce and inventory boxes')
+    const orientation = page.getByRole('combobox', { name: 'Can you attend orientation?' })
+    await orientation.press('Enter')
+    await orientation.press('End')
+    await orientation.press('Enter')
+    await page.getByRole('button', { name: 'Submit application' }).press('Enter')
+  }
+  await fillIntake(intakeFields[0].label)
+  await page.getByRole('alert').filter({ hasText: 'The application questions may have changed' }).waitFor()
+  assert.equal(await execute("SELECT count(*) AS total FROM volunteer_recruitment_applications").first('total'), 0)
+  await page.getByRole('button', { name: 'Apply to volunteer' }).press('Enter')
+  await fillIntake(formUpdated[0].label)
   await page.getByText('Awaiting coordinator review', { exact: false }).waitFor()
+  assert.equal((await staff(formRoute, { ...scoped, version: 2, fields: [] })).status, 200)
   assert.equal(await execute("SELECT count(*) AS total FROM volunteer_people").first('total'), 0)
   const review = await staff('volunteer-recruitment/shift/overview', scoped)
   assert.equal(review.status, 200)
   const { applicants } = await review.json()
   assert.equal(applicants[0].email, 'volunteer@example.test')
+  assert.deepEqual(applicants[0].intake, { version: 2, responses: [
+    { label: formUpdated[0].label, answer: 'Sort produce and inventory boxes' },
+    { label: intakeFields[1].label, answer: false },
+  ] })
+  assert.equal(await page.getByText('Sort produce and inventory boxes', { exact: true }).count(), 0)
 
   // Staff uses the same normal workflow to create the person, review readiness and invite.
   const person = await staff('volunteers', { ...scoped, displayName: applicants[0].name })

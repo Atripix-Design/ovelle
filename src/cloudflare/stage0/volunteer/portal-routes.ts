@@ -1,6 +1,6 @@
 import { listLedGroupBookings } from './group-bookings'
 import { previewGroupSignup, requestGroupRelease, requestGroupSignup } from './group-signup'
-import { applyForOpportunity, getOwnApplications, getRecruitmentReview, listPublicOpportunities, setRecruitmentListing } from './recruitment'
+import { applyForOpportunity, getOwnApplications, getRecruitmentReview, listPublicOpportunities, saveRecruitmentForm, setRecruitmentListing } from './recruitment'
 import { authenticateRequest } from '../auth/http'
 import type { Principal, RequestContext } from '../contracts'
 import { exactObject } from '../domain/input'
@@ -15,7 +15,7 @@ import { acceptPortalInvite, createPortalInvite, listPortalPlacements, previewPo
 export async function handleVolunteerPortal(ctx: RequestContext, request: Request, transport: Principal['transport'], emailAvailable = false, recognitionAvailable = false) {
   const path = new URL(request.url).pathname
   const native = /^\/api\/v1\/organizations\/([^/]+)\/volunteer-invitations$/.exec(path)
-  const recruitment = /^\/api\/v1\/organizations\/([^/]+)\/volunteer-recruitment\/([^/]+)\/(overview|listing)$/.exec(path)
+  const recruitment = /^\/api\/v1\/organizations\/([^/]+)\/volunteer-recruitment\/([^/]+)\/(overview|listing|form)$/.exec(path)
   const opportunity = /^\/api\/v1\/volunteer\/opportunities\/([^/]+)\/apply$/.exec(path)
   const opportunities = path === '/api/v1/volunteer/opportunities'
   const applications = path === '/api/v1/volunteer/applications'
@@ -48,17 +48,17 @@ export async function handleVolunteerPortal(ctx: RequestContext, request: Reques
       'Content-Disposition': 'attachment; filename="ovelle-shift.ics"',
     },
   })
-  const body = await boundedJsonBody(request, 4096)
+  const body = await boundedJsonBody(request, recruitment?.[3] === 'form' ? 6144 : 4096)
   if (preferences) {
     const { enabled } = exactObject(body, ['enabled'], true)
     return authResponse(ctx, appreciation ? await setRecognitionEmailPreference(command, enabled, recognitionAvailable) : await setVolunteerEmailPreference(command, enabled, emailAvailable))
   }
   if (opportunity) {
-    exactObject(body, [], true)
-    return authResponse(ctx, await applyForOpportunity(command, segment(opportunity[1])), 201)
+    return authResponse(ctx, await applyForOpportunity(command, segment(opportunity[1]), body), 201)
   }
   if (recruitment) {
-    const action = recruitment[3] === 'overview' ? getRecruitmentReview : setRecruitmentListing
+    const actions = { overview: getRecruitmentReview, listing: setRecruitmentListing, form: saveRecruitmentForm } as const
+    const action = actions[recruitment[3] as keyof typeof actions]
     return authResponse(ctx, await action(command, segment(recruitment[1]), segment(recruitment[2]), body))
   }
   if (native) return authResponse(ctx, await createPortalInvite(command, segment(native[1]), body), 201)

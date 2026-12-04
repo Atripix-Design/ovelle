@@ -984,7 +984,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                     <p>Counts reflect the last loaded shift details.</p>
                   </section>}
                   {screen === "roster" && shift && selectedShift && !guest && !demoMode &&
-                    <RecruitmentPanel key={shift} request={workflowRequest!} scope={scope} occurrenceId={shift}/>}
+                    <RecruitmentPanel key={`recruitment:${shift}`} request={workflowRequest!} scope={scope} occurrenceId={shift}/>}
                   {screen === "roster" && shift && selectedShift?.status === "published" && !demoMode &&
                     <GroupBookingsPanel key={shift} request={workflowRequest!} scope={scope} occurrenceId={shift} leaderEnabled={!guest} revision={revision}
                       onChanged={() => setRevision(value => value + 1)}/>}

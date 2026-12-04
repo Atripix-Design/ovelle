@@ -1,3 +1,4 @@
+import type { D1PreparedStatement } from '@cloudflare/workers-types'
 import { beforeEach, expect, it } from 'vitest'
 import { issueSession, type IssuedSession } from '../../../src/cloudflare/stage0/auth/sessions'
 import { createStage0Backend } from '../../../src/cloudflare/stage0/backend'
@@ -403,4 +404,112 @@ it('does not expose canceled listings or list shifts without room and derives co
   await f.execute("UPDATE volunteer_occurrences SET status='canceled' WHERE id='shift'").run()
   expect(await (await publicList()).json()).toEqual({ opportunities: [] })
   expect((await call(open, coordinator, { ...scope, listed: true })).status).toBe(409)
+})
+
+const intakePath = `${org}/volunteer-recruitment/shift/form`
+const intakeReview = `${org}/volunteer-recruitment/shift/overview`
+const intakeListing = `${org}/volunteer-recruitment/shift/listing`
+const intakeFields = [
+  { label: 'Which tasks interest you?', instructions: 'Use one sentence.', kind: 'text', required: true },
+  { label: 'Can you attend orientation?', instructions: '', kind: 'yes_no', required: true },
+  { label: 'Preferred team', instructions: '', kind: 'text', required: false },
+]
+async function publicIntake() {
+  const response = await backend.fetch(new Request(f.ctx.config.origin + portal + '/opportunities'), '192.0.2.1')
+  return await response.json() as { opportunities: { id: string; form: { version: number; fields: unknown[] } }[] }
+}
+
+it('keeps original intake versions, validates semantics, and returns private answers only to qualified staff', async () => {
+  const form = { ...scope, version: 0, fields: intakeFields }
+  expect((await call(intakePath, coordinator, { ...form, fields: [{ ...intakeFields[0], label: ' ' }] })).status).toBe(400)
+  expect((await call(intakePath, coordinator, { ...form, fields: [{ ...intakeFields[0], kind: 'file' }] })).status).toBe(400)
+  expect((await call(intakePath, coordinator, { ...form, fields: [intakeFields[0], { ...intakeFields[0], label: intakeFields[0].label.toUpperCase() }] })).status).toBe(400)
+  expect((await call(intakePath, coordinator, form)).status).toBe(200)
+  expect(await publicIntake()).toEqual({ opportunities: [] })
+  expect((await call(intakeListing, coordinator, { ...scope, listed: true })).status).toBe(200)
+  const [{ id, form: published }] = (await publicIntake()).opportunities
+  expect(published).toEqual({ version: 1, fields: intakeFields })
+  const application = `${portal}/opportunities/${id}/apply`
+  expect((await call(application, volunteer, {})).status).toBe(409)
+  expect((await call(application, volunteer, { version: 1, answers: ['Sort produce', 'false', null] })).status).toBe(400)
+  expect((await call(application, volunteer, { version: 1, answers: ['  ', false, null] })).status).toBe(400)
+  expect((await call(application, volunteer, { version: 1, answers: ['x'.repeat(161), false, null] })).status).toBe(400)
+  expect((await call(application, volunteer, { version: 1, answers: ['Sort produce', false] })).status).toBe(400)
+  expect((await call(application, volunteer, { version: 1, answers: ['Sort produce', false, null] }, false)).status).toBe(403)
+  expect(await f.execute('SELECT count(*) AS n FROM volunteer_recruitment_applications').first('n')).toBe(0)
+  const racing = await Promise.all([
+    call(application, volunteer, { version: 1, answers: ['Sort produce', false, null] }),
+    call(application, volunteer, { version: 1, answers: ['Sort produce', false, null] }),
+  ])
+  expect(racing.map(response => response.status)).toEqual([201, 201])
+  expect(await f.execute('SELECT count(*) AS n FROM volunteer_intake_responses').first('n')).toBe(1)
+  expect(await f.execute('SELECT count(*) AS n FROM volunteer_assignments').first('n')).toBe(0)
+
+  const later = [{ ...intakeFields[0], label: 'Which shifts suit you?' }]
+  const updates = await Promise.all([
+    call(intakePath, coordinator, { ...scope, version: 1, fields: later }),
+    call(intakePath, coordinator, { ...scope, version: 1, fields: later }),
+  ])
+  expect(updates.map(response => response.status).sort()).toEqual([200, 409])
+  expect((await call(application, other, { version: 1, answers: ['Outdated', false, null] })).status).toBe(409)
+  expect((await call(application, other, { version: 2, answers: ['Weekends'] })).status).toBe(201)
+  expect((await call(intakePath, coordinator, { ...scope, version: 2, fields: [] })).status).toBe(200)
+
+  const snapshots = await (await call(intakeReview, coordinator, scope)).json()
+  expect(snapshots).toMatchObject({ form: { version: 3, fields: [] }, applicants: [
+    { id: 'b', intake: { version: 1, responses: [
+      { label: intakeFields[0].label, answer: 'Sort produce' },
+      { label: intakeFields[1].label, answer: false },
+      { label: intakeFields[2].label, answer: null },
+    ] } },
+    { id: 'c', intake: { version: 2, responses: [{ label: later[0].label, answer: 'Weekends' }] } },
+  ] })
+  expect(JSON.stringify(await publicIntake())).not.toContain('Sort produce')
+  expect(JSON.stringify(await (await call(`${portal}/applications`, volunteer)).json())).not.toContain('Sort produce')
+  expect((await call(intakeReview, volunteer, scope)).status).toBe(404)
+  const wrongOrg = await issueSession(f.ctx, { accountId: 'b', method: 'passkey' }, 'desktop')
+  expect((await call(intakeReview, wrongOrg, scope)).status).toBe(404)
+  expect((await call(intakePath, wrongOrg, { ...scope, version: 3, fields: [] })).status).toBe(409)
+  expect((await call(intakeReview, coordinator, { ...scope, locationId: 'ay' })).status).toBe(404)
+  await f.db.batch([
+    f.execute("INSERT INTO membership_grants(id,membership_id,organization_id,action,scope_kind,program_id,location_id) VALUES('intake-review-scope','md-a','org-a','program.read','program_location','a1','ax')"),
+    f.execute("INSERT INTO volunteer_grants VALUES('md-a','org-a','schedule.manage','a1','ax')"),
+    f.execute("INSERT INTO volunteer_grants VALUES('md-a','org-a','people.read','a1','ax')"),
+  ])
+  const scheduler = await issueSession(f.ctx, { accountId: 'd', method: 'passkey' }, 'desktop')
+  expect(await (await call(intakeReview, scheduler, scope)).json()).toMatchObject({ canManage: true, applicants: [] })
+  await f.execute("INSERT INTO volunteer_grants VALUES('md-a','org-a','readiness.review','a1','ax')").run()
+  expect(await (await call(intakeReview, scheduler, scope)).json()).toMatchObject({
+    applicants: [{ id: 'b', intake: { version: 1 } }, { id: 'c', intake: { version: 2 } }],
+  })
+  await expect(f.execute("UPDATE volunteer_intake_responses SET answers_json='[]'").run()).rejects.toThrow('immutable_volunteer_intake_response')
+  await expect(f.execute('DELETE FROM volunteer_intake_forms').run()).rejects.toThrow('immutable_volunteer_intake_form')
+})
+
+it('checks the intake version again during the application write', async () => {
+  expect((await call(intakePath, coordinator, { ...scope, version: 0, fields: intakeFields })).status).toBe(200)
+  expect((await call(intakeListing, coordinator, { ...scope, listed: true })).status).toBe(200)
+  const [{ id }] = (await publicIntake()).opportunities
+  let switched = false
+  const guardedDb = new Proxy(f.db, {
+    get(target, property) {
+      if (property === 'batch') return async (statements: D1PreparedStatement[]) => {
+        if (!switched) {
+          switched = true
+          // This commits after application preflight and before its guarded database write.
+          expect((await call(intakePath, coordinator, { ...scope, version: 1, fields: [] })).status).toBe(200)
+        }
+        return target.batch(statements)
+      }
+      const value = Reflect.get(target, property)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  const raced = createStage0Backend(bindings, { db: guardedDb, clock: f.ctx.clock, ids: f.ctx.ids, email: { async send() { return { messageId: 'fixture' } } } })
+  const path = `${portal}/opportunities/${id}/apply`
+  const response = await raced.fetch(request(path, volunteer, { version: 1, answers: ['Sort produce', false, null] }), '192.0.2.1')
+  expect(switched).toBe(true)
+  expect(response.status).toBe(409)
+  expect(await f.execute('SELECT count(*) AS n FROM volunteer_recruitment_applications').first('n')).toBe(0)
+  expect(await f.execute('SELECT count(*) AS n FROM volunteer_intake_responses').first('n')).toBe(0)
 })

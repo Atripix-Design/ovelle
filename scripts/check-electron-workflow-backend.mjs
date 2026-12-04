@@ -256,6 +256,34 @@ fixture: try {
  }
  await selectShift('UI-created shift revised')
  await page.getByRole('button',{name:'Roster',exact:true}).click()
+ const recruitment=page.getByRole('region',{name:'Volunteer recruitment',exact:true}).filter({visible:true})
+ await recruitment.getByRole('button',{name:'Recruit volunteers'}).click()
+ await recruitment.getByRole('button',{name:'Edit application questions'}).press('Enter')
+ await recruitment.getByRole('button',{name:'Add question'}).press('Enter')
+ await recruitment.getByRole('button',{name:'Save application questions'}).press('Enter')
+ await recruitment.getByText('Enter a question.',{exact:true}).waitFor()
+ await recruitment.getByRole('textbox',{name:'Question 1 label'}).fill('Which sorting task would you prefer?')
+ await recruitment.getByRole('button',{name:'Save application questions'}).press('Enter')
+ await recruitment.getByRole('region',{name:'Edit intake questions'}).waitFor({state:'hidden'})
+ await recruitment.getByRole('button',{name:'Open public applications'}).press('Enter')
+ await recruitment.getByRole('button',{name:'Publish opportunity'}).press('Enter')
+ await recruitment.getByText('This shift is open to public applications.',{exact:true}).waitFor()
+ const enrollee=await (await runtime.dispatchFetch(origin+'/__fixture/bootstrap',{
+  method:'POST',headers:{'X-Fixture-Control':control,'X-Fixture-Account':'new-owner'},
+ })).json()
+ const opportunities=await (await runtime.dispatchFetch(origin+'/api/v1/volunteer/opportunities')).json()
+ const publicShift=opportunities.opportunities.find(entry=>entry.title==='UI-created shift revised')
+ assert.equal(publicShift.form.version,1)
+ const application=await runtime.dispatchFetch(origin+`/api/v1/volunteer/opportunities/${publicShift.id}/apply`,{
+  method:'POST',headers:{Cookie:`__Host-ovelle_session=${enrollee.token}`,Origin:origin,'X-CSRF-Token':enrollee.csrfToken,'Content-Type':'application/json'},
+  body:JSON.stringify({version:1,answers:['Sort pantry boxes']}),
+ })
+ assert.equal(application.status,201)
+ await recruitment.getByRole('button',{name:'Refresh applications'}).press('Enter')
+ await recruitment.getByText('Which sorting task would you prefer?',{exact:true}).waitFor()
+ await recruitment.getByText('Sort pantry boxes',{exact:true}).waitFor()
+ await recruitment.getByRole('button',{name:'Close recruitment'}).press('Enter')
+ console.log('Electron intake setup, required label validation, versioned applicant response and staff review passed.')
  await page.getByRole('button',{name:'Add volunteer',exact:true}).click()
  await page.getByRole('combobox', { name:'Volunteer',exact:true }).click()
  await page.getByRole('option', { name:'UI New Person Revised',exact:true }).click()

@@ -90,6 +90,7 @@ const specs:Record<string,Spec>={
   recordEvidence:{path:'/organizations/:organizationId/volunteer-readiness/evidence',method:'POST',body:[...identity,'criterionId','state','validFrom','validUntil','note','expectedEvidenceId']},
   recruitmentOverview:{path:'/organizations/:organizationId/volunteer-recruitment/:occurrenceId/overview',method:'POST',body:scoped},
   setRecruitmentListing:{path:'/organizations/:organizationId/volunteer-recruitment/:occurrenceId/listing',method:'POST',body:[...scoped,'listed']},
+  saveRecruitmentForm:{path:'/organizations/:organizationId/volunteer-recruitment/:occurrenceId/form',method:'POST',body:[...scoped,'version','fields'],maxBodyBytes:6144},
   createVolunteerInvitation:{path:'/organizations/:organizationId/volunteer-invitations',method:'POST',body:[...identity,'email']},
   groupBookings:{path:'/organizations/:organizationId/volunteer-groups/:occurrenceId',method:'GET',query:scoped},
   reserveGroupBooking:{path:'/organizations/:organizationId/volunteer-groups/:occurrenceId',method:'POST',body:[...scoped,'roleId','name','places']},
@@ -241,6 +242,14 @@ export function createWorkflowService(options:{origin:string;openApproval:Approv
           if(!Array.isArray(v) || v.length>100 || v.some(g=>!g || typeof g!=='object' || Array.isArray(g) || Object.keys(g).sort().join(',')!=='action,locationId,programId' || !validId(g.action) || !validId(g.programId) || !validId(g.locationId)))throw invalid()
         }else if(name==='grants' && (operation==='createStaffInvitation' || operation==='replaceStaffGrants')){
           if(!validStaffGrants(v))throw invalid()
+        }else if(name==='fields' && operation==='saveRecruitmentForm'){
+          if(!Array.isArray(v) || v.length>5 || v.some(field=>{
+            if(!field || typeof field!=='object' || Array.isArray(field)
+              || Object.keys(field).sort().join(',')!=='instructions,kind,label,required') return true
+            const { instructions, kind, label, required }=field
+            return typeof instructions!=='string' || typeof label!=='string' || typeof required!=='boolean'
+              || (kind!=='text' && kind!=='yes_no')
+          }))throw invalid()
         }else if(v!==null && typeof v!=='string' && typeof v!=='boolean' && !(typeof v==='number' && Number.isSafeInteger(v)))throw invalid()
         data[name]=v
       }

@@ -88,7 +88,7 @@ function route(path: string, transport: Principal['transport']): Kind | null {
     if (path === '/api/v1/auth/desktop/approve') return 'handoff'
     if (path === '/api/v1/auth/session/rotate') return 'session'
   } else if (/^\/api\/v1\/auth\/desktop\/(requests|exchange)$/.test(path)) return 'handoff'
-  if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/(?:volunteer-invitations|volunteer-recruitment\/[^/]+\/(?:overview|listing))$/.test(path)) return 'volunteer-portal'
+  if (transport === 'desktop' && /^\/api\/v1\/organizations\/[^/]+\/(?:volunteer-invitations|volunteer-recruitment\/[^/]+\/(?:overview|listing|form))$/.test(path)) return 'volunteer-portal'
   if (path === '/api/v1/me' || /^\/api\/v1\/auth\/(logout|logout-all)$/.test(path)) return 'session'
   if (/^\/api\/v1\/invitations\/(preview|accept)$/.test(path)
     || /^\/api\/v1\/organizations\/[^/]+\/invitations(?:\/[^/]+(?:\/(resend|revoke))?)?$/.test(path)) return 'invitation'

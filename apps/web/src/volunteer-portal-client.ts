@@ -1,3 +1,4 @@
+import type { IntakeAnswer, IntakeForm } from '../../shared/recruitment-intake'
 import { browserRequestOptions as requestOptions } from './browser-account-client'
 export { browserAccountCsrf as volunteerSession } from './browser-account-client'
 type Shift = {
@@ -117,12 +118,12 @@ export function submitVolunteerHours(csrf: string, id: string, hours: { startAt:
   return request<{ submitted: true }>(`/placements/${encodeURIComponent(id)}/hours`, csrf, hours)
 }
 
-export type Opportunity = Omit<Shift, 'role'> & { id: string }
+export type Opportunity = Omit<Shift, 'role'> & { id: string; form?: IntakeForm }
 export type Application = Pick<Shift, 'organizationName'|'title'> & { id: string; status: 'pending'|'confirmed'|'closed' }
 export function opportunities() { return request<{ opportunities: Opportunity[] }>('/opportunities') }
 export function applications() { return request<{ applications: Application[] }>('/applications') }
-export function applyToOpportunity(csrf: string, id: string) {
-  return request<{ applied: true }>(`/opportunities/${encodeURIComponent(id)}/apply`, csrf, {})
+export function applyToOpportunity(csrf: string, id: string, intake?: { version: number; answers: IntakeAnswer[] }) {
+  return request<{ applied: true }>(`/opportunities/${encodeURIComponent(id)}/apply`, csrf, intake ?? {})
 }
 export const formatVolunteerTime = (value: number, timeZone: string) =>
   new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(value)

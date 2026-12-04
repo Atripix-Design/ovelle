@@ -14,6 +14,7 @@ const migrations = [
   '0038_group_signup_policy.sql',
   '0039_volunteer_recognition.sql',
   '0040_participation_assistant_turns.sql',
+  '0041_volunteer_intake_forms.sql',
 ]
 const recruitmentTables = ['volunteer_recruitment_listings', 'volunteer_recruitment_applications']
 const noticeTable = 'volunteer_placement_notices'
@@ -29,6 +30,7 @@ const tables = [
   'organization_group_signup_policies', 'organization_group_signup_policy_events',
   'volunteer_recognition_preferences', 'volunteer_recognition_outbox',
   'participation_assistant_turns',
+  'volunteer_intake_forms', 'volunteer_intake_responses',
 ]
 const triggers = [
   ...noticeTriggers, 'volunteer_shift_series_receipt_no_update', 'volunteer_shift_series_receipt_no_delete',
@@ -40,6 +42,8 @@ const triggers = [
   'volunteer_email_queue_placement', 'volunteer_email_queue_review',
   'volunteer_group_signup_cutoff_no_update', 'organization_group_signup_policy_events_no_update', 'organization_group_signup_policy_events_no_delete',
   'volunteer_recognition_preserve_receipt', 'volunteer_recognition_keep_receipt',
+  'volunteer_intake_form_no_update', 'volunteer_intake_form_no_delete',
+  'volunteer_intake_response_no_update', 'volunteer_intake_response_no_delete',
 ]
 const groupSignupIndexes = ['volunteer_group_signup_booking', 'volunteer_group_signup_pending']
 const views = ['volunteer_group_holds', 'volunteer_email_recipients',
@@ -54,6 +58,7 @@ const required = [
   ...documentRequirements, ...migrations, ...tables, ...indexes, ...groupSignupIndexes, ...columns, ...triggers, ...views, ...emailIndexes, eventIndex, ...recognitionIndexes,
   'application-primary-key', 'volunteer_recruitment_account', 'notice-primary-key', 'group-signup-cutoff',
   'participation_assistant_turns_month', 'assistant-turn-primary-key',
+  'intake-form-primary-key', 'intake-response-primary-key',
 ]
 const quoted = names => names.map(name => `'${name}'`).join(',')
 
@@ -93,6 +98,12 @@ WHERE CASE
   WHEN required.value='application-primary-key' THEN
     EXISTS (SELECT 1 FROM pragma_table_info('volunteer_recruitment_applications') WHERE name='listing_id' AND pk=1)
     AND EXISTS (SELECT 1 FROM pragma_table_info('volunteer_recruitment_applications') WHERE name='account_id' AND pk=2)
+  WHEN required.value='intake-form-primary-key' THEN
+    EXISTS (SELECT 1 FROM pragma_table_info('volunteer_intake_forms') WHERE name='listing_id' AND pk=1)
+    AND EXISTS (SELECT 1 FROM pragma_table_info('volunteer_intake_forms') WHERE name='version' AND pk=2)
+  WHEN required.value='intake-response-primary-key' THEN
+    EXISTS (SELECT 1 FROM pragma_table_info('volunteer_intake_responses') WHERE name='listing_id' AND pk=1)
+    AND EXISTS (SELECT 1 FROM pragma_table_info('volunteer_intake_responses') WHERE name='account_id' AND pk=2)
   WHEN required.value='notice-primary-key' THEN
     EXISTS (SELECT 1 FROM pragma_table_info('${noticeTable}') WHERE name='organization_id' AND pk=1)
     AND EXISTS (SELECT 1 FROM pragma_table_info('${noticeTable}') WHERE name='assignment_id' AND pk=2)
