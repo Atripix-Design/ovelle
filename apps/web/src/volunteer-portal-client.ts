@@ -37,11 +37,11 @@ export class VolunteerRequestError extends Error {
   }
 }
 
-async function request<Result>(path: string, csrf?: string, data?: object): Promise<Result> {
+async function request<Result>(path: string, csrf?: string, data?: object, idempotencyKey?: string): Promise<Result> {
   const response = await fetch(`/api/v1/volunteer${path}`, csrf ? {
     ...requestOptions,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf, ...(idempotencyKey && { 'Idempotency-Key': idempotencyKey }) },
     body: JSON.stringify(data),
   } : requestOptions)
   if (!response.ok) throw new VolunteerRequestError(response.status)
@@ -146,3 +146,29 @@ export function applyToOpportunity(csrf: string, id: string, intake?: { version:
 }
 export const formatVolunteerTime = (value: number, timeZone: string) =>
   new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(value)
+
+export const supportStates = {
+  open: 'Open', in_progress: 'In progress', awaiting_volunteer: 'Awaiting your reply',
+  resolved: 'Resolved', closed: 'Closed',
+}
+type SupportState = keyof typeof supportStates
+export type SupportHome = {
+  placements: { id: string; organizationId: string; organizationName: string; shiftTitle: string }[]
+  requests: { id: string; organizationName: string; concern: string; openedAt: number; state: SupportState }[]
+}
+export type SupportDetail = {
+  id: string; version: number; state: SupportState; concern: string; openedAt: number
+  updates: { version: number; actor: 'staff' | 'volunteer'; message: string; createdAt: number }[]
+}
+export function supportRequests() {
+  return request<SupportHome>('/support')
+}
+export function supportRequest(id: string) {
+  return request<SupportDetail>('/support/' + encodeURIComponent(id))
+}
+export function submitSupportRequest(csrf: string, key: string, data: { organizationId: string; placementId: string; concern: string }) {
+  return request<{ id: string }>('/support', csrf, data, key)
+}
+export function sendSupportReply(csrf: string, key: string, id: string, data: { expectedVersion: number; message: string }) {
+  return request<{ version: number }>('/support/' + encodeURIComponent(id), csrf, data, key)
+}

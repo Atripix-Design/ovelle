@@ -1,5 +1,5 @@
 import { accommodationAccess, accommodationVolunteers, listAccommodations, listOwnAccommodations, requestAccommodation, respondToAccommodation, setAccommodationReviewer } from './accommodations'
-import { Stage0Error } from '../errors'
+import { manageSupport, openVolunteerSupport, recordStaffSupport, replyToSupport, staffSupportQueue, supportDetail, volunteerSupportHome } from './support'
 import { listOwnAvailability, saveOwnAvailability } from './availability'
 import { getIncident, incidentAccess, listIncidentReportDestinations, listIncidents, reviewIncident, setIncidentReviewer, submitIncidentReport } from './incidents'
 import { listLedGroupBookings } from './group-bookings'
@@ -7,6 +7,7 @@ import { previewGroupSignup, requestGroupRelease, requestGroupSignup } from './g
 import { applyForOpportunity, getOwnApplications, getRecruitmentReview, listPublicOpportunities, saveRecruitmentForm, setRecruitmentListing } from './recruitment'
 import { authenticateRequest } from '../auth/http'
 import type { Principal, RequestContext } from '../contracts'
+import { Stage0Error } from '../errors'
 import { exactObject } from '../domain/input'
 import { boundedJsonBody } from '../http/body'
 import { segment } from '../http/input'
@@ -26,6 +27,10 @@ export async function handleVolunteerPortal(ctx: RequestContext, request: Reques
     ? /^\/api\/v1\/organizations\/([^/]+)\/accommodations(?:\/([^/]+)(\/respond)?)?$/.exec(path)
     : /^\/api\/v1\/volunteer\/accommodations(?:\/([^/]+))?$/.exec(path)
   if (accommodation) return accommodationRequest(ctx, request, transport, accommodation)
+  const support = transport === 'desktop'
+    ? /^\/api\/v1\/organizations\/([^/]+)\/volunteer-support(?:\/([^/]+))?$/.exec(path)
+    : /^\/api\/v1\/volunteer\/support(?:\/([^/]+))?$/.exec(path)
+  if (support) return supportRequest(ctx, request, transport, support)
   const native = /^\/api\/v1\/organizations\/([^/]+)\/volunteer-invitations$/.exec(path)
   const recruitment = /^\/api\/v1\/organizations\/([^/]+)\/volunteer-recruitment\/([^/]+)\/(overview|listing|form)$/.exec(path)
   const opportunity = /^\/api\/v1\/volunteer\/opportunities\/([^/]+)\/apply$/.exec(path)
@@ -154,4 +159,52 @@ async function accommodationRequest(ctx: RequestContext, request: Request, trans
   if (action === 'volunteers') return authResponse(ctx, await accommodationVolunteers(command, organization))
   if (action) return authResponse(ctx, { error: 'not_found' }, 404)
   return authResponse(ctx, await listAccommodations(command, organization))
+}
+
+async function supportRequest(ctx: RequestContext, request: Request, transport: Principal['transport'], route: RegExpExecArray) {
+  if (ctx.config.environment === 'local') return authResponse(ctx, { error: 'not_found' }, 404)
+  if (request.method !== 'GET' && request.method !== 'POST') {
+    return authResponse(ctx, { error: 'method_not_allowed' }, 405, { Allow: 'GET, POST' })
+  }
+  const principal = await authenticateRequest(ctx, request, transport)
+  if (principal.assurance === 'enrollment') return authResponse(ctx, { error: 'not_found' }, 404)
+  const command = { ...ctx, principal, idempotencyKey: request.headers.get('Idempotency-Key') ?? '' }
+  const read = request.method === 'GET'
+  if (transport === 'browser') {
+    const id = route[1] && segment(route[1])
+    if (read) return authResponse(ctx, id ? await supportDetail(command, id) : await volunteerSupportHome(command))
+    const body = await boundedJsonBody(request, 4096)
+    return id
+      ? authResponse(ctx, await replyToSupport(command, id, exactObject(body, ['expectedVersion', 'message'], true)))
+      : authResponse(ctx, await openVolunteerSupport(command, exactObject(body, ['organizationId', 'placementId', 'concern'], true)), 201)
+  }
+
+  const organizationId = segment(route[1]), id = route[2] && segment(route[2])
+  if (read) {
+    const fields = new Map<string, string>()
+    for (const [key, value] of new URL(request.url).searchParams) {
+      if (fields.has(key) || !(['programId', 'locationId'].includes(key) || key === 'personId' && !id)) {
+        throw new Stage0Error('invalid_input')
+      }
+      fields.set(key, segment(value))
+    }
+    const programId = fields.get('programId'), locationId = fields.get('locationId')
+    if (!programId || !locationId) throw new Stage0Error('invalid_input')
+    const scope = { organizationId, programId, locationId }
+    return authResponse(ctx, id ? await supportDetail(command, id, scope) : await staffSupportQueue(command, {
+      ...scope, personId: fields.get('personId'),
+    }))
+  }
+  const fields = id
+    ? ['programId', 'locationId', 'expectedVersion', 'state', 'assigneeId', 'dueAt', 'nextAction', 'message', 'internalNote']
+    : ['programId', 'locationId', 'personId', 'source', 'concern']
+  const input = exactObject(await boundedJsonBody(request, 10000), fields, true)
+  const scope = { organizationId, programId: bodySegment(input.programId), locationId: bodySegment(input.locationId) }
+  return id ? authResponse(ctx, await manageSupport(command, scope, id, input)) : authResponse(ctx, await recordStaffSupport(command, {
+    ...scope, personId: bodySegment(input.personId),
+  }, input), 201)
+}
+
+function bodySegment(value: unknown) {
+  return segment(typeof value === 'string' ? value : '')
 }

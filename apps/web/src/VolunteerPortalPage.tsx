@@ -1,3 +1,4 @@
+import { VolunteerSupport } from './VolunteerSupport'
 import VolunteerAvailability from './VolunteerAvailability'
 import { VolunteerAccommodations } from './VolunteerAccommodations'
 import { VolunteerIncidentReport } from './VolunteerIncidentReport'
@@ -271,6 +272,7 @@ export default function VolunteerPortalPage() {
               : <p>Confirmed. Submit hours after your coordinator records check-out.</p>}
         </section>)}
         {csrf && <RecognitionPreference key={'recognition:' + csrf} csrf={csrf} />}
+        {csrf && <VolunteerSupport key={'support:' + csrf} csrf={csrf} />}
         {csrf && <VolunteerAvailability key={'availability:' + csrf} csrf={csrf}/>}
         {csrf && <section aria-labelledby="volunteer-email" className="desktop-approval-account">
           <h2 id="volunteer-email">Email updates</h2>

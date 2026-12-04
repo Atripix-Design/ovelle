@@ -31,6 +31,7 @@ import { WorkspaceImports } from "./WorkspaceImports";
 import { WorkspaceScopeField } from "./WorkspaceScopeField";
 import type { Hours } from "./WorkspaceHours";
 import { VolunteerProfile } from "./VolunteerProfile";
+import { VolunteerSupportQueue } from './VolunteerSupportQueue'
 import { DesktopAccount } from "./DesktopAccount";
 import "./workspace.css";
 
@@ -903,11 +904,12 @@ export default function LiveWorkspace({ demo, demoToggle }: {
             {record && <Button variant="quiet" onClick={() => navigate(record[2])}>Back to {views.find(([id]) => id === record[2])?.[1]}</Button>}
             {!needsScope && destinations.map(([id, title]) => <Button key={id} variant="secondary" onClick={() => navigate(id)}>{title}</Button>)}
             {scoped && screen === "person" && personId && <VolunteerProfile key={`${org}:${program}:${location}:${personId}`} personId={personId}
-              request={workflowRequest!} scope={scope} onBack={() => navigate(personReturn)} onSaved={() => setRevision(value => value + 1)}
+              request={workflowRequest!} scope={scope} local={guest || demoMode} onBack={() => navigate(personReturn)} onSaved={() => setRevision(value => value + 1)}
               onShift={openShiftById} onHours={id => navigate("recognition", id)} />}
             {scoped && reportsScreen && <WorkspaceReports key={JSON.stringify([org, program, location])} scope={scope} request={workflowRequest!} local={guest || demoMode} />}
             {scoped && importsScreen && <WorkspaceImports key={JSON.stringify([org, program, location])}
               scope={scope} locationName={locationLabel} request={workflowRequest!} onImported={() => setRevision(value => value + 1)} />}
+            {scoped && screen === "follow-up" && !guest && !demoMode && <VolunteerSupportQueue key={JSON.stringify([org, program, location])} scope={scope} request={workflowRequest!} />}
             {scoped && hoursScreen && <WorkspaceHours records={hours} loading={loading} cursor={cursor} onMore={() => void loadMore()}
               selectedId={submissionId} select={setSubmissionId} scope={scope} request={workflowRequest!} locationName={locationLabel}
               onChanged={(view, id) => { navigate(view, id); setRevision(value => value + 1); }} view={screen}

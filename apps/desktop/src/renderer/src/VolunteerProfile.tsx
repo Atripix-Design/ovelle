@@ -4,10 +4,11 @@ import { formatHours, Initials } from './WorkspaceRecords'
 import type { Scope, ServiceRecord, Volunteer } from './WorkspaceRecords'
 import VolunteerSetup from './VolunteerSetup'
 import { VolunteerDocuments } from './VolunteerDocuments'
+import { VolunteerSupportQueue } from './VolunteerSupportQueue'
 import { VolunteerRecognition } from './VolunteerRecognition'
 
-export function VolunteerProfile({ personId, scope, request, onBack, onShift, onSaved, onHours }: {
-  personId: string; scope: Scope; request: (input: unknown) => Promise<unknown>;
+export function VolunteerProfile({ personId, scope, request, local, onBack, onShift, onSaved, onHours }: {
+  personId: string; scope: Scope; local: boolean; request: (input: unknown) => Promise<unknown>;
   onBack: () => void; onShift: (id: string) => void; onSaved: () => void; onHours: (id: string) => void
 }) {
   const [person, setPerson] = useState<(Volunteer & { editable?: boolean }) | null>(null)
@@ -40,6 +41,7 @@ export function VolunteerProfile({ personId, scope, request, onBack, onShift, on
       </section>
     </LoadingBoundary>}
     {person && !error && <VolunteerRecognition key={JSON.stringify([scope, personId])} personId={personId} scope={scope} request={request} />}
+    {person && !error && !local && <VolunteerSupportQueue personId={personId} scope={scope} request={request} />}
     {person?.editable && !error && <VolunteerDocuments personId={personId} scope={scope} request={request} />}
     {editing && person && <VolunteerSetup person={person} scope={scope} request={request} onClose={() => setEditing(false)}
       onSaved={saved => { setPerson({ ...saved, editable: true }); setEditing(false); onSaved() }} />}
