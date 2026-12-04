@@ -18,21 +18,30 @@ async function key(vault: CalendarGrantVault) {
   return crypto.subtle.importKey('raw', Uint8Array.from(vault.keyMaterial), 'AES-GCM', false, ['encrypt', 'decrypt'])
 }
 
-function associatedData(vault: CalendarGrantVault, selectors: readonly (string | number)[]) {
-  return encoder.encode(JSON.stringify(['ovelle:calendar-pending-grant:v1', vault.keyVersion, ...selectors]))
+function associatedData(purpose: 'pending-grant' | 'organizer-credential', vault: CalendarGrantVault, selectors: readonly (string | number)[]) {
+  return encoder.encode(JSON.stringify([`ovelle:calendar-${purpose}:v1`, vault.keyVersion, ...selectors]))
 }
 
-export async function sealCalendarGrant(token: GrantToken, vault: CalendarGrantVault, selectors: readonly (string | number)[]) {
+async function seal(plaintext: string, additionalData: Uint8Array, vault: CalendarGrantVault) {
   const nonce = crypto.getRandomValues(new Uint8Array(12))
   const ciphertext = new Uint8Array(await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv: nonce, additionalData: associatedData(vault, selectors) },
+    { name: 'AES-GCM', iv: nonce, additionalData },
     await key(vault),
-    encoder.encode(JSON.stringify({ accessToken: token.accessToken, refreshToken: token.refreshToken })),
+    encoder.encode(plaintext),
   ))
   const envelope = new Uint8Array(nonce.length + ciphertext.length)
   envelope.set(nonce)
   envelope.set(ciphertext, nonce.length)
   return encodeBase64Url(envelope)
+}
+
+export function sealCalendarGrant(token: GrantToken, vault: CalendarGrantVault, selectors: readonly (string | number)[]) {
+  return seal(JSON.stringify({ accessToken: token.accessToken, refreshToken: token.refreshToken }),
+    associatedData('pending-grant', vault, selectors), vault)
+}
+
+export function sealCalendarOrganizerCredential(refreshToken: string, vault: CalendarGrantVault, selectors: readonly (string | number)[]) {
+  return seal(JSON.stringify({ refreshToken }), associatedData('organizer-credential', vault, selectors), vault)
 }
 
 export async function openCalendarGrant(envelope: string, vault: CalendarGrantVault, selectors: readonly (string | number)[]) {
@@ -42,7 +51,7 @@ export async function openCalendarGrant(envelope: string, vault: CalendarGrantVa
     const bytes = Uint8Array.from(atob(envelope.replaceAll('-', '+').replaceAll('_', '/')), char => char.charCodeAt(0))
     if (encodeBase64Url(bytes) !== envelope) throw new Error()
     const plaintext = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: bytes.slice(0, 12), additionalData: associatedData(vault, selectors) }, secret, bytes.slice(12),
+      { name: 'AES-GCM', iv: bytes.slice(0, 12), additionalData: associatedData('pending-grant', vault, selectors) }, secret, bytes.slice(12),
     )
     const decoded: unknown = JSON.parse(decoder.decode(plaintext))
     if (!isCalendarGrantToken(decoded)) throw new Error()

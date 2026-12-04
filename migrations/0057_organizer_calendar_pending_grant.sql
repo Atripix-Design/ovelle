@@ -11,7 +11,9 @@ CREATE TABLE volunteer_calendar_pending_grants (
   created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL CHECK(expires_at>created_at AND expires_at<=created_at+300000),
   revoked_at INTEGER CHECK(revoked_at>=created_at AND revoked_at<expires_at),
-  CHECK((revoked_at IS NULL) = (ciphertext IS NOT NULL))
+  consumed_at INTEGER CHECK(consumed_at>=created_at AND consumed_at<expires_at),
+  CHECK(revoked_at IS NULL OR consumed_at IS NULL),
+  CHECK((revoked_at IS NULL AND consumed_at IS NULL) = (ciphertext IS NOT NULL))
 );
 
 CREATE INDEX volunteer_calendar_pending_grant_expiry ON volunteer_calendar_pending_grants(expires_at);

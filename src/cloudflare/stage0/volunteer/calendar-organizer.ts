@@ -1,3 +1,4 @@
+import type { D1Database } from '@cloudflare/workers-types'
 import { liveSessionCondition, loadLiveSession } from '../auth/sessions'
 import type { CommandContext } from '../contracts'
 import { guardedBatch } from '../db'
@@ -27,9 +28,22 @@ function owner(ctx: CommandContext, organizationId: string) {
 
 type OrganizerState = 'inactive' | 'active' | 'draining' | 'authorization_lost'
 
-const outstandingDelivery = `SELECT 1 FROM volunteer_calendar_invitation_deliveries d
+export const calendarOrganizerOutstanding = (time = '?') => `SELECT 1 FROM volunteer_calendar_invitation_deliveries d
   WHERE d.organization_id=o.organization_id AND d.organizer_epoch=o.epoch
-    AND (d.create_pending=1 OR d.lease_until>? OR (d.remote_event_id IS NOT NULL AND d.remote_starts_at>?))`
+    AND (d.create_pending=1 OR d.lease_until>${time} OR (d.remote_event_id IS NOT NULL AND d.remote_starts_at>${time}))`
+
+/** Use only in a batch guarded by organizer authority and replacement policy. */
+export function calendarOrganizerUpsert(db: D1Database, verified: VerifiedCalendarOrganizer) {
+  return db.prepare(`INSERT INTO volunteer_calendar_organizers AS o
+      (organization_id,account_id,provider,connection_id,calendar_id,state,epoch,version)
+      VALUES (?,?,?,?,?,'inactive',1,1)
+      ON CONFLICT(organization_id) DO UPDATE SET account_id=excluded.account_id,provider=excluded.provider,
+        connection_id=excluded.connection_id,calendar_id=excluded.calendar_id,state='inactive',
+        epoch=o.epoch+1,version=o.version+1
+      WHERE NOT (o.account_id=excluded.account_id AND o.provider=excluded.provider
+        AND o.connection_id=excluded.connection_id AND o.calendar_id=excluded.calendar_id)`)
+    .bind(verified.organizationId, verified.accountId, verified.provider, verified.connectionId, verified.calendarId)
+}
 
 /** One organizer identity per organization. Older event references stay in
  * their original epoch, so replacement never inherits another calendar's IDs. */
@@ -46,17 +60,8 @@ export async function registerCalendarOrganizer(ctx: CommandContext, verified: V
   const key = [verified.organizationId, verified.accountId, verified.provider, verified.connectionId, verified.calendarId]
   await guardedBatch(ctx, `(${authority.sql}) AND NOT EXISTS(SELECT 1 FROM volunteer_calendar_organizers o
     WHERE o.organization_id=? AND NOT (o.account_id=? AND o.provider=? AND o.connection_id=? AND o.calendar_id=?)
-      AND (o.state='active' OR EXISTS(${outstandingDelivery})))`,
-  [...authority.values, ...key, now, now], [
-    ctx.db.prepare(`INSERT INTO volunteer_calendar_organizers AS o
-      (organization_id,account_id,provider,connection_id,calendar_id,state,epoch,version)
-      VALUES (?,?,?,?,?,'inactive',1,1)
-      ON CONFLICT(organization_id) DO UPDATE SET account_id=excluded.account_id,provider=excluded.provider,
-        connection_id=excluded.connection_id,calendar_id=excluded.calendar_id,state='inactive',
-        epoch=o.epoch+1,version=o.version+1
-      WHERE NOT (o.account_id=excluded.account_id AND o.provider=excluded.provider
-        AND o.connection_id=excluded.connection_id AND o.calendar_id=excluded.calendar_id)`).bind(...key),
-  ])
+      AND (o.state='active' OR EXISTS(${calendarOrganizerOutstanding()})))`,
+  [...authority.values, ...key, now, now], [calendarOrganizerUpsert(ctx.db, verified)])
 }
 
 /** Opt-out drains the existing organizer. Only the same, still-authorized
@@ -67,7 +72,7 @@ export async function setCalendarOrganizerEnabled(ctx: CommandContext, organizat
   if (!await ctx.db.prepare(`SELECT 1 WHERE ${authority.sql}`).bind(...authority.values).first()) throw new Stage0Error('not_found')
   const now = ctx.clock.now()
   const expectedState = enabled
-    ? `AND o.account_id=? AND (o.state='active' OR (o.state IN ('inactive','draining') AND NOT EXISTS(${outstandingDelivery})))`
+    ? `AND o.account_id=? AND (o.state='active' OR (o.state IN ('inactive','draining') AND NOT EXISTS(${calendarOrganizerOutstanding()})))`
     : ''
   await guardedBatch(ctx, `(${authority.sql}) AND EXISTS(SELECT 1 FROM volunteer_calendar_organizers o WHERE o.organization_id=? ${expectedState})`,
     [...authority.values, organizationId, ...(enabled ? [ctx.principal.accountId, now, now] : [])], [
@@ -83,7 +88,7 @@ export async function getCalendarOrganizerStatus(ctx: CommandContext, organizati
   if (!await ctx.db.prepare(`SELECT 1 WHERE ${authority.sql}`).bind(...authority.values).first()) throw new Stage0Error('not_found')
   const now = ctx.clock.now()
   const row = await ctx.db.prepare(`SELECT o.state,
-    EXISTS(${outstandingDelivery}) AS outstanding,
+    EXISTS(${calendarOrganizerOutstanding()}) AS outstanding,
     EXISTS(SELECT 1 FROM organizations g
       JOIN accounts a ON a.id=g.owner_account_id AND a.disabled_at IS NULL
       JOIN organization_memberships m ON m.organization_id=g.id AND m.account_id=a.id AND m.state='active'
