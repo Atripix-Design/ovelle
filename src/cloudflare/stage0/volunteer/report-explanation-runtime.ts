@@ -1,7 +1,7 @@
 import type { ParticipationAssistantProvider } from './participation-assistant'
 import { reportPriorities, type ReportExplanationProvider } from './participation-explanation'
 
-const model = '@cf/meta/llama-3.2-3b-instruct'
+const model = '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
 const system = 'Choose the most actionable first follow-up for a volunteer coordinator. '
   + 'Prefer resolving incomplete attendance or reviewing pending service credit over recounting no-shows. '
   + 'Choose a key with a nonzero count. Return only the priority field.'

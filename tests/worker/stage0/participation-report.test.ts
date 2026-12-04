@@ -130,7 +130,7 @@ it('reports exact totals across a local DST day with live coordinator scope and 
 
   expect(await (await explain()).json()).toEqual({ source: 'ai', priority: 'awaitingReview' })
   expect(ai).toHaveBeenCalledTimes(1)
-  expect(ai.mock.calls[0][0]).toBe('@cf/meta/llama-3.2-3b-instruct')
+  expect(ai.mock.calls[0][0]).toBe('@cf/meta/llama-3.3-70b-instruct-fp8-fast')
   expect(ai.mock.calls[0][1].messages.filter(message => message.role === 'user')).toEqual([
     { role: 'user', content: '{"openCheckouts":1,"awaitingReview":1,"noShows":1}' },
   ])
