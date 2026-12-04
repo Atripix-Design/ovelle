@@ -226,3 +226,34 @@ it('routes volunteer availability through the fixed production account and nativ
   expect((await worker.fetch(request('/api/v1/native' + advice, edge), env)).status).toBe(401)
   expect((await worker.fetch(request('/api/v1' + advice, edge), env)).status).toBe(404)
 })
+
+it('serves revocable calendar capabilities through the production Worker', async () => {
+  const f = await databaseFixture(), env = environment(f.db), edge = { edge: true, ip: '192.0.2.9' }
+  f.ctx.clock.now = Date.now
+  const session = await issueSession(f.ctx, { accountId: 'b', method: 'password' }, 'browser')
+  const path = '/api/v1/volunteer/calendar-subscription'
+  const change = (enabled: boolean) => {
+    const base = request(path, edge)
+    const write = new Request(base, { method: 'POST', headers: {
+      ...Object.fromEntries(base.headers),
+      'Content-Type': 'application/json',
+      'Cookie': `__Host-ovelle_session=${session.token}`,
+      'Origin': origin,
+      'X-CSRF-Token': session.csrfToken!,
+    }, body: JSON.stringify({ enabled }) })
+    Object.defineProperty(write, 'cf', { value: base.cf })
+    return worker.fetch(write as typeof base, env)
+  }
+  const issued = await change(true)
+  expect(issued.status).toBe(200)
+  const { url } = await issued.json() as { url: string }
+  const subscribed = new URL(url)
+  expect(subscribed.origin).toBe(origin)
+  const fetched = await worker.fetch(request(subscribed.pathname, edge), env)
+  expect(fetched.status).toBe(200)
+  expect(fetched.headers.get('Cache-Control')).toBe('no-store')
+  expect(await fetched.text()).toMatch(/^BEGIN:VCALENDAR\r\n[\s\S]*END:VCALENDAR\r\n$/)
+  expect((await worker.fetch(request(subscribed.pathname, { ...edge, worker: true }), env)).status).toBe(503)
+  expect((await change(false)).status).toBe(200)
+  expect((await worker.fetch(request(subscribed.pathname, edge), env)).status).toBe(404)
+})
