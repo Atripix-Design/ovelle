@@ -10,7 +10,7 @@ type DeliveryDependencies = {
   /** Resolve a token for the exact server-loaded organizer and connection.
    * Report revocation only when verified; throw for transient failures. */
   accessToken: (organizer: VerifiedCalendarOrganizer) =>
-    Promise<{ state: 'authorized'; accessToken: string } | { state: 'revoked' }>
+    Promise<{ state: 'authorized'; accessToken: string; recheck?: () => Promise<void> } | { state: 'revoked' }>
   fetcher?: typeof fetch
 }
 
@@ -104,6 +104,7 @@ async function deliver(deps: DeliveryDependencies, organizationId: string, assig
     const provider = calendarProvider({
       provider: planned.provider, accessToken: authorization.accessToken, calendarId: planned.calendarId, fetcher: deps.fetcher,
       async beforeRequest(method) {
+        await authorization.recheck?.()
         const current = await snapshot()
         if (!current || current.organizerVersion !== planned.organizerVersion) throw new CalendarProviderError('authorization')
         if (method === 'POST' || method === 'PATCH') {

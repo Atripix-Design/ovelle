@@ -8,6 +8,7 @@ import { Stage0Error } from '../errors'
 import type { CalendarProvider } from './calendar-invitation-provider'
 import { calendarOrganizerOutstanding, calendarOrganizerUpsert } from './calendar-organizer'
 import { organizerCalendarCatalog, validOrganizerCalendarId } from './calendar-organizer-calendars'
+import { calendarAuthorizationScopes, hasCalendarScopes } from './calendar-organizer-token-provider'
 import { isCalendarGrantToken, openCalendarGrant, sealCalendarGrant, sealCalendarOrganizerCredential, type CalendarGrantVault } from './calendar-organizer-vault'
 
 const lifetime = 300_000
@@ -15,11 +16,6 @@ const authorizationEndpoints = {
   google: 'https://accounts.google.com/o/oauth2/v2/auth',
   microsoft: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
 } as const
-const calendarScopes = {
-  google: ['https://www.googleapis.com/auth/calendar.calendarlist.readonly', 'https://www.googleapis.com/auth/calendar.events.owned'],
-  microsoft: ['https://graph.microsoft.com/Calendars.ReadWrite'],
-} as const
-const additionalScopes = { google: 'openid', microsoft: 'openid profile offline_access' } as const
 
 type Settings = Readonly<{ provider: CalendarProvider; clientId: string; version: number }>
 type GrantSettings = Settings & Readonly<{ vault: CalendarGrantVault }>
@@ -68,7 +64,7 @@ export async function beginCalendarOrganizerOAuth(ctx: RequestContext, principal
   const authorization = new URL(authorizationEndpoints[settings.provider])
   authorization.search = new URLSearchParams({
     response_type: 'code', client_id: settings.clientId, redirect_uri: callback,
-    scope: [additionalScopes[settings.provider], ...calendarScopes[settings.provider]].join(' '), state, nonce,
+    scope: calendarAuthorizationScopes[settings.provider], state, nonce,
     code_challenge_method: 'S256', code_challenge: encodeBase64Url(new Uint8Array(hashed)),
     ...(settings.provider === 'google' ? { access_type: 'offline', prompt: 'select_account consent' } : { prompt: 'select_account' }),
   }).toString()
@@ -139,14 +135,6 @@ function grantSelectors(ctx: RequestContext, settings: Settings, initiator: Init
     initiator.organizationId, initiator.accountId, identity.identityId, identity.identityVersion, identity.identityConnectionVersion, id, stateDigest, expiresAt]
 }
 
-function hasCalendarScopes(provider: CalendarProvider, scopes: unknown) {
-  if (typeof scopes !== 'string' || !scopes || scopes.length > 4096) return false
-  const values = new Set(scopes.split(/\s+/u).map(scope => decodeURIComponent(scope)))
-  if (provider === 'google') return calendarScopes.google.every(scope => values.has(scope))
-  const normalized = new Set(Array.from(values, scope => scope.toLowerCase()))
-  return normalized.has(calendarScopes.microsoft[0].toLowerCase()) || normalized.has('calendars.readwrite')
-}
-
 /** Validate the claimed callback with the existing pinned OIDC verifier.
  * A provider login can only prove the exact identity already linked to the
  * initiating owner and OAuth client. Never link accounts from this callback. */
@@ -159,8 +147,7 @@ export async function completeCalendarOrganizerOAuth(ctx: RequestContext, settin
   }, response, undefined, settings.fetcher)
   const token = { accessToken: tokens.access_token, refreshToken: tokens.refresh_token }
   const expiresIn = tokens.expires_in
-  let granted: boolean
-  try { granted = hasCalendarScopes(settings.provider, tokens.scope) } catch { granted = false }
+  const granted = hasCalendarScopes(settings.provider, tokens.scope, true)
   if (!isCalendarGrantToken(token) || tokens.token_type !== 'bearer' || !granted || typeof expiresIn !== 'number' || !Number.isSafeInteger(expiresIn)
     || expiresIn < 1 || expiresIn > 86_400) throw new Stage0Error('forbidden')
 
@@ -242,10 +229,11 @@ export async function selectCalendarOrganizer(ctx: RequestContext, principal: Pr
   const selected = await catalog.verify(calendarId)
   const epoch = (expected?.epoch ?? 0) + 1
   const owner = grant.row
-  const ciphertext = await sealCalendarOrganizerCredential(grant.token.refreshToken, settings.vault, [
-    ctx.config.environment, ctx.config.origin, organizationId, owner.accountId, settings.provider, settings.clientId, settings.version,
-    selected.id, grantId, epoch, owner.identityId, owner.identityVersion, owner.identityConnectionVersion,
-  ])
+  const ciphertext = await sealCalendarOrganizerCredential({ refreshToken: grant.token.refreshToken }, settings.vault, ctx.config, {
+    organizationId, accountId: owner.accountId, provider: settings.provider, clientId: settings.clientId, configurationVersion: settings.version,
+    calendarId: selected.id, connectionId: grantId, epoch, identityId: owner.identityId, identityVersion: owner.identityVersion,
+    identityConnectionVersion: owner.identityConnectionVersion,
+  }, 1)
   const now = ctx.clock.now()
   await guardedBatch(ctx, `EXISTS(${pending} AND p.state_digest=?12 AND p.ciphertext=?13 AND p.expires_at=?14
       AND p.identity_id=?15 AND p.identity_version=?16 AND p.identity_connection_version=?17)
@@ -256,8 +244,8 @@ export async function selectCalendarOrganizer(ctx: RequestContext, principal: Pr
   [...grant.values(now), owner.stateDigest, owner.ciphertext, owner.expiresAt, owner.identityId, owner.identityVersion,
     owner.identityConnectionVersion, expected?.version ?? 0, expected?.epoch ?? 0], [
     ctx.db.prepare('UPDATE volunteer_calendar_pending_grants SET consumed_at=?,ciphertext=NULL WHERE id=?').bind(now, grantId),
-    ctx.db.prepare(`UPDATE volunteer_calendar_organizer_credentials SET retired_at=?,ciphertext=NULL
-      WHERE organization_id=? AND retired_at IS NULL`).bind(now, organizationId),
+    ctx.db.prepare(`UPDATE volunteer_calendar_organizer_credentials SET retired_at=?,ciphertext=NULL,refresh_lease_id=NULL,refresh_lease_until=NULL
+      WHERE organization_id=? AND retired_at IS NULL AND revoked_at IS NULL`).bind(now, organizationId),
     ctx.db.prepare(`INSERT INTO volunteer_calendar_organizer_credentials(connection_id,organization_id,account_id,provider,calendar_id,
       organizer_epoch,client_id,configuration_version,identity_id,identity_version,identity_connection_version,key_version,ciphertext,created_at)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(grantId, organizationId, owner.accountId, settings.provider, selected.id, epoch,

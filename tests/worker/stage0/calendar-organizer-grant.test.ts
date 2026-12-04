@@ -6,6 +6,7 @@ import {
   beginCalendarOrganizerOAuth, completeCalendarOrganizerOAuth, listCalendarOrganizerChoices, revokeCalendarOrganizerPendingGrant, selectCalendarOrganizer,
 } from '../../../src/cloudflare/stage0/volunteer/calendar-organizer-oauth'
 import { setCalendarOrganizerEnabled } from '../../../src/cloudflare/stage0/volunteer/calendar-organizer'
+import { calendarOrganizerTokenResolver } from '../../../src/cloudflare/stage0/volunteer/calendar-organizer-credentials'
 import { databaseFixture } from './database'
 import { consumerTenant, microsoftIssuer, oidcProviderFixture, tenant } from './oidc-protocol-fixture'
 
@@ -227,7 +228,7 @@ it.each(['google', 'microsoft'] as const)('lists only calendars owned by the %s 
   const key = await crypto.subtle.importKey('raw', vault.keyMaterial, 'AES-GCM', false, ['decrypt'])
   const payload = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: envelope.slice(0, 12),
     additionalData: new TextEncoder().encode(JSON.stringify(['ovelle:calendar-organizer-credential:v1', 'test-key', 'local',
-      f.ctx.config.origin, organizationId, 'a', provider, 'fixture-client', 1, owned.id, grantId, 1, `owner-${provider}`, 1, 1])),
+      f.ctx.config.origin, organizationId, 'a', provider, 'fixture-client', 1, owned.id, grantId, 1, `owner-${provider}`, 1, 1, 1])),
   }, key, envelope.slice(12))
   expect(JSON.parse(new TextDecoder().decode(payload))).toEqual({ refreshToken: 'provider-refresh-secret' })
   expect(await f.execute('SELECT consumed_at,ciphertext FROM volunteer_calendar_pending_grants WHERE id=?', grantId).first())
@@ -289,4 +290,149 @@ it('requires a stable epoch, drains before replacement and retires the old crede
     { connection_id: first, organizer_epoch: 1, retired_at: f.ctx.clock.now(), ciphertext: null },
     { connection_id: second, organizer_epoch: 2, retired_at: null, ciphertext: expect.any(String) },
   ])
+})
+
+async function refreshFixture(provider: 'google' | 'microsoft', reply: (url: string, form: URLSearchParams) => Response | Promise<Response>) {
+  const attempt = await flow(provider)
+  const { grantId } = await attempt.complete()
+  await attempt.select(grantId)
+  const command = { ...f.ctx, principal: owner.principal, idempotencyKey: 'calendar-refresh-management' }
+  await setCalendarOrganizerEnabled(command, organizationId, true)
+  const organizer = { organizationId, accountId: 'a', provider, connectionId: grantId, calendarId: attempt.calendar.owned.id }
+  const calls: string[] = []
+  const fetcher: typeof fetch = (input, init) => {
+    const url = String(input)
+    const form = new URLSearchParams(String(init?.body))
+    expect(init?.redirect).toBe('manual')
+    expect(init?.method).toBe('POST')
+    expect(form.get('grant_type')).toBe('refresh_token')
+    expect(form.get('client_id')).toBe('fixture-client')
+    expect(form.get('client_secret')).toBe('fixture-client-secret')
+    calls.push(url)
+    return Promise.resolve(reply(url, form))
+  }
+  const resolver = calendarOrganizerTokenResolver(f.ctx, { [provider]: { ...attempt.config, fetcher } })
+  return { grantId, organizer, resolve: () => resolver(organizer), resolver, calls, command }
+}
+
+function providerAccess(access: string, values: Record<string, string> = {}) {
+  return Response.json({ token_type: 'Bearer', access_token: access, expires_in: 3600, ...values })
+}
+
+it('retries Google with the preserved refresh token after throttling and caches the safe access credential', async () => {
+  let requests = 0
+  const refresh = await refreshFixture('google', (url, form) => {
+    expect(url).toBe('https://oauth2.googleapis.com/token')
+    expect(form.get('refresh_token')).toBe('provider-refresh-secret')
+    if (++requests === 1) return Response.json({ error: 'vendor-private-response-detail' }, { status: 429 })
+    return providerAccess('new-google-access', { scope: 'https://www.googleapis.com/auth/calendar.events.owned' })
+  })
+  await expect(refresh.resolve()).rejects.toThrow('Calendar provider retryable')
+  const authorized = await refresh.resolve()
+  expect(authorized).toMatchObject({ state: 'authorized', accessToken: 'new-google-access' })
+  if (authorized.state === 'authorized') await expect(authorized.recheck()).resolves.toBeUndefined()
+  await expect(refresh.resolve()).resolves.toMatchObject({ accessToken: 'new-google-access' })
+  expect(requests).toBe(2)
+  const row = await f.execute('SELECT * FROM volunteer_calendar_organizer_credentials').first()
+  expect(row).toMatchObject({ refresh_version: 2, refresh_lease_id: null, revoked_at: null })
+  expect(JSON.stringify(row)).not.toMatch(/provider-refresh-secret|new-google-access|fixture-client-secret|vendor-private-response-detail/)
+})
+
+it('serializes Microsoft refresh and preserves the rotated token across a drain and later access expiry', async () => {
+  let notifyStarted!: () => void
+  let release!: () => void
+  const started = new Promise<void>(resolve => { notifyStarted = resolve })
+  const hold = new Promise<void>(resolve => { release = resolve })
+  const presented: string[] = []
+  const refresh = await refreshFixture('microsoft', async (url, form) => {
+    expect(url).toBe(`https://login.microsoftonline.com/${tenant}/oauth2/v2.0/token`)
+    expect(form.get('scope')).toBe('offline_access https://graph.microsoft.com/Calendars.ReadWrite')
+    presented.push(form.get('refresh_token')!)
+    if (presented.length === 1) {
+      notifyStarted()
+      await hold
+      return providerAccess('access-one', { refresh_token: 'successor-refresh', scope: 'Calendars.ReadWrite' })
+    }
+    return providerAccess('access-two', { refresh_token: 'latest-refresh', scope: 'https://graph.microsoft.com/Calendars.ReadWrite' })
+  })
+  const current = refresh.resolve()
+  await started
+  try {
+    await expect(refresh.resolve()).rejects.toThrow('Calendar provider retryable')
+    await setCalendarOrganizerEnabled(refresh.command, organizationId, false)
+  } finally { release() }
+  await expect(current).rejects.toThrow('Calendar provider retryable')
+  await expect(refresh.resolve()).resolves.toMatchObject({ accessToken: 'access-one' })
+  f.advance(3_600_000)
+  await expect(refresh.resolve()).resolves.toMatchObject({ accessToken: 'access-two' })
+  expect(presented).toEqual(['provider-refresh-secret', 'successor-refresh'])
+  expect(await f.execute('SELECT refresh_version FROM volunteer_calendar_organizer_credentials').first('refresh_version')).toBe(3)
+})
+
+it('fences a late provider result after the expired lease is reclaimed', async () => {
+  let notifyStarted!: () => void
+  let release!: () => void
+  const started = new Promise<void>(resolve => { notifyStarted = resolve })
+  const hold = new Promise<void>(resolve => { release = resolve })
+  let requests = 0
+  const refresh = await refreshFixture('microsoft', async () => {
+    if (++requests === 1) {
+      notifyStarted()
+      await hold
+      return providerAccess('late-access', { refresh_token: 'late-refresh' })
+    }
+    return providerAccess('accepted-access', { refresh_token: 'accepted-refresh' })
+  })
+  const late = refresh.resolve()
+  await started
+  try {
+    f.advance(30_001)
+    await expect(refresh.resolve()).resolves.toMatchObject({ accessToken: 'accepted-access' })
+  } finally { release() }
+  await expect(late).rejects.toThrow('Calendar provider retryable')
+  await expect(refresh.resolve()).resolves.toMatchObject({ accessToken: 'accepted-access' })
+  expect(requests).toBe(2)
+  expect(await f.execute('SELECT refresh_version,refresh_lease_id FROM volunteer_calendar_organizer_credentials').first())
+    .toEqual({ refresh_version: 2, refresh_lease_id: null })
+})
+
+it.each(['invalid_grant', 'scope_loss'] as const)('stops refreshing after the provider verifies %s', async failure => {
+  const refresh = await refreshFixture('google', () => failure === 'invalid_grant'
+    ? Response.json({ error: 'invalid_grant', error_description: 'provider-private-detail' }, { status: 400 })
+    : providerAccess('not-for-events', { scope: 'https://www.googleapis.com/auth/calendar.calendarlist.readonly' }))
+  await expect(refresh.resolve()).resolves.toEqual({ state: 'revoked' })
+  await expect(refresh.resolve()).resolves.toEqual({ state: 'revoked' })
+  expect(refresh.calls).toHaveLength(1)
+  expect(await f.execute('SELECT revoked_at,ciphertext,refresh_lease_id FROM volunteer_calendar_organizer_credentials').first())
+    .toEqual({ revoked_at: f.ctx.clock.now(), ciphertext: null, refresh_lease_id: null })
+  expect(await f.execute('SELECT state FROM volunteer_calendar_organizers').first('state')).toBe('authorization_lost')
+})
+
+it.each(['transfer', 'identity_revocation'] as const)('cannot return an access token after in-flight %s', async action => {
+  let violateAuthority: () => Promise<unknown>
+  const refresh = await refreshFixture('google', async () => {
+    await violateAuthority()
+    return providerAccess('undeliverable-access', { refresh_token: 'undeliverable-successor' })
+  })
+  violateAuthority = action === 'transfer' ? await upcomingTransfer() : () => f.execute(
+    "UPDATE external_identities SET disabled_at=?,version=version+1 WHERE id='owner-google'", f.ctx.clock.now(),
+  ).run()
+  await expect(refresh.resolve()).rejects.toThrow('Calendar provider retryable')
+  await expect(refresh.resolve()).rejects.toThrow('Calendar provider retryable')
+  expect(refresh.calls).toHaveLength(1)
+  expect(await f.execute('SELECT refresh_version,refresh_lease_id FROM volunteer_calendar_organizer_credentials').first())
+    .toEqual({ refresh_version: 1, refresh_lease_id: null })
+})
+
+it('refuses an off-origin redirect, a mismatched organizer, and tampered durable ciphertext', async () => {
+  const refresh = await refreshFixture('google', () => new Response(null, { status: 307,
+    headers: { Location: 'https://unexpected.example.test/token' } }))
+  await expect(refresh.resolve()).rejects.toThrow('Calendar provider retryable')
+  await expect(refresh.resolver({ ...refresh.organizer, organizationId: 'org-b' })).rejects.toThrow('Calendar provider retryable')
+  await f.execute(`UPDATE volunteer_calendar_organizer_credentials SET ciphertext=CASE substr(ciphertext,1,1)
+    WHEN 'A' THEN 'B' ELSE 'A' END || substr(ciphertext,2)`).run()
+  await expect(refresh.resolve()).rejects.toThrow('Calendar provider retryable')
+  expect(refresh.calls).toEqual(['https://oauth2.googleapis.com/token'])
+  expect(await f.execute('SELECT revoked_at,refresh_lease_id FROM volunteer_calendar_organizer_credentials').first())
+    .toEqual({ revoked_at: null, refresh_lease_id: null })
 })

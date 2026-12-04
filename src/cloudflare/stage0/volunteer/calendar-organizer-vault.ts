@@ -1,16 +1,22 @@
 import { encodeBase64Url } from '../domain/base64url'
 import { Stage0Error } from '../errors'
+import type { Stage0Config } from '../config'
+import type { VerifiedCalendarOrganizer } from './calendar-organizer'
 
 export type CalendarGrantVault = Readonly<{ keyVersion: string; keyMaterial: Uint8Array }>
 type GrantToken = { accessToken: string; refreshToken: string }
+export type OrganizerCredential = { refreshToken: string; access?: { token: string; expiresAt: number } }
+type CredentialIdentity = { identityId: string; identityVersion: number; identityConnectionVersion: number }
+export type OrganizerCredentialBinding = VerifiedCalendarOrganizer & CredentialIdentity & { clientId: string; configurationVersion: number; epoch: number }
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false })
 
 export function isCalendarGrantToken(value: unknown): value is GrantToken {
   if (!value || typeof value !== 'object' || !('accessToken' in value) || !('refreshToken' in value)) return false
-  return [value.accessToken, value.refreshToken].every(token => typeof token === 'string' && token.length > 0
-    && token.length <= 8192 && !/[^\x21-\x7e]/u.test(token))
+  return [value.accessToken, value.refreshToken].every(isCalendarToken)
 }
+export const isCalendarToken = (value: unknown): value is string =>
+  typeof value === 'string' && value.length > 0 && value.length <= 8192 && !/[^\x21-\x7e]/u.test(value)
 
 async function key(vault: CalendarGrantVault) {
   if (!(vault.keyMaterial instanceof Uint8Array) || vault.keyMaterial.length !== 32
@@ -40,21 +46,42 @@ export function sealCalendarGrant(token: GrantToken, vault: CalendarGrantVault, 
     associatedData('pending-grant', vault, selectors), vault)
 }
 
-export function sealCalendarOrganizerCredential(refreshToken: string, vault: CalendarGrantVault, selectors: readonly (string | number)[]) {
-  return seal(JSON.stringify({ refreshToken }), associatedData('organizer-credential', vault, selectors), vault)
+function credentialSelectors(config: Pick<Stage0Config, 'environment' | 'origin'>, row: OrganizerCredentialBinding, version: number) {
+  return [config.environment, config.origin, row.organizationId, row.accountId, row.provider, row.clientId, row.configurationVersion,
+    row.calendarId, row.connectionId, row.epoch, row.identityId, row.identityVersion, row.identityConnectionVersion, version]
+}
+
+export function sealCalendarOrganizerCredential(credential: OrganizerCredential, vault: CalendarGrantVault,
+  config: Pick<Stage0Config, 'environment' | 'origin'>, row: OrganizerCredentialBinding, version: number) {
+  return seal(JSON.stringify(credential), associatedData('organizer-credential', vault, credentialSelectors(config, row, version)), vault)
+}
+
+export async function openCalendarOrganizerCredential(envelope: string, vault: CalendarGrantVault,
+  config: Pick<Stage0Config, 'environment' | 'origin'>, row: OrganizerCredentialBinding, version: number): Promise<OrganizerCredential> {
+  const value = await open(envelope, vault, associatedData('organizer-credential', vault, credentialSelectors(config, row, version)))
+  if (!value || typeof value !== 'object' || !('refreshToken' in value) || !isCalendarToken(value.refreshToken)) throw new Stage0Error('unauthenticated')
+  if (!('access' in value)) return { refreshToken: value.refreshToken }
+  const access = value.access
+  if (!access || typeof access !== 'object' || !('token' in access) || !isCalendarToken(access.token)
+    || !('expiresAt' in access) || typeof access.expiresAt !== 'number' || !Number.isSafeInteger(access.expiresAt)) throw new Stage0Error('unauthenticated')
+  return { refreshToken: value.refreshToken, access: { token: access.token, expiresAt: access.expiresAt } }
 }
 
 export async function openCalendarGrant(envelope: string, vault: CalendarGrantVault, selectors: readonly (string | number)[]) {
+  const value = await open(envelope, vault, associatedData('pending-grant', vault, selectors))
+  if (!isCalendarGrantToken(value)) throw new Stage0Error('unauthenticated')
+  return value
+}
+
+async function open(envelope: string, vault: CalendarGrantVault, additionalData: Uint8Array): Promise<unknown> {
   const secret = await key(vault)
   try {
     if (!/^[A-Za-z0-9_-]{40,48000}$/.test(envelope)) throw new Error()
     const bytes = Uint8Array.from(atob(envelope.replaceAll('-', '+').replaceAll('_', '/')), char => char.charCodeAt(0))
     if (encodeBase64Url(bytes) !== envelope) throw new Error()
     const plaintext = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: bytes.slice(0, 12), additionalData: associatedData('pending-grant', vault, selectors) }, secret, bytes.slice(12),
+      { name: 'AES-GCM', iv: bytes.slice(0, 12), additionalData }, secret, bytes.slice(12),
     )
-    const decoded: unknown = JSON.parse(decoder.decode(plaintext))
-    if (!isCalendarGrantToken(decoded)) throw new Error()
-    return decoded
+    return JSON.parse(decoder.decode(plaintext))
   } catch { throw new Stage0Error('unauthenticated') }
 }

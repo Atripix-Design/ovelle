@@ -13,9 +13,16 @@ CREATE TABLE volunteer_calendar_organizer_credentials (
   identity_version INTEGER NOT NULL CHECK(identity_version>=1),
   identity_connection_version INTEGER NOT NULL CHECK(identity_connection_version>=1),
   key_version TEXT NOT NULL CHECK(length(key_version) BETWEEN 1 AND 200),
-  ciphertext TEXT CHECK(length(ciphertext) BETWEEN 40 AND 24000),
+  ciphertext TEXT CHECK(length(ciphertext) BETWEEN 40 AND 48000),
   created_at INTEGER NOT NULL,
   retired_at INTEGER CHECK(retired_at>=created_at),
-  CHECK((retired_at IS NULL) = (ciphertext IS NOT NULL)),
+  revoked_at INTEGER CHECK(revoked_at>=created_at),
+  refresh_version INTEGER NOT NULL DEFAULT 1 CHECK(refresh_version>=1),
+  refresh_lease_id TEXT,
+  refresh_lease_until INTEGER,
+  CHECK(retired_at IS NULL OR revoked_at IS NULL),
+  CHECK((retired_at IS NULL AND revoked_at IS NULL) = (ciphertext IS NOT NULL)),
+  CHECK((refresh_lease_id IS NULL) = (refresh_lease_until IS NULL)),
+  CHECK(ciphertext IS NOT NULL OR refresh_lease_id IS NULL),
   UNIQUE(organization_id,organizer_epoch)
 );
