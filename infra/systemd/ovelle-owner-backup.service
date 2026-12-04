@@ -1,0 +1,17 @@
+# Install under the dedicated ovelle-backup account's user manager.
+# Its private config is %h/.config/ovelle/backup/writer.json.
+# Its writer workDirectory is %h/.local/state/ovelle/backup/writer (public PEM only).
+[Unit]
+Description=Ovelle encrypted owner backup
+ConditionUser=ovelle-backup
+
+[Service]
+Type=oneshot
+UMask=0077
+NoNewPrivileges=yes
+LimitCORE=0
+TimeoutStartSec=1h
+Environment=OVELLE_BACKUP_NODE=node
+Environment=OVELLE_BACKUP_RUNNER_ROOT=%h/.local/share/ovelle/backup-runner
+LoadCredential=writer.json:%h/.config/ovelle/backup/writer.json
+ExecStart=/usr/bin/flock --nonblock --conflict-exit-code 75 --no-fork %t/ovelle-owner-backup.lock /usr/bin/env -- ${OVELLE_BACKUP_NODE} --experimental-sqlite ${OVELLE_BACKUP_RUNNER_ROOT}/scripts/run-owner-backup-service.mjs
