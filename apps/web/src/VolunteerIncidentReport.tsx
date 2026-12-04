@@ -46,6 +46,7 @@ export function VolunteerIncidentReport({ csrf }: { csrf: string }) {
   }
 
   return <section className="desktop-approval-account" aria-label="Incident reporting">
+    <h2>Incident reporting</h2>
     {!organizations && <Button variant="secondary" disabled={busy} onClick={()=>void open()}>Report a concern</Button>}
     {organizations && (
       sent ? <p role="status">The organization received your report.</p>

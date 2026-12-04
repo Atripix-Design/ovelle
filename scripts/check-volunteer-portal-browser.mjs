@@ -47,6 +47,12 @@ try {
     return { context, page, signIn }
   }
 
+  async function show(page, name) {
+    const option = page.getByRole('radio', { name, exact: true })
+    await option.click()
+    assert.ok(await option.isChecked())
+  }
+
   // Mobile discovers an opted-in opportunity before it has a roster record.
   const { context: mobile, page, signIn } = await pageAt({ width: 390, height: 844 }, false)
   await page.goto(origin + '/volunteer/opportunities')
@@ -96,6 +102,9 @@ try {
   assert.equal(invitation.status, 201)
   const { hash } = new URL((await invitation.json()).url)
   await page.goto(origin + '/volunteer' + hash)
+  await page.getByRole('heading', { name: 'Upcoming shifts' }).waitFor()
+  assert.equal(await page.getByRole('region', { name: 'Email updates' }).count(), 0)
+  await show(page, 'Settings')
   const emailSettings = page.getByRole('region', { name: 'Email updates' })
   await emailSettings.getByRole('button', { name: 'Enable email updates' }).click()
   await emailSettings.getByRole('button', { name: 'Turn off email updates' }).waitFor()
@@ -105,6 +114,7 @@ try {
   await appreciation.getByRole('button', { name: 'Turn off appreciation email' }).waitFor()
   await emailSettings.getByRole('button', { name: 'Turn off email updates' }).waitFor()
   assert.equal(await execute("SELECT account_id FROM volunteer_recognition_preferences").first('account_id'), 'participant')
+  await show(page, 'Dashboard')
   const button = page.getByRole('button', { name: 'Confirm shift' })
   await button.focus()
   await page.keyboard.press('Enter')
@@ -129,6 +139,7 @@ try {
   await support.getByText('Your reply was added.', { exact: true }).waitFor()
   assert.equal(await execute("SELECT state FROM volunteer_support_updates WHERE actor_kind='volunteer'").first('state'), 'in_progress')
   console.log('Volunteer portal support created and replied through real browser controls; staff notes stayed private.')
+  await show(page, 'Settings')
   const availability = page.getByRole('region', { name: 'Availability', exact: true })
   await availability.getByRole('button', { name: 'Manage availability' }).press('Enter')
   await availability.getByText('Community Food Bank', { exact: true }).waitFor()
@@ -148,6 +159,7 @@ try {
     timeZone: 'America/New_York', weekly: [{ weekday: 1, start: 540, end: 1020 }], overrides: [{ date, hours: null }],
   })
   assert.equal((await staff('incidents/reviewer', { membershipId:'owner:food-bank', expectedVersion:0 })).status, 200)
+  await show(page, 'Dashboard')
   const reporting=page.getByRole('region',{name:'Incident reporting'})
   await reporting.getByRole('button',{name:'Report a concern'}).press('Enter')
   await reporting.getByText(/no real-time monitoring/).waitFor()
@@ -160,6 +172,7 @@ try {
   assert.equal(await execute("SELECT facts FROM incident_reports WHERE organization_id='food-bank'").first('facts'),privateFacts)
   assert.equal(await page.getByText(privateFacts).count(),0)
   assert.equal((await staff('accommodations/reviewer', { membershipId: 'owner:food-bank', expectedVersion: 0 })).status, 200)
+  await show(page, 'Settings')
   const adjustments = page.getByRole('region', { name: 'Volunteer adjustments' })
   await adjustments.getByRole('button', { name: 'Volunteer adjustments' }).press('Enter')
   const adjustment = 'A seated sorting station would help me take part'
@@ -176,12 +189,17 @@ try {
   assert.equal(await support.getByText(adjustment, { exact: true }).count(), 0)
   assert.equal(await adjustments.getByText('Where do I pick up supplies?', { exact: true }).count(), 0)
   console.log('Volunteer browser submitted a private practical adjustment and loaded its outcome.')
+  await show(page, 'Dashboard')
   const updates = page.getByRole('region', { name: 'Shift updates' })
   await updates.getByText('Shift confirmed', { exact: true }).waitFor()
+  await show(page, 'Settings')
   await emailSettings.getByText('Queued', { exact: true }).waitFor()
   assert.equal((await controlRequest('dispatch-email', {})).status, 204)
+  await show(page, 'Dashboard')
   await page.getByRole('button', { name: 'Refresh shifts' }).click()
+  await show(page, 'Settings')
   await emailSettings.getByText('Accepted by email service', { exact: true }).waitFor()
+  await show(page, 'Dashboard')
   const calendarDownload = page.waitForEvent('download')
   await page.getByRole('link', { name: 'Download calendar event' }).click()
   const calendarFile = await calendarDownload
@@ -191,6 +209,7 @@ try {
   for await (const chunk of stream) calendar += chunk.toString()
   assert.match(calendar, /BEGIN:VCALENDAR\r\n/)
   assert.match(calendar, /STATUS:CONFIRMED\r\nSUMMARY:Food sorting\r\n/)
+  await show(page, 'Settings')
   const subscription = page.getByRole('region', { name: 'Calendar subscription' })
   await subscription.getByRole('button', { name: 'Create calendar link' }).press('Enter')
   const calendarLink = subscription.getByRole('textbox', { name: 'Private calendar link' })
@@ -224,6 +243,7 @@ try {
   assert.equal((await staff(`volunteer-assignments/${assignment}/check-in`, scoped)).status, 200)
   assert.equal((await controlRequest('advance', {})).status, 204)
   assert.equal((await staff(`volunteer-assignments/${assignment}/check-out`, scoped)).status, 200)
+  await show(page, 'Dashboard')
   await page.getByRole('button', { name: 'Refresh shifts' }).click()
   const breaks = page.getByRole('textbox', { name: 'Unpaid break minutes' })
   await breaks.fill('80')
@@ -233,6 +253,11 @@ try {
   await page.getByRole('button', { name: 'Submit hours' }).click()
   await page.getByText('Hours awaiting review').waitFor()
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  if (process.env.OVELLE_PORTAL_CAPTURES) {
+    await page.screenshot({ path: process.env.OVELLE_PORTAL_CAPTURES + '/mobile-dashboard.png', fullPage: true })
+    await show(page, 'Settings')
+    await page.screenshot({ path: process.env.OVELLE_PORTAL_CAPTURES + '/mobile-settings.png', fullPage: true })
+  }
   await mobile.close()
   const submission = await execute("SELECT id FROM volunteer_hours_submissions WHERE organization_id='food-bank'").first('id')
   assert.equal((await staff(`volunteer-hours/${submission}/review`, {
@@ -240,7 +265,7 @@ try {
   })).status, 200)
 
   const { context: availabilityContext, page: availabilityPage } = await pageAt({ width: 1280, height: 900 })
-  await availabilityPage.goto(origin + '/volunteer')
+  await availabilityPage.goto(origin + '/volunteer?view=settings')
   const desktopAvailability = availabilityPage.getByRole('region', { name: 'Availability', exact: true })
   await desktopAvailability.getByRole('button', { name: 'Manage availability' }).press('Enter')
   assert.equal(await desktopAvailability.getByLabel('Availability time zone').inputValue(), 'America/New_York')
@@ -300,12 +325,17 @@ try {
   // A separate desktop context shows the same decision without the invite secret.
   const { context: desktop, page: wide } = await pageAt({ width: 1280, height: 900 })
   await wide.goto(origin + '/volunteer')
+  await wide.getByRole('dialog', { name: 'Verify with a passkey' }).getByRole('button', { name: 'Not now' }).click()
   await wide.getByText('Hours approved · 50 minutes').waitFor()
+  if (process.env.OVELLE_PORTAL_CAPTURES) await wide.screenshot({ path: process.env.OVELLE_PORTAL_CAPTURES + '/desktop-dashboard.png', fullPage: true })
+  await show(wide, 'Settings')
+  if (process.env.OVELLE_PORTAL_CAPTURES) await wide.screenshot({ path: process.env.OVELLE_PORTAL_CAPTURES + '/desktop-settings.png', fullPage: true })
   const wideAppreciation = wide.getByRole('region', { name: 'Appreciation email' })
   await wideAppreciation.getByRole('button', { name: 'Turn off appreciation email' }).click()
   await wideAppreciation.getByRole('button', { name: 'Enable appreciation email' }).waitFor()
   await wide.getByRole('button', { name: 'Turn off email updates' }).waitFor()
   assert.equal(await execute("SELECT count(*) AS total FROM volunteer_recognition_preferences").first('total'), 0)
+  await show(wide, 'Dashboard')
   const group = wide.getByRole('region', { name: 'Neighborhood crew', exact: true })
   await group.getByText('Group participant · Ready', { exact: true }).waitFor()
   assert.equal(await group.getByText('Private intake review').count(), 0)
