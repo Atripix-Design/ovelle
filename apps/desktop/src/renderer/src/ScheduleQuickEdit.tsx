@@ -20,6 +20,7 @@ export function ScheduleQuickEdit({ selection, location, scope, request, onSaved
   const messageId = useId()
   const item = selection.kind === 'edit' ? selection.item : null
   const [title, setTitle] = useState(item?.title ?? '')
+  const [titleVisited, setTitleVisited] = useState(false)
   const [start, setStart] = useState(() => localDateTime(selection.kind === 'edit' ? selection.item.startsAt : timeOnDay(selection.day, 9)))
   const [end, setEnd] = useState(() => localDateTime(selection.kind === 'edit' ? selection.item.endsAt : timeOnDay(selection.day, 10)))
   const [capacity, setCapacity] = useState(String(item?.capacity ?? 1))
@@ -34,12 +35,15 @@ export function ScheduleQuickEdit({ selection, location, scope, request, onSaved
   const endsAt = item && end === localDateTime(item.endsAt) ? item.endsAt : localDateTimeMs(end)
   const seats = Number(capacity), count = Number(repeatCount)
   const changed = !item || title.trim() !== item.title || startsAt !== item.startsAt || endsAt !== item.endsAt || seats !== item.capacity
+  const needsTitle = title.trim().length === 0
+  const titleMessage = editable && needsTitle ? 'A title is required.' : undefined
   const timeIssue = !Number.isSafeInteger(startsAt) || startsAt < 0 ? { field: 'start', message: 'Choose a valid start date and time.' }
-    : !Number.isSafeInteger(endsAt) || endsAt <= startsAt ? { field: 'end', message: 'End must be after the start.' }
+    : !Number.isSafeInteger(endsAt) ? { field: 'end', message: 'Choose a valid end date and time, such as 17:00.' }
+    : endsAt <= startsAt ? { field: 'end', message: 'End must be after the start.' }
     : item && !draft && (startsAt !== item.startsAt || endsAt !== item.endsAt) && startsAt <= Date.now() ? { field: 'start', message: 'Choose a start time in the future.' }
     : null
   const minimumCapacity = item ? 0 : 1
-  const valid = title.trim().length > 0 && !timeIssue && capacity !== '' && Number.isSafeInteger(seats) && seats >= minimumCapacity && seats <= 100000 &&
+  const valid = !needsTitle && !timeIssue && capacity !== '' && Number.isSafeInteger(seats) && seats >= minimumCapacity && seats <= 100000 &&
     (!!item || (Number.isInteger(count) && count >= 1 && count <= 12 && (count === 1 || startsAt > Date.now())))
   const canRescheduleSeries = !!item?.seriesId && draft && movable && item.startsAt > Date.now()
   const rescheduleTimes = !!item && (startsAt !== item.startsAt || endsAt !== item.endsAt) &&
@@ -70,8 +74,9 @@ export function ScheduleQuickEdit({ selection, location, scope, request, onSaved
     {dismiss => <>
       <p className="schedule-editor-context">{location}{item && draft && ' · Draft'}</p>
       <form onSubmit={event => { event.preventDefault(); save() }}>
-        <Field label="Shift title" value={title} placeholder={item ? undefined : 'Enter a shift title'} onChange={event => setTitle(event.target.value)} maxLength={200}
-          readOnly={!editable} disabled={locked} data-dialog-initial-focus={editable || undefined} />
+        <Field label="Shift title" value={title} onChange={event => setTitle(event.target.value)} maxLength={200}
+          onBlur={() => setTitleVisited(true)} hint={titleVisited ? undefined : titleMessage} error={titleVisited ? titleMessage : undefined}
+          aria-required={editable || undefined} readOnly={!editable} disabled={locked} data-dialog-initial-focus={editable || undefined} />
         <DateTimePicker label="Starts" value={start} onValueChange={setStart} readOnly={!movable} disabled={locked}
           invalid={timeIssue?.field === 'start' || undefined} describedBy={timeIssue?.field === 'start' ? messageId : undefined} />
         <DateTimePicker label="Ends" value={end} onValueChange={setEnd} readOnly={!movable} disabled={locked}
