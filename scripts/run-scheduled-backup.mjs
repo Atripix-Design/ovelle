@@ -16,6 +16,7 @@ function requireProfile(environment) {
     OVELLE_BACKUP_PUBLIC_KEY_SHA256: keySha256, OVELLE_BACKUP_R2_ACCOUNT_ID: accountId,
     OVELLE_BACKUP_R2_BUCKET: bucket, OVELLE_BACKUP_R2_MANAGED_HOST: managedHost,
     OVELLE_BACKUP_R2_ACCESS_KEY_ID: accessKeyId, OVELLE_BACKUP_R2_SECRET_ACCESS_KEY: secretAccessKey,
+    OVELLE_BACKUP_R2_SESSION_TOKEN: sessionToken,
   } = environment
   if (![organizationId, ownerAccountId].every(id => /^[a-zA-Z0-9_-]{1,128}$/.test(id ?? '')) || !isSha256(keySha256)) {
     throw new Error('Configured organization, owner and pinned public recovery key digest are required.')
@@ -27,7 +28,7 @@ function requireProfile(environment) {
   return {
     organizationId, ownerAccountId, keySha256, bucket, managedHost,
     endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
-    credentials: { accessKeyId, secretAccessKey },
+    credentials: { accessKeyId, secretAccessKey, sessionToken: sessionToken || undefined },
   }
 }
 
@@ -159,6 +160,7 @@ Set OVELLE_BACKUP_ORGANIZATION, OVELLE_BACKUP_OWNER, and
 OVELLE_BACKUP_PUBLIC_KEY_SHA256 (SHA-256 of recipient.pem). Set
 OVELLE_BACKUP_R2_ACCOUNT_ID, OVELLE_BACKUP_R2_BUCKET, OVELLE_BACKUP_R2_MANAGED_HOST
 (pub-<id>.r2.dev), OVELLE_BACKUP_R2_ACCESS_KEY_ID and OVELLE_BACKUP_R2_SECRET_ACCESS_KEY.
+Set OVELLE_BACKUP_R2_SESSION_TOKEN when using short-lived R2 credentials.
 Provision the dedicated bucket with no public custom domains, its managed
 endpoint disabled, and object read/write credentials scoped only to that
 bucket. Keep the private recovery key outside the writer. Verify one restore
