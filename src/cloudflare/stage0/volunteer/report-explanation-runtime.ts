@@ -1,6 +1,7 @@
+import type { ParticipationAssistantProvider } from './participation-assistant'
 import { reportPriorities, type ReportExplanationProvider } from './participation-explanation'
 
-const model = '@cf/meta/llama-3.2-3b-instruct'
+const model = '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
 const system = 'Choose the most actionable first follow-up for a volunteer coordinator. '
   + 'Prefer resolving incomplete attendance or reviewing pending service credit over recounting no-shows. '
   + 'Choose a key with a nonzero count. Return only the priority field.'
@@ -31,12 +32,13 @@ function canLimit(value: unknown): value is RateBinding {
 
 /** The hosted entry point supplies the capability only when the operator has
  * installed both bindings and explicitly enabled it in the matching environment. */
-export function reportExplanationRuntime(env: Record<string, unknown>, environment: 'development' | 'production'): ReportExplanationProvider | undefined {
+export function reportExplanationRuntime(env: Record<string, unknown>, environment: 'development' | 'production', feature: 'report' | 'assistant' = 'report'): ReportExplanationProvider | undefined {
   const { REPORT_AI: ai, REPORT_AI_RATE_LIMIT: limiter } = env
-  if (env.APP_ENV !== environment || env.REPORT_AI_ENABLED !== 'true' || !canRun(ai) || !canLimit(limiter)) return
+  const setting = feature === 'assistant' ? env.PARTICIPATION_ASSISTANT_AI_ENABLED : env.REPORT_AI_ENABLED
+  if (env.APP_ENV !== environment || setting !== 'true' || !canRun(ai) || !canLimit(limiter)) return
 
   return {
-    admit: async accountId => (await limiter.limit({ key: 'report-explanation:' + accountId })).success === true,
+    admit: async accountId => (await limiter.limit({ key: feature + '-explanation:' + accountId })).success === true,
     choose: async ({ openCheckouts, awaitingReview, noShows }) => {
       // Project again at the final provider boundary.
       const signals = { openCheckouts, awaitingReview, noShows }
@@ -64,4 +66,15 @@ export function reportExplanationRuntime(env: Record<string, unknown>, environme
       return response.length <= 256 ? JSON.parse(response) as unknown : null
     },
   }
+}
+
+
+/** The operator admits only organizations that have opted in to managed reasoning. */
+export function participationAssistantRuntime(env: Record<string, unknown>, environment: 'development' | 'production'): ParticipationAssistantProvider | undefined {
+  const value = env.PARTICIPATION_ASSISTANT_AI_ORGANIZATIONS
+  if (typeof value !== 'string' || value.length > 2048) return
+  const organizations = value.split(',')
+  if (organizations.some(id => !/^[A-Za-z0-9_-]{1,128}$/.test(id))) return
+  const provider = reportExplanationRuntime(env, environment, 'assistant')
+  return provider && { ...provider, allowsOrganization: id => organizations.includes(id) }
 }

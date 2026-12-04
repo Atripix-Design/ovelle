@@ -7,7 +7,8 @@ import { donorPath, donorRuntime } from './stage0/giving/donor-config'
 import { developmentStripeRuntime } from './stage0/giving/stripe-runtime'
 import { developmentJustGivingRuntime } from './stage0/giving/justgiving-runtime'
 
-import { reportExplanationRuntime } from './stage0/volunteer/report-explanation-runtime'
+import { participationAssistantRuntime, reportExplanationRuntime } from './stage0/volunteer/report-explanation-runtime'
+import { recognitionEmailRuntime, runRecognitionDelivery } from './stage0/volunteer/recognition-delivery'
 import { runScheduledVolunteerEmail, volunteerEmailRuntime } from './stage0/volunteer/placement-email-delivery'
 
 interface Env { APP_ENV: string; DB: D1Database; AUTH_EMAIL?: SendEmail; [key: string]: unknown }
@@ -15,26 +16,32 @@ interface Env { APP_ENV: string; DB: D1Database; AUTH_EMAIL?: SendEmail; [key: s
 /** Hosted entry points expose only the reviewed account, workflow and staff routes.
  * Identity linking, recovery and unrelated administration remain separate. */
 function workflowPath(path: string): boolean {
+  if (/^\/api\/v1\/(?:volunteer\/support|native\/organizations\/[^/]+\/volunteer-support)(?:\/[^/]+)?$/.test(path)) return true
+  if (/^\/api\/v1\/(?:volunteer\/(?:incidents|accommodations)(?:\/[^/]+)?|native\/organizations\/[^/]+\/(?:incidents(?:\/[^/]+(?:\/review)?)?|accommodations(?:\/[^/]+(?:\/respond)?)?))$/.test(path)) return true
   if (donorPath(path)) return true
   if (['/api/v1/auth/prelogin', '/api/v1/auth/enrollment', '/api/v1/auth/enrollment/contact', '/api/v1/auth/enrollment/confirm', '/api/v1/me', '/api/v1/auth/logout', '/api/v1/auth/logout-all', '/api/v1/auth/desktop/requests', '/api/v1/auth/desktop/exchange', '/api/v1/auth/desktop/approve', '/api/v1/native/me', '/api/v1/native/auth/logout', '/api/v1/native/me/organizations', '/api/v1/native/organizations'].includes(path)) return true
   if (/^\/api\/v1\/auth\/oidc\/(google|microsoft)\/(start|callback)$/.test(path)) return true
   if (/^\/api\/v1\/auth\/saml\/(start|callback|enrollment(?:\/(contact|confirm))?)$/.test(path)) return true
   if (/^\/api\/v1\/auth\/passkeys\/(register|step-up)\/(start|finish)$/.test(path)) return true
   if (/^\/api\/v1\/auth\/password\/(login|signup|reset)\/(start|status|confirm|registration|proof|finish)$/.test(path)) return true
-  if (/^\/api\/v1\/(?:volunteer\/(?:invitation\/(?:preview|accept)|placements(?:\/[^/]+\/hours)?|opportunities(?:\/[^/]+\/apply)?|applications)|native\/organizations\/[^/]+\/(?:volunteer-invitations|volunteer-recruitment\/[^/]+\/(?:overview|listing)))$/.test(path)) return true
+  if (/^\/api\/v1\/(?:volunteer\/(?:invitation\/(?:preview|accept)|placements(?:\/[^/]+\/hours)?|opportunities(?:\/[^/]+\/apply)?|applications)|native\/organizations\/[^/]+\/(?:volunteer-invitations|volunteer-recruitment\/[^/]+\/(?:overview|listing|form)))$/.test(path)) return true
   if (/^\/api\/v1\/volunteer\/(?:group-bookings(?:\/[^/]+\/release-request)?|group-signup\/(?:preview|request))$/.test(path) || /^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-groups\/[^/]+(?:\/[^/]+\/(?:assign|admit|release|leader|signup-link|revoke-signup-link))?$/.test(path)) return true
   if (/^\/api\/v1\/volunteer\/(?:updates|placements\/[^/]+\/calendar)$/.test(path)) return true
-  if (path === '/api/v1/volunteer/email-preferences') return true
+  if (path === '/api/v1/volunteer/email-preferences' || path === '/api/v1/volunteer/recognition-preference') return true
+  if (path === '/api/v1/volunteer/availability' || /^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-occurrences\/[^/]+\/availability$/.test(path)) return true
   if (/^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-series(?:\/[^/]+\/reschedule)?$/.test(path)) return true
+  if (/^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-recognition\/[^/]+$/.test(path)) return true
   if (/^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-documents\/[^/]+(?:\/[^/]+(?:\/acknowledge)?)?$/.test(path)) return true
   if (/^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-imports\/(?:preview|commit)$/.test(path)) return true
-  if (/^\/api\/v1\/native\/organizations\/[^/]+\/volunteer-walk-ins$/.test(path)) return true
+  if (/^\/api\/v1\/native\/organizations\/[^/]+\/group-signup-policy$/.test(path)) return true
+  if (/^\/api\/v1\/native\/organizations\/[^/]+\/(?:volunteer-walk-ins|staff-continuity)$/.test(path)) return true
+  if (/^\/api\/v1\/native\/organizations\/[^/]+\/ownership-transfer(?:\/[^/]+\/(?:accept|revoke))?$/.test(path)) return true
   if (/^\/api\/v1\/invitations\/(preview|accept)$/.test(path)) return true
   if (/^\/api\/v1\/native\/organizations\/[^/]+\/(?:invitations(?:\/[^/]+(?:\/(?:resend|revoke))?)?|memberships(?:\/[^/]+(?:\/(?:grants|volunteer-grants|revoke))?)?)$/.test(path)) return true
   if (path === '/api/v1/giving/connections/square/callback' || /^\/api\/v1\/native\/organizations\/[^/]+\/giving\/connections\/square\/(status|preview|start|revoke|link|unlink)$/.test(path)) return true
   if (path === '/api/v1/giving/connections/stripe/callback' || /^\/api\/v1\/native\/organizations\/[^/]+\/giving\/connections\/stripe\/(status|preview|start|retire|link|unlink)$/.test(path)) return true
   if (path === '/api/v1/giving/connections/justgiving/callback' || /^\/api\/v1\/native\/organizations\/[^/]+\/giving\/connections\/justgiving\/(status|preview|start|retire)$/.test(path)) return true
-  return /^\/api\/v1\/native\/organizations\/[^/]+(?:\/(?:programs(?:\/[^/]+)?|locations(?:\/[^/]+)?|event-drafts|giving(?:\/[^/]+\/end)?|volunteers(?:\/[^/]+)?|volunteer-schedule|volunteer-readiness(?:\/(?:decision|evidence))?|volunteer-occurrences\/[^/]+(?:\/(?:roster|roles|publish|waitlist)|\/roles\/[^/]+\/criteria)?|volunteer-assignments(?:\/[^/]+\/(?:check-in|check-out|hours|cancel|presence|corrections))?|volunteer-hours(?:\/[^/]+\/(?:review|history|clarification))?|volunteer-waitlist\/[^/]+\/(?:offers|withdraw)|volunteer-offers\/[^/]+\/(?:confirm|withdraw)|volunteer-corrections(?:\/[^/]+\/resolve)?|volunteer-service-history|volunteer-participation-report(?:\/explain)?))?$/.test(path)
+  return /^\/api\/v1\/native\/organizations\/[^/]+(?:\/(?:programs(?:\/[^/]+)?|locations(?:\/[^/]+)?|event-drafts|giving(?:\/[^/]+\/end)?|volunteers(?:\/[^/]+)?|volunteer-schedule|volunteer-readiness(?:\/(?:decision|evidence))?|volunteer-occurrences\/[^/]+(?:\/(?:roster|roles|publish|waitlist)|\/roles\/[^/]+\/criteria)?|volunteer-assignments(?:\/[^/]+\/(?:check-in|check-out|hours|cancel|presence|corrections))?|volunteer-hours(?:\/[^/]+\/(?:review|history|clarification))?|volunteer-waitlist\/[^/]+\/(?:offers|withdraw)|volunteer-offers\/[^/]+\/(?:confirm|withdraw)|volunteer-corrections(?:\/[^/]+\/resolve)?|volunteer-service-history|volunteer-participation-report(?:\/(?:explain|assistant))?))?$/.test(path)
 }
 function unavailable(): Response {
   return Response.json({ error: 'unavailable' }, { status: 503, headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'" } })
@@ -47,7 +54,8 @@ export function createHostedWorker(environment: 'development' | 'production', or
   if (origin !== expectedOrigin) throw new Error('Invalid hosted Worker origin')
   return {
     async scheduled(_controller: ScheduledController, env: Env) {
-      await runScheduledVolunteerEmail(env, environment)
+      const recognition = recognitionEmailRuntime(env, environment)
+      await Promise.all([runScheduledVolunteerEmail(env, environment), recognition && runRecognitionDelivery(env.DB, recognition)])
     },
     async fetch(request: Parameters<NonNullable<import('@cloudflare/workers-types').ExportedHandler<Env>['fetch']>>[0], env: Env, executionContext?: ExecutionContext) {
       const url = new URL(request.url)
@@ -69,6 +77,8 @@ export function createHostedWorker(environment: 'development' | 'production', or
         return await createStage0Backend(env, {
           db: env.DB, email: env.AUTH_EMAIL, password, defer, square, stripe, justGiving, donor,
           reportExplanation: reportExplanationRuntime(env, environment),
+          participationAssistant: participationAssistantRuntime(env, environment),
+          recognitionEmailAvailable: Boolean(recognitionEmailRuntime(env, environment)),
           volunteerEmailAvailable: Boolean(volunteerEmailRuntime(env, environment)),
         }).fetch(request, ip)
       } catch { return unavailable() }

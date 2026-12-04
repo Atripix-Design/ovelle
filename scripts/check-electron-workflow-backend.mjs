@@ -42,6 +42,8 @@ fixture: try {
  const now=Date.now()
  await db.batch([
   db.prepare("INSERT INTO accounts(id,email,display_name,email_verified_at,created_at) VALUES('owner','owner@example.test','Owner',?,?)").bind(now,now),
+    db.prepare("INSERT INTO passkey_users(account_id,user_handle) VALUES('owner','ooooooooooooooooooooooooooooooooooooooooooo')"),
+    db.prepare("INSERT INTO passkey_credentials(id,account_id,public_key,counter,device_type,backed_up,transports,name,created_at) VALUES('owner-key','owner','AA',0,'singleDevice',0,'[]','Fixture',?)").bind(now),
   db.prepare("INSERT INTO accounts(id,email,display_name,email_verified_at,created_at) VALUES('coordinator','coordinator@example.test','Coordinator',?,?)").bind(now,now),
   db.prepare("INSERT INTO accounts(id,email,display_name,email_verified_at,created_at) VALUES('new-owner','new-owner@example.test','New Owner',?,?)").bind(now,now),
   db.prepare("INSERT INTO organizations(id,name,owner_account_id,created_by_account_id,created_at) VALUES('org-a','Fixture','owner','owner',?)").bind(now),
@@ -256,6 +258,34 @@ fixture: try {
  }
  await selectShift('UI-created shift revised')
  await page.getByRole('button',{name:'Roster',exact:true}).click()
+ const recruitment=page.getByRole('region',{name:'Volunteer recruitment',exact:true}).filter({visible:true})
+ await recruitment.getByRole('button',{name:'Recruit volunteers'}).click()
+ await recruitment.getByRole('button',{name:'Edit application questions'}).press('Enter')
+ await recruitment.getByRole('button',{name:'Add question'}).press('Enter')
+ await recruitment.getByRole('button',{name:'Save application questions'}).press('Enter')
+ await recruitment.getByText('Enter a question.',{exact:true}).waitFor()
+ await recruitment.getByRole('textbox',{name:'Question 1 label'}).fill('Which sorting task would you prefer?')
+ await recruitment.getByRole('button',{name:'Save application questions'}).press('Enter')
+ await recruitment.getByRole('region',{name:'Edit intake questions'}).waitFor({state:'hidden'})
+ await recruitment.getByRole('button',{name:'Open public applications'}).press('Enter')
+ await recruitment.getByRole('button',{name:'Publish opportunity'}).press('Enter')
+ await recruitment.getByText('This shift is open to public applications.',{exact:true}).waitFor()
+ const enrollee=await (await runtime.dispatchFetch(origin+'/__fixture/bootstrap',{
+  method:'POST',headers:{'X-Fixture-Control':control,'X-Fixture-Account':'new-owner'},
+ })).json()
+ const opportunities=await (await runtime.dispatchFetch(origin+'/api/v1/volunteer/opportunities')).json()
+ const publicShift=opportunities.opportunities.find(entry=>entry.title==='UI-created shift revised')
+ assert.equal(publicShift.form.version,1)
+ const application=await runtime.dispatchFetch(origin+`/api/v1/volunteer/opportunities/${publicShift.id}/apply`,{
+  method:'POST',headers:{Cookie:`__Host-ovelle_session=${enrollee.token}`,Origin:origin,'X-CSRF-Token':enrollee.csrfToken,'Content-Type':'application/json'},
+  body:JSON.stringify({version:1,answers:['Sort pantry boxes']}),
+ })
+ assert.equal(application.status,201)
+ await recruitment.getByRole('button',{name:'Refresh applications'}).press('Enter')
+ await recruitment.getByText('Which sorting task would you prefer?',{exact:true}).waitFor()
+ await recruitment.getByText('Sort pantry boxes',{exact:true}).waitFor()
+ await recruitment.getByRole('button',{name:'Close recruitment'}).press('Enter')
+ console.log('Electron intake setup, required label validation, versioned applicant response and staff review passed.')
  await page.getByRole('button',{name:'Add volunteer',exact:true}).click()
  await page.getByRole('combobox', { name:'Volunteer',exact:true }).click()
  await page.getByRole('option', { name:'UI New Person Revised',exact:true }).click()
@@ -274,6 +304,7 @@ fixture: try {
  await page.getByRole('button',{name:'Review ready decision'}).click()
  await page.getByRole('button',{name:'Confirm decision'}).click()
  await page.getByRole('button',{name:'Review assignment'}).click()
+ await page.getByText('Availability is unknown for this shift.',{exact:true}).waitFor()
  await page.getByRole('button',{name:'Confirm assignment'}).click()
  await page.getByRole('button',{name:'Day-of roster'}).waitFor()
  await page.getByRole('rowheader',{name:'UI New Person Revised',exact:true}).waitFor()
@@ -300,8 +331,150 @@ fixture: try {
  await page.getByRole('heading',{name:'Service hours',exact:true}).waitFor()
  await page.getByRole('button',{name:'Approved',exact:true}).click()
  await page.getByRole('listitem').getByRole('button',{name:'Fixture volunteer',exact:true}).waitFor()
- await checkAccountMenu(page, db)
+ await rail.getByRole('button',{name:'Administration',exact:true}).click()
+ await page.getByRole('navigation',{name:'Administration views'}).getByRole('button',{name:'Staff',exact:true}).click()
+ const coverageNow=Date.now()
+ const coverageStart=coverageNow+60_000
+ const coverageSession=await db.prepare("SELECT id FROM stage0_live_sessions WHERE account_id='owner' AND transport='desktop' ORDER BY created_at DESC LIMIT 1").first('id')
+ await db.batch([
+  db.prepare("INSERT INTO volunteer_occurrences VALUES('continuity-shift','org-a','program','site','Continuity fixture shift',?,?,5,'published')").bind(coverageStart,coverageStart+3600000),
+  db.prepare("INSERT INTO volunteer_occurrences VALUES('continuity-past-shift','org-a','program','site','Continuity prior shift',?,?,2,'published')").bind(coverageNow-7200000,coverageNow-3600000),
+  db.prepare("INSERT INTO volunteer_people VALUES('continuity-pending','org-a','Onboarding volunteer',?),('continuity-attended','org-a','Attendance volunteer',?)").bind(coverageNow,coverageNow),
+  db.prepare("INSERT INTO volunteer_role_requirements VALUES('org-a','continuity-shift','coverage-role','Delivery',4),('org-a','continuity-past-shift','coverage-role','Delivery',2)"),
+  db.prepare("INSERT INTO volunteer_readiness VALUES('org-a','continuity-shift','coverage-role','continuity-pending','pending',NULL,NULL),('org-a','continuity-past-shift','coverage-role','continuity-attended','ready','owner',?)").bind(coverageNow),
+  db.prepare("INSERT INTO volunteer_readiness_open_events VALUES('continuity-readiness','org-a','continuity-shift','coverage-role','continuity-pending','owner',?,'coverage-opened',?)").bind(coverageSession,coverageNow),
+  db.prepare("INSERT INTO volunteer_assignments VALUES('continuity-assignment','org-a','continuity-past-shift','continuity-attended','coverage-role','confirmed',?)").bind(coverageNow),
+  db.prepare("INSERT INTO volunteer_attendance VALUES('org-a','continuity-assignment',?,?)").bind(coverageNow-7200000,coverageNow-3600000),
+  db.prepare("INSERT INTO volunteer_hours_submissions VALUES('continuity-hours','org-a','continuity-assignment',?,?,0,'pending')").bind(coverageNow-7200000,coverageNow-3600000),
+  db.prepare("INSERT INTO volunteer_correction_requests VALUES('continuity-correction','org-a','continuity-assignment','Correct fixture attendance','owner',?,'coverage-filed',?)").bind(coverageSession,coverageNow),
+  db.prepare("INSERT INTO volunteer_group_bookings VALUES('org-a','continuity-group','continuity-shift','coverage-role','Coverage contact group',1,1,'coordinator',NULL,?)").bind(coverageNow),
+ ])
+ const coverage=page.getByRole('region',{name:'Staff coverage'})
+ await coverage.getByRole('button',{name:'Refresh coverage'}).click()
+ const continuityDialog=page.getByRole('dialog',{name:'Assign coverage'})
+ const workTypes=[
+  ['shift','continuity-shift','Continuity fixture shift','Shift coverage'],
+  ['hours','continuity-hours','Continuity prior shift','Hours review for Attendance volunteer'],
+  ['onboarding','continuity-readiness','Continuity fixture shift','Onboarding review for Onboarding volunteer'],
+  ['correction','continuity-correction','Continuity prior shift','Attendance correction for Attendance volunteer'],
+  ['group-contact','continuity-group','Coverage contact group','Group contact'],
+ ]
+ for(const [kind,workId,title,label] of workTypes){
+  const row=coverage.getByRole('listitem').filter({hasText:title}).filter({hasText:label})
+  await row.getByRole('button',{name:'Manage coverage'}).click()
+  await continuityDialog.getByRole('combobox',{name:'Replacement'}).click()
+  await page.getByRole('option',{name:'Owner',exact:true}).click()
+  await continuityDialog.getByRole('button',{name:'Assign coverage'}).click()
+  await row.getByText(/Owner until/).waitFor()
+  await row.getByRole('button',{name:'Manage coverage'}).click()
+  await continuityDialog.getByRole('button',{name:'Clear coverage'}).click()
+  await row.getByText(/Unassigned/).waitFor()
+  const history=await db.prepare("SELECT source_membership_id AS source, recipient_membership_id AS recipient, actor_account_id AS actor FROM staff_continuity_events WHERE work_kind=? AND work_id=? ORDER BY rowid").bind(kind,workId).all()
+  assert.deepEqual(history.results,[{source:null,recipient:'owner:org-a',actor:'owner'},{source:'owner:org-a',recipient:null,actor:'owner'}])
+ }
+ console.log('Electron assigned and cleared coverage for shifts, hours, onboarding, corrections and active group contacts against the isolated Worker.')
+
+ assert.equal((await page.evaluate(()=>window.ovelleWorkflow.request({operation:'incidentAccess',organizationId:'org-a'}))).manage,true)
+ const reporting=page.getByRole('region',{name:'Restricted incident reports'})
+ await reporting.getByRole('combobox',{name:'Assigned incident reviewer',exact:true}).click()
+ await page.getByRole('option',{name:'Owner',exact:true}).click()
+ await reporting.getByRole('button',{name:'Save reviewer'}).press('Enter')
+ await reporting.getByText('No cases to review.').waitFor()
+ const privateFacts='Restricted native reviewer test report'
+ await db.prepare(`INSERT INTO incident_reports(organization_id,id,reporter_account_id,reporter_transport,facts,occurred_at,reported_at,request_key)
+    VALUES('org-a','native-incident','coordinator','desktop',?,NULL,?,'native-incident-fixture')`).bind(privateFacts,Date.now()).run()
+ await reporting.getByRole('button',{name:'Refresh incident access'}).press('Enter')
+ await reporting.getByRole('button',{name:'Open case'}).press('Enter')
+ const reviewing=page.getByRole('dialog',{name:'Review incident'})
+ await reviewing.getByText(privateFacts,{exact:true}).waitFor()
+ await reviewing.getByLabel('Staff assessment',{exact:true}).fill('Reviewed in the isolated fixture')
+ await reviewing.getByRole('button',{name:'Record review'}).press('Enter')
+ await reviewing.waitFor({state:'hidden'})
+ assert.equal(await db.prepare("SELECT assessment FROM incident_reviews WHERE incident_id='native-incident'").first('assessment'),'Reviewed in the isolated fixture')
+ assert.equal(await page.getByText(privateFacts,{exact:true}).count(),0)
  assert.equal(await db.prepare('SELECT count(*) AS n FROM volunteer_hours_decisions').first('n'),4)
+ const adjustments=page.getByRole('region',{name:'Restricted volunteer adjustments'})
+ await adjustments.getByRole('combobox',{name:'Assigned adjustment reviewer'}).click()
+ await page.getByRole('option',{name:'Owner',exact:true}).click()
+ await adjustments.getByRole('button',{name:'Save adjustment reviewer'}).press('Enter')
+ await adjustments.getByText('No adjustment requests to review.').waitFor()
+ const personForRecognition=await db.prepare("SELECT id FROM volunteer_people WHERE display_name='UI New Person Revised'").first('id')
+ const stamp=Date.now()
+ const seriesStart=stamp-5*86400000
+ const fixtureRole='recognition-role', fixtureShift='recognition-fixture-shift', fixtureAssignment='recognition-fixture-assignment'
+ await db.batch([
+  db.prepare("INSERT INTO volunteer_occurrences VALUES(?,'org-a','program','site','Recognition fixture',?,?,1,'published')").bind(fixtureShift,seriesStart,seriesStart+12*3600000),
+  db.prepare("INSERT INTO volunteer_role_requirements VALUES('org-a',? ,? ,'Volunteer',1)").bind(fixtureShift,fixtureRole),
+  db.prepare("INSERT INTO volunteer_readiness VALUES('org-a',?,?,?,'ready','owner',?)").bind(fixtureShift,fixtureRole,personForRecognition,stamp),
+  db.prepare("INSERT INTO volunteer_assignments VALUES(?,'org-a',?,?,?,'confirmed',?)").bind(fixtureAssignment,fixtureShift,personForRecognition,fixtureRole,stamp),
+  db.prepare("INSERT INTO volunteer_hours_submissions VALUES('recognition-hours','org-a',?,?,?,0,'approved')").bind(fixtureAssignment,seriesStart,seriesStart+12*3600000),
+  db.prepare("INSERT INTO volunteer_hours_decisions VALUES('recognition-approval','org-a','recognition-hours','owner','approve',600,NULL,?)").bind(stamp),
+  db.prepare("INSERT INTO volunteer_recognition_preferences VALUES('coordinator','recognition-consent','coordinator@example.test',?)").bind(stamp),
+  db.prepare(`INSERT INTO volunteer_portal_invitations (id,token_digest,organization_id,occurrence_id,role_id,person_id,contact_proof,issuer_membership_id,issuer_membership_version,created_at,expires_at,account_id,assignment_id)
+    VALUES('recognition-invite',?,'org-a',?,?,?,?,
+      (SELECT id FROM organization_memberships WHERE organization_id='org-a' AND account_id='owner'),1,?,?,'coordinator',?)`)
+    .bind('a'.repeat(64),fixtureShift,fixtureRole,personForRecognition,'b'.repeat(43),stamp,stamp+3600000,fixtureAssignment),
+ ])
+ await rail.getByRole('button',{name:'Volunteers'}).click()
+ await page.getByRole('button',{name:'UI New Person Revised',exact:true}).click()
+ const recognition=page.getByRole('region',{name:'Volunteer recognition'})
+ await recognition.getByText('25 approved hours',{exact:true}).waitFor()
+ const thankYou=recognition.getByRole('button',{name:'Queue private thank-you for 10 approved hours'})
+ await thankYou.focus()
+ await page.keyboard.press('Enter')
+ await recognition.getByText('Queued',{exact:true}).waitFor()
+ assert.equal(await recognition.getByRole('button',{name:'Queue private thank-you for 10 approved hours'}).count(),0)
+ assert.equal(await db.prepare("SELECT count(*) AS count FROM volunteer_recognition_outbox WHERE state='queued'").first('count'),1)
+ console.log('Electron recognition queued one scoped, opted-in milestone through desktop IPC.')
+ const support=page.getByRole('region',{name:'Volunteer support',exact:true})
+ await support.getByRole('button',{name:'Record support request'}).press('Enter')
+ const intake=page.getByRole('dialog',{name:'Record support request',exact:true})
+ await intake.getByRole('textbox',{name:'Volunteer’s request'}).fill('Needs directions to the service site.')
+ await intake.getByRole('button',{name:'Record request',exact:true}).press('Enter')
+ await support.getByText('Support request recorded.',{exact:true}).waitFor()
+ await rail.getByRole('button',{name:'Service hours'}).click()
+ await page.getByRole('button',{name:'Follow-up',exact:true}).click()
+ await support.getByText('Needs directions to the service site.',{exact:true}).waitFor()
+ await support.getByRole('button',{name:'Review support request'}).press('Enter')
+ const supportEdit=page.getByRole('dialog',{name:'Review support request',exact:true})
+ await supportEdit.getByRole('combobox',{name:'Assigned coordinator'}).click()
+ await page.getByRole('option',{name:'Owner',exact:true}).click()
+ await supportEdit.getByRole('combobox',{name:'Request status'}).click()
+ await page.getByRole('option',{name:'Closed',exact:true}).click()
+ const due=new Date(Date.now()+86_400_000)
+ const localDue=new Date(due.getTime()-due.getTimezoneOffset()*60_000).toISOString().slice(0,16)
+ await fillOvelleDateTime(page,'Follow-up due',localDue)
+ await supportEdit.getByLabel('Update for the volunteer').fill('The site is next to the community center.')
+ await supportEdit.getByLabel('Private staff note').fill('Remember to update the site handout.')
+ await supportEdit.getByRole('button',{name:'Save support update'}).press('Enter')
+ await support.getByText('Support request updated.',{exact:true}).waitFor()
+ assert.deepEqual(await db.prepare(`SELECT state,assignee_id,due_at,internal_note FROM volunteer_support_updates
+   WHERE organization_id='org-a'`).first(), {state:'closed',assignee_id:'owner:org-a',due_at:new Date(localDue).getTime(),internal_note:'Remember to update the site handout.'})
+ console.log('Electron recorded, triaged, assigned and closed a routine support request through desktop IPC.')
+
+ await rail.getByRole('button',{name:'Administration',exact:true}).click()
+ await page.getByRole('navigation',{name:'Administration views'}).getByRole('button',{name:'Staff',exact:true}).click()
+ await adjustments.getByRole('button',{name:'Enter an assisted request'}).press('Enter')
+ const assisted=page.getByRole('dialog',{name:'Enter an assisted request'})
+ await assisted.getByRole('combobox',{name:'Volunteer'}).click()
+ await page.getByRole('option',{name:'Coordinator',exact:true}).click()
+ const requestedAdjustment='A lighter lifting task'
+ await assisted.getByRole('textbox',{name:'Practical adjustment'}).fill(requestedAdjustment)
+ await assisted.getByRole('button',{name:'Save assisted request'}).press('Enter')
+ await assisted.waitFor({state:'hidden'})
+ await adjustments.getByRole('button',{name:'Review adjustment'}).press('Enter')
+ const reviewingAdjustment=page.getByRole('dialog',{name:'Review adjustment'})
+ await reviewingAdjustment.getByText(requestedAdjustment,{exact:true}).waitFor()
+ await reviewingAdjustment.getByRole('combobox',{name:'Adjustment outcome'}).click()
+ await page.getByRole('option',{name:'Alternative offered',exact:true}).click()
+ await reviewingAdjustment.getByRole('textbox',{name:'Response to the volunteer'}).fill('A supplies check-in role is available')
+ await reviewingAdjustment.getByRole('button',{name:'Save adjustment outcome'}).press('Enter')
+ await reviewingAdjustment.waitFor({state:'hidden'})
+ await adjustments.getByText('Alternative offered',{exact:true}).waitFor()
+ assert.equal(await db.prepare('SELECT plan FROM accommodation_responses').first('plan'),'A supplies check-in role is available')
+ assert.equal(await page.getByText(requestedAdjustment,{exact:true}).count(),0)
+ console.log('Electron recorded a private assisted adjustment and a versioned alternative outcome.')
+ await checkAccountMenu(page, db)
  const uiApproved = await db.prepare(`SELECT d.approved_minutes FROM volunteer_hours_decisions d JOIN volunteer_hours_submissions h ON h.id=d.submission_id AND h.organization_id=d.organization_id JOIN volunteer_assignments a ON a.id=h.assignment_id AND a.organization_id=h.organization_id JOIN volunteer_occurrences o ON o.id=a.occurrence_id AND o.organization_id=a.organization_id WHERE o.title='UI-created shift revised' AND d.decision='approve'`).first('approved_minutes')
  assert.equal(uiApproved,45)
  // A second synthetic passkey-verified account starts with no organizations.
@@ -336,7 +509,47 @@ fixture: try {
  await editor.waitFor({state:'hidden'})
  assert.deepEqual({ ...await db.prepare('SELECT name,contact_email,time_zone,version FROM organizations WHERE id=?').bind(newOrganization.id).first() },
   {name:'Revised Organization',contact_email:'revised@example.test',time_zone:'America/New_York',version:2})
- console.log('Electron + Chromium + local Stage 0 fixture: browser approval, organization setup and settings, schedule, eligibility, roster, hours correction and replacement passed with synthetic browser sessions and disposable data.')
+ const groupPolicy=page.getByRole('region',{name:'Group signup policy'})
+ await groupPolicy.getByText('New signup links close when the shift starts.',{exact:true}).waitFor()
+ await groupPolicy.getByRole('textbox',{name:'Minutes before the shift starts'}).fill('30')
+ await groupPolicy.getByRole('button',{name:'Save group signup policy'}).press('Enter')
+ await groupPolicy.getByText('New signup links close 30 minutes before the shift starts.',{exact:true}).waitFor()
+ assert.deepEqual({ ...await db.prepare('SELECT cutoff_minutes,version FROM organization_group_signup_policies WHERE organization_id=?').bind(newOrganization.id).first() },
+  {cutoff_minutes:30,version:1})
+ assert.equal(await db.prepare('SELECT count(*) AS changes FROM organization_group_signup_policy_events WHERE organization_id=? AND previous_cutoff_minutes=0 AND cutoff_minutes=30').bind(newOrganization.id).first('changes'),1)
+ await db.batch([
+  db.prepare("INSERT INTO organization_memberships(id,organization_id,account_id,preset) VALUES('receiving-admin',?,'coordinator','admin')").bind(newOrganization.id),
+  db.prepare("INSERT INTO passkey_users(account_id,user_handle) VALUES('coordinator',?)").bind('c'.repeat(43)),
+  db.prepare("INSERT INTO passkey_credentials(id,account_id,public_key,counter,device_type,backed_up,transports,name,created_at) VALUES('receiving-passkey','coordinator','AA',0,'singleDevice',0,'[]','Fixture',?)").bind(Date.now()),
+ ])
+ await page.getByRole('button',{name:'Staff',exact:true}).press('Enter')
+ await page.getByRole('combobox',{name:'Receiving administrator'}).click()
+ await page.getByRole('option',{name:'Coordinator (coordinator@example.test)'}).click()
+ await page.getByRole('button',{name:'Review transfer'}).press('Enter')
+ const confirmation=page.getByRole('dialog',{name:'Revised Organization'})
+ await confirmation.getByText(/Coordinator \(coordinator@example\.test\)/).waitFor()
+ assert.equal(await db.prepare('SELECT count(*) AS n FROM ownership_transfer_requests').first('n'),0)
+ await confirmation.getByRole('button',{name:'Request transfer'}).press('Enter')
+ await page.getByText('Ownership transfer requested.',{exact:true}).waitFor()
+ const transfer=await db.prepare('SELECT id,target_membership_id,version FROM ownership_transfer_requests WHERE organization_id=?').bind(newOrganization.id).first()
+ assert.equal(transfer?.target_membership_id,'receiving-admin')
+ assert.equal(await db.prepare('SELECT owner_account_id FROM organizations WHERE id=?').bind(newOrganization.id).first('owner_account_id'),'new-owner')
+
+ const targetBootstrap=await runtime.dispatchFetch(`${origin}/__fixture/bootstrap`,{method:'POST',headers:{
+  'X-Fixture-Control':control,'X-Fixture-Account':'coordinator','X-Fixture-Transport':'desktop',
+ }})
+ assert.equal(targetBootstrap.status,200)
+ const target=await targetBootstrap.json()
+ const ownershipPath=`${origin}/api/v1/native/organizations/${newOrganization.id}/ownership-transfer`
+ const accepted=await runtime.dispatchFetch(ownershipPath+'/'+transfer.id+'/accept',{method:'POST',headers:{
+  Authorization:`Bearer ${target.token}`,'Content-Type':'application/json','Idempotency-Key':'electron-ownership-accept',
+ },body:JSON.stringify({expectedVersion:transfer.version})})
+ assert.equal(accepted.status,200)
+ await page.getByRole('button',{name:'Refresh',exact:true}).press('Enter')
+ await page.getByText('coordinator@example.test · Owner · active',{exact:true}).waitFor()
+ assert.equal(await page.getByRole('button',{name:'Invite staff',exact:true}).count(),0)
+ assert.equal(await db.prepare('SELECT owner_account_id FROM organizations WHERE id=?').bind(newOrganization.id).first('owner_account_id'),'coordinator')
+ console.log('Electron + Chromium + local Stage 0 fixture: browser approval, organization setup, settings and group signup policy, schedule, eligibility, roster, hours correction, replacement and explicit ownership handoff passed with synthetic sessions and disposable data.')
 } finally {
  if(browserApp)await browserApp.close()
  if(app)await app.close()

@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Button, Field, RecordDialog, RecordRow } from '@ovelle/ui'
+import { useEffect, useState } from 'react'
+import { Button, Field, LoadingBoundary, RecordDialog, RecordRow } from '@ovelle/ui'
 import { useWorkspaceCommand, WorkspaceCommandError } from './useWorkspaceCommand'
 
 export type Structure = { id: string; name: string; version?: number }
@@ -10,6 +10,7 @@ type Props = {
   programs: Structure[]
   locations: Structure[]
   programId: string
+  showGroupSignupPolicy: boolean
   request: (input: unknown) => Promise<unknown>
   onDirectory: (id: string) => void
   onSchedule: (id: string) => void
@@ -52,7 +53,7 @@ export function StructureDialog({ editor, organizationId, request, onClose, onSa
   </RecordDialog>
 }
 
-export function WorkspaceAdministration({ organization, programs, locations, programId, request, onDirectory, onSchedule, onSaved }: Props) {
+export function WorkspaceAdministration({ organization, programs, locations, programId, showGroupSignupPolicy, request, onDirectory, onSchedule, onSaved }: Props) {
   const [editor, setEditor] = useState<Editor | null>(null)
   const [reading, setReading] = useState(false)
   const [error, setError] = useState('')
@@ -88,6 +89,51 @@ export function WorkspaceAdministration({ organization, programs, locations, pro
         </>} /></li>)}</ul>
       {!locations.length && <p className="workspace-section-empty">No service locations yet.</p>}
     </section>
+    {showGroupSignupPolicy && <GroupSignupPolicy organizationId={organization.id} request={request}/>}
     {editor && <StructureDialog editor={editor} organizationId={organization.id} request={request} onClose={() => setEditor(null)} onSaved={(kind, item) => { setEditor(null); onSaved(kind, item) }} />}
   </div>
+}
+
+type GroupPolicy = { cutoffMinutes: number; version: number; canEdit: boolean }
+
+function GroupSignupPolicy({ organizationId, request }: { organizationId: string; request: Props['request'] }) {
+  const [policy, setPolicy] = useState<GroupPolicy | null>(null)
+  const [minutes, setMinutes] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [revision, setRevision] = useState(0)
+  const command = useWorkspaceCommand(request)
+  useEffect(() => {
+    let active = true
+    void (request({ operation: 'groupSignupPolicy', organizationId }) as Promise<GroupPolicy>).then(result => {
+      if (active) { setPolicy(result); setMinutes(String(result.cutoffMinutes)); setError('') }
+    }, () => { if (active) setError('The group signup policy could not be loaded.') })
+    return () => { active = false }
+  }, [organizationId, request, revision])
+  const cutoffMinutes = Number(minutes)
+  const valid = /^\d+$/.test(minutes) && cutoffMinutes >= 0 && cutoffMinutes <= 10080
+  const locked = command.busy || !!command.retry
+  return <section className="workspace-panel" aria-label="Group signup policy">
+    <div className="workspace-panel-head"><h2>Group signup policy</h2>
+      <Button variant="secondary" size="compact" disabled={locked} onClick={() => { setPolicy(null); setError(''); setNotice(''); setRevision(value => value + 1) }}>Refresh policy</Button>
+    </div>
+    {error && <p role="alert">{error}</p>}
+    <LoadingBoundary loading={!policy && !error} label="Loading group signup policy"><div className="workspace-form">
+      {policy && <p>{policy.cutoffMinutes === 0 ? 'New signup links close when the shift starts.' : `New signup links close ${policy.cutoffMinutes} minutes before the shift starts.`}</p>}
+      {policy?.canEdit && <form className="workspace-form" onSubmit={event => {
+        event.preventDefault()
+        if (locked || !valid || cutoffMinutes === policy.cutoffMinutes) return
+        setNotice('')
+        void command.send<Omit<GroupPolicy, 'canEdit'>>({ operation: 'updateGroupSignupPolicy', organizationId, cutoffMinutes, expectedVersion: policy.version },
+          result => { setPolicy({ ...result, canEdit: policy.canEdit }); setMinutes(String(result.cutoffMinutes)); setNotice('Group signup policy saved.') })
+      }}>
+        <Field label="Minutes before the shift starts" value={minutes} onChange={event => setMinutes(event.target.value)}
+          inputMode="numeric" maxLength={5} hint="Enter 0 to close signup when the shift starts. The maximum is 10,080 minutes." disabled={locked}/>
+        <p>Links last up to seven days. Existing links keep their cutoff. Staff can still review requests already submitted.</p>
+        <Button type="submit" disabled={locked || !valid || cutoffMinutes === policy.cutoffMinutes}>{command.busy ? 'Saving…' : 'Save group signup policy'}</Button>
+      </form>}
+      {notice && <p role="status">{notice}</p>}
+      <WorkspaceCommandError error={command.error} retry={command.retry}/>
+    </div></LoadingBoundary>
+  </section>
 }

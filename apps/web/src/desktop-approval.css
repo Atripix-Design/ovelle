@@ -106,3 +106,5 @@
 .desktop-approval[data-approval-ready] .approval-ready-actions > .ov-button { width:100%; max-width:none; }
 .desktop-approval[data-approval-ready] .approval-ready-actions > .ov-button > .ov-action-surface { white-space:nowrap; }
 .desktop-approval[data-approval-ready] .approval-ready-actions > .signin-cancel { justify-self:center; margin:4px 0 0; }
+
+.incident-facts { display:block; width:100%; resize:vertical; padding:8px; font:inherit; color:var(--ov-text-primary); background:var(--ov-surface-default); border:1px solid var(--ov-border-default); border-radius:8px; }

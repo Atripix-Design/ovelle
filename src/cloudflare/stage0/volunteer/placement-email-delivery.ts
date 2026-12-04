@@ -3,9 +3,9 @@ import { acceptedEmailMessageId, deliveryMailbox } from '../auth/mail'
 import { hostedAuthOrigins } from '../config'
 
 const minute = 60_000
-const batchSize = 12
+export const volunteerEmailBatchSize = 12
 const maxAttempts = 3
-const claimTimeout = 15 * minute
+export const volunteerEmailClaimTimeout = 15 * minute
 const sendTimeout = 10_000
 
 const subjects = {
@@ -30,7 +30,7 @@ type ClaimedEmail = {
   attempts: number
 }
 
-type DeliveryOutcome =
+export type DeliveryOutcome =
   | { state: 'accepted'; providerId: string }
   | { state: 'retry'; delay: number }
   | { state: 'failed' | 'unknown' }
@@ -54,34 +54,29 @@ function rejected(error: unknown): DeliveryOutcome {
   return typeof code === 'string' && definiteRejections.has(code) ? { state: 'failed' } : { state: 'unknown' }
 }
 
-/** Trusted composition. Only the already configured environment's account sender is used. */
-export function volunteerEmailRuntime(env: Record<string, unknown>, environment: 'development' | 'production'): VolunteerEmailSender | undefined {
+export function emailOutcomeState(outcome: DeliveryOutcome | { state: 'skipped' }, attempts: number, now: number) {
+  const retry = outcome.state === 'retry' && attempts < maxAttempts
+  return {
+    state: outcome.state === 'retry' && !retry ? 'failed' : outcome.state,
+    nextAt: retry && outcome.state === 'retry' ? now + outcome.delay : now,
+    messageId: outcome.state === 'accepted' ? outcome.providerId : null,
+  }
+}
+
+/** The environment and the account sender cannot be selected by a request. */
+export function volunteerEmailTransport(env: Record<string, unknown>, environment: 'development' | 'production') {
   const binding = env.AUTH_EMAIL as Pick<SendEmail, 'send'> | undefined
   const origin = hostedAuthOrigins[environment]
-  if (env.APP_ENV !== environment || env.VOLUNTEER_EMAIL_ENABLED !== 'true'
-    || env.AUTH_ORIGIN !== origin || env.AUTH_RP_ID !== new URL(origin).hostname || typeof binding?.send !== 'function') return
+  if (env.APP_ENV !== environment || env.AUTH_ORIGIN !== origin || env.AUTH_RP_ID !== new URL(origin).hostname || typeof binding?.send !== 'function') return
   let sender: string
   try { sender = deliveryMailbox(env.AUTH_EMAIL_FROM) } catch { return }
   const send = binding.send.bind(binding)
-  return async (recipient, row) => {
+  return { origin, async send(recipient: string, subject: string, text: string): Promise<DeliveryOutcome> {
     let to: string
-    let startsAt: string
-    let occurredAt: string
-    try {
-      to = deliveryMailbox(recipient)
-      startsAt = new Date(row.startsAt).toISOString()
-      occurredAt = new Date(row.occurredAt).toISOString()
-    } catch { return { state: 'failed' } }
-    const subject = subjects[row.kind]
-    const minutes = row.approvedMinutes === null ? '' : `\nApproved time: ${row.approvedMinutes} minutes.`
+    try { to = deliveryMailbox(recipient) } catch { return { state: 'failed' } }
     let stopTimeout: (() => void) | undefined
     try {
-      const submission = send({
-        from: { email: sender, name: 'Ovelle' },
-        to: { email: to, name: '' },
-        subject,
-        text: `${subject}\n\nShift: ${row.title}\nScheduled start (UTC): ${startsAt}\nUpdate recorded (UTC): ${occurredAt}${minutes}\n\nView your current shifts and manage email updates at ${origin}/volunteer`,
-      })
+      const submission = send({ from: { email: sender, name: 'Ovelle' }, to: { email: to, name: '' }, subject, text })
       const result = await Promise.race([
         submission,
         new Promise<undefined>(resolve => {
@@ -96,6 +91,24 @@ export function volunteerEmailRuntime(env: Record<string, unknown>, environment:
     } finally {
       stopTimeout?.()
     }
+  } }
+}
+
+export function volunteerEmailRuntime(env: Record<string, unknown>, environment: 'development' | 'production'): VolunteerEmailSender | undefined {
+  if (env.VOLUNTEER_EMAIL_ENABLED !== 'true') return
+  const transport = volunteerEmailTransport(env, environment)
+  if (!transport) return
+  return async (recipient, row) => {
+    let startsAt: string
+    let occurredAt: string
+    try {
+      startsAt = new Date(row.startsAt).toISOString()
+      occurredAt = new Date(row.occurredAt).toISOString()
+    } catch { return { state: 'failed' } }
+    const subject = subjects[row.kind]
+    const minutes = row.approvedMinutes === null ? '' : `\nApproved time: ${row.approvedMinutes} minutes.`
+    return transport.send(recipient, subject,
+      `${subject}\n\nShift: ${row.title}\nScheduled start (UTC): ${startsAt}\nUpdate recorded (UTC): ${occurredAt}${minutes}\n\nView your current shifts and manage email updates at ${transport.origin}/volunteer`)
   }
 }
 
@@ -105,10 +118,10 @@ export async function runVolunteerEmailDelivery(db: D1Database, send: VolunteerE
   // A previous invocation may have ended after submission and before its receipt.
   await db.prepare(`UPDATE volunteer_email_outbox SET state='unknown',updated_at=?
     WHERE id IN (SELECT id FROM volunteer_email_outbox WHERE state='sending' AND updated_at<=?
-      ORDER BY updated_at,id LIMIT ?)`).bind(now, now - claimTimeout, batchSize).run()
+      ORDER BY updated_at,id LIMIT ?)`).bind(now, now - volunteerEmailClaimTimeout, volunteerEmailBatchSize).run()
   const { results } = await db.prepare(`SELECT id FROM volunteer_email_outbox
     WHERE state IN ('queued','retry') AND next_attempt_at<=?
-    ORDER BY next_attempt_at,id LIMIT ?`).bind(now, batchSize).all<{ id: number }>()
+    ORDER BY next_attempt_at,id LIMIT ?`).bind(now, volunteerEmailBatchSize).all<{ id: number }>()
   for (const { id } of results) {
     const row = await db.prepare(`UPDATE volunteer_email_outbox SET state='sending',attempts=attempts+1,updated_at=?
       WHERE id=? AND state IN ('queued','retry') AND next_attempt_at<=?
@@ -123,12 +136,10 @@ export async function runVolunteerEmailDelivery(db: D1Database, send: VolunteerE
       try { outcome = await send(recipient, row) } catch { outcome = { state: 'unknown' } }
     }
     const completedAt = clock()
-    const reschedule = outcome.state === 'retry' && row.attempts < maxAttempts
-    const nextAt = reschedule && outcome.state === 'retry' ? completedAt + outcome.delay : completedAt
-    const state = outcome.state === 'retry' && !reschedule ? 'failed' : outcome.state
+    const { state, nextAt, messageId } = emailOutcomeState(outcome, row.attempts, completedAt)
     await db.prepare(`UPDATE volunteer_email_outbox SET state=?,updated_at=?,next_attempt_at=?,provider_message_id=?
       WHERE id=? AND state='sending' AND attempts=?`)
-      .bind(state, completedAt, nextAt, outcome.state === 'accepted' ? outcome.providerId : null, id, row.attempts).run()
+      .bind(state, completedAt, nextAt, messageId, id, row.attempts).run()
   }
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button, DatePicker, EmptyState, LoadingBoundary } from '@ovelle/ui'
 import { localDateTime, shiftDay } from './schedule-dates'
 import { formatHours } from './WorkspaceRecords'
@@ -15,12 +15,11 @@ type Report = {
 }
 type Result = { report: Report; selection: Selection } | { error: string }
 type FollowUpPriority = 'openCheckouts' | 'awaitingReview' | 'noShows'
-type Guidance = { report: Report; state: 'loading' } | {
-  report: Report
-  state: 'ready'
-  priority: FollowUpPriority | null
-  source: 'rules' | 'ai'
-}
+type Question = 'attendance' | 'follow-up' | 'prioritize'
+type Answer = { kind: 'attendance'; shifts: number; confirmed: number; attended: number; approvedMinutes: number }
+  | { kind: 'follow-up'; priority: FollowUpPriority | null; source: 'rules' | 'ai' }
+type Attempt = { report: Report; question: Question; key: string }
+type Guidance = Attempt & ({ status: 'loading' | 'error' } | { status: 'ready'; answer: Answer })
 
 const followUpCopy: Record<FollowUpPriority, string> = {
   openCheckouts: 'Start with missing checkouts on ended shifts. Confirm when volunteers left before reviewing the related hours.',
@@ -93,12 +92,26 @@ function downloadReport(report: Report, selection: Selection) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1_000)
 }
 
-export function WorkspaceReports({ request, scope }: { request: (input: unknown) => Promise<unknown>; scope: Scope }) {
+function readAnswer(value: unknown, question: Question): Answer {
+  if (value && typeof value === 'object' && 'kind' in value) {
+    if (question === 'attendance' && value.kind === 'attendance' &&
+      'shifts' in value && 'confirmed' in value && 'attended' in value && 'approvedMinutes' in value &&
+      [value.shifts, value.confirmed, value.attended, value.approvedMinutes].every(count =>
+        typeof count === 'number' && Number.isSafeInteger(count) && count >= 0)) return value as Answer
+    if (question !== 'attendance' && value.kind === 'follow-up' && 'priority' in value && 'source' in value &&
+      (value.priority === null || (typeof value.priority === 'string' && Object.hasOwn(followUpCopy, value.priority))) &&
+      (value.source === 'rules' || (question === 'prioritize' && value.source === 'ai'))) return value as Answer
+  }
+  throw new Error('Invalid participation answer')
+}
+
+export function WorkspaceReports({ request, scope, local }: { request: (input: unknown) => Promise<unknown>; scope: Scope; local: boolean }) {
   const [dates, setDates] = useState(() => recent(30))
   const [pending, setPending] = useState<Selection>(() => ({ ...dates, filter: 'all' }))
   const [result, setResult] = useState<Result | null>(null)
   const [busy, setBusy] = useState(true)
   const [guidance, setGuidance] = useState<Guidance | null>(null)
+  const activeAttempt = useRef<Attempt | null>(null)
   const { organizationId, programId, locationId } = scope
 
   useEffect(() => {
@@ -124,24 +137,23 @@ export function WorkspaceReports({ request, scope }: { request: (input: unknown)
     setPending({ ...selection, filter })
   }
 
-  async function explain(report: Report, selection: Selection) {
+  async function ask(report: Report, selection: Selection, question: Question) {
     const range = reportWindow(selection)
-    if (!range || (guidance?.report === report && guidance.state === 'loading')) return
-    setGuidance({ report, state: 'loading' })
-    // Keep all displayed facts tied to the rendered report's scoped snapshot.
-    const currentPriorities = (Object.keys(followUpCopy) as FollowUpPriority[]).filter(priority => report.totals[priority] > 0)
-    let result: { priority: FollowUpPriority | null; source: 'rules' | 'ai' } = {
-      priority: currentPriorities[0] ?? null,
-      source: 'rules',
-    }
+    if (!range || activeAttempt.current?.report === report) return
+    const previous = guidance?.report === report && guidance.question === question ? guidance : null
+    if (previous?.status === 'ready') return
+    const attempt = { report, question, key: previous?.key ?? crypto.randomUUID() }
+    activeAttempt.current = attempt
+    setGuidance({ ...attempt, status: 'loading' })
     try {
-      const response = await request({ operation: 'participationExplanation', ...scope, ...range })
-      if (response && typeof response === 'object' && 'priority' in response && 'source' in response) {
-        const chosen = currentPriorities.find(priority => priority === response.priority)
-        if (chosen && response.source === 'ai') result = { priority: chosen, source: 'ai' }
-      }
-    } catch { /* Report guidance uses the authorized totals already on screen. */ }
-    setGuidance(current => current?.report === report ? { report, state: 'ready', ...result } : current)
+      const value = await request({ operation: 'participationAssistant', ...scope, ...range, question, idempotencyKey: attempt.key })
+      const answer = readAnswer(value, question)
+      if (activeAttempt.current === attempt) setGuidance({ ...attempt, status: 'ready', answer })
+    } catch {
+      if (activeAttempt.current === attempt) setGuidance({ ...attempt, status: 'error' })
+    } finally {
+      if (activeAttempt.current === attempt) activeAttempt.current = null
+    }
   }
 
   // Render the expected measurement structure before the first report arrives.
@@ -161,7 +173,7 @@ export function WorkspaceReports({ request, scope }: { request: (input: unknown)
       {!window && <p role="status">Choose an inclusive range of up to 92 days.</p>}
       <div className="live-actions">
         <Button type="submit" disabled={!window}>Run report</Button>
-        <Button type="button" variant="secondary" disabled={!window} onClick={() => run(dates, 'attention')}>Show shifts needing attention</Button>
+        <Button type="button" variant="secondary" disabled={!window} onClick={() => run(dates, 'attention')}>Needs attention</Button>
       </div>
     </form>
     <LoadingBoundary loading={busy} label="Loading participation report">
@@ -179,15 +191,31 @@ export function WorkspaceReports({ request, scope }: { request: (input: unknown)
         </dl>
         <div className="live-actions">
           <Button variant="secondary" size="compact" onClick={() => downloadReport(loaded.report, loaded.selection)}>Download CSV</Button>
-          <Button variant="secondary" size="compact" aria-disabled={currentGuidance?.state === 'loading'}
-            onClick={() => void explain(loaded.report, loaded.selection)}>Explain follow-up</Button>
         </div>
-        {currentGuidance && <div role="status">
-          {currentGuidance.state === 'loading' ? <p>Finding a follow-up priority…</p> : <>
-            <h3>{currentGuidance.source === 'ai' ? 'AI-selected priority' : 'Suggested follow-up'}</h3>
-            <p>{currentGuidance.priority ? followUpCopy[currentGuidance.priority] : 'No follow-up is flagged for this date range.'}</p>
-          </>}
-        </div>}
+        <section aria-labelledby="participation-questions">
+          <h3 id="participation-questions">Participation questions</h3>
+          <div className="live-actions">
+            <Button variant="secondary" size="compact" aria-disabled={currentGuidance?.status === 'loading'}
+              onClick={() => void ask(loaded.report, loaded.selection, 'attendance')}>Summarize attendance</Button>
+            <Button variant="secondary" size="compact" aria-disabled={currentGuidance?.status === 'loading'}
+              onClick={() => void ask(loaded.report, loaded.selection, 'follow-up')}>Explain follow-up</Button>
+            {!local && <Button variant="secondary" size="compact" aria-disabled={currentGuidance?.status === 'loading'}
+              aria-describedby="participation-ai-privacy"
+              onClick={() => void ask(loaded.report, loaded.selection, 'prioritize')}>Ask AI to prioritize</Button>}
+          </div>
+          {!local && <p id="participation-ai-privacy">If available, AI receives only counts for missing checkouts, pending reviews, and recorded no-shows.</p>}
+          {currentGuidance && <div role="status" aria-label="Participation answer">
+            {currentGuidance.status === 'loading' && <p>Checking the selected date range…</p>}
+            {currentGuidance.status === 'error' && <p>Could not answer for this date range. Check your connection and report access, then choose the question again.</p>}
+            {currentGuidance.status === 'ready' && (currentGuidance.answer.kind === 'attendance' ?
+              <p>{currentGuidance.answer.attended} of {currentGuidance.answer.confirmed} confirmed assignments attended
+                {' across '}{currentGuidance.answer.shifts} published shifts. Approved service totaled {formatHours(currentGuidance.answer.approvedMinutes)}.</p>
+              : <>
+                {currentGuidance.question === 'prioritize' && <p>{currentGuidance.answer.source === 'ai' ? 'AI-selected priority' : 'Priority based on report rules'}</p>}
+                <p>{currentGuidance.answer.priority ? followUpCopy[currentGuidance.answer.priority] : 'No follow-up is flagged for this date range.'}</p>
+              </>)}
+          </div>}
+        </section>
         <p>{followUp(loaded.report.totals) || 'No hours awaiting review, missing checkouts on ended shifts, or recorded no-shows.'}</p>
         {loaded.report.shifts.length === 0 ? <EmptyState material="solid" align="start" title={loaded.selection.filter === 'attention'
           ? 'No shifts need attention in this date range' : 'No published shifts in this date range'} /> :

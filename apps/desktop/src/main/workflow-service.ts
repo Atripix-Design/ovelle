@@ -24,11 +24,19 @@ const specs:Record<string,Spec>={
   justGivingPreview:{path:'/organizations/:organizationId/giving/connections/justgiving/preview',method:'GET'},
   justGivingStart:{path:'/organizations/:organizationId/giving/connections/justgiving/start',method:'POST'},
   justGivingRetire:{path:'/organizations/:organizationId/giving/connections/justgiving/retire',method:'POST',body:['confirmedRemovedInBlackbaud','authorizationId']},
+  groupSignupPolicy:{path:'/organizations/:organizationId/group-signup-policy',method:'GET'},
+  updateGroupSignupPolicy:{path:'/organizations/:organizationId/group-signup-policy',method:'PATCH',body:['cutoffMinutes','expectedVersion']},
   organization:{path:'/organizations/:organizationId',method:'GET'},
   updateOrganization:{path:'/organizations/:organizationId',method:'PATCH',body:['name','contactEmail','timeZone','expectedVersion']},
   updateProgram:{path:'/organizations/:organizationId/programs/:programId',method:'PATCH',body:['name','expectedVersion']},
   updateLocation:{path:'/organizations/:organizationId/locations/:locationId',method:'PATCH',body:['name','expectedVersion']},
   volunteer:{path:'/organizations/:organizationId/volunteers/:personId',method:'GET',query:scoped},
+  volunteerSupportQueue:{path:'/organizations/:organizationId/volunteer-support',method:'GET',query:scoped,optionalQuery:['personId']},
+  volunteerSupportDetail:{path:'/organizations/:organizationId/volunteer-support/:requestId',method:'GET',query:scoped},
+  recordVolunteerSupport:{path:'/organizations/:organizationId/volunteer-support',method:'POST',body:[...scoped,'personId','source','concern']},
+  updateVolunteerSupport:{path:'/organizations/:organizationId/volunteer-support/:requestId',method:'POST',body:[...scoped,'expectedVersion','state','assigneeId','dueAt','nextAction','message','internalNote'],maxBodyBytes:10000},
+  volunteerRecognition:{path:'/organizations/:organizationId/volunteer-recognition/:personId',method:'GET',query:scoped},
+  queueVolunteerRecognition:{path:'/organizations/:organizationId/volunteer-recognition/:personId',method:'POST',body:[...scoped,'hours']},
   volunteerDocuments:{path:'/organizations/:organizationId/volunteer-documents/:personId',method:'GET',query:scoped},
   downloadVolunteerDocument:{path:'/organizations/:organizationId/volunteer-documents/:personId/:versionId',method:'GET',query:scoped},
   uploadVolunteerDocument:{path:'/organizations/:organizationId/volunteer-documents/:personId',method:'POST',body:[...scoped,'title','data','replaces'],maxBodyBytes:352_000},
@@ -43,6 +51,18 @@ const specs:Record<string,Spec>={
   programs:{path:'/organizations/:organizationId/programs',method:'GET',optionalQuery:['locationId']},
   createProgram:{path:'/organizations/:organizationId/programs',method:'POST',body:['name']},
   locations:{path:'/organizations/:organizationId/locations',method:'GET',optionalQuery:['programId']},
+  accommodationAccess:{path:'/organizations/:organizationId/accommodations/access',method:'GET'},
+  accommodationQueue:{path:'/organizations/:organizationId/accommodations',method:'GET'},
+  accommodationVolunteers:{path:'/organizations/:organizationId/accommodations/volunteers',method:'GET'},
+  setAccommodationReviewer:{path:'/organizations/:organizationId/accommodations/reviewer',method:'POST',body:['membershipId','expectedVersion']},
+  requestAccommodation:{path:'/organizations/:organizationId/accommodations/request',method:'POST',body:['adjustment','volunteerAccountId'],maxBodyBytes:8192},
+  respondToAccommodation:{path:'/organizations/:organizationId/accommodations/:accommodationId/respond',method:'POST',body:['decision','plan','expectedVersion'],maxBodyBytes:8192},
+  incidentAccess:{path:'/organizations/:organizationId/incidents/access',method:'GET'},
+  setIncidentReviewer:{path:'/organizations/:organizationId/incidents/reviewer',method:'POST',body:['membershipId','expectedVersion']},
+  incidentList:{path:'/organizations/:organizationId/incidents',method:'GET'},
+  incidentDetails:{path:'/organizations/:organizationId/incidents/:incidentId',method:'GET'},
+  reviewIncident:{path:'/organizations/:organizationId/incidents/:incidentId/review',method:'POST',body:['assessment'],maxBodyBytes:8000},
+  submitIncident:{path:'/organizations/:organizationId/incidents/report',method:'POST',body:['facts','occurredAt'],maxBodyBytes:16000},
   staffMembers:{path:'/organizations/:organizationId/memberships',method:'GET'},
   staffMember:{path:'/organizations/:organizationId/memberships/:membershipId',method:'GET'},
   staffInvitations:{path:'/organizations/:organizationId/invitations',method:'GET'},
@@ -52,16 +72,24 @@ const specs:Record<string,Spec>={
   revokeStaffInvitation:{path:'/organizations/:organizationId/invitations/:invitationId/revoke',method:'POST',body:['expectedVersion']},
   replaceStaffGrants:{path:'/organizations/:organizationId/memberships/:membershipId/grants',method:'PATCH',body:['expectedVersion','grants'],optionalBody:['preset','volunteerGrants']},
   revokeStaffMembership:{path:'/organizations/:organizationId/memberships/:membershipId/revoke',method:'POST',body:['expectedVersion']},
+  staffContinuity:{path:'/organizations/:organizationId/staff-continuity',method:'GET',optionalQuery:['cursor']},
+  changeStaffContinuity:{path:'/organizations/:organizationId/staff-continuity',method:'PATCH',body:['kind','workId','expectedEventId','recipientId','durationDays']},
+  ownershipTransfer:{path:'/organizations/:organizationId/ownership-transfer',method:'GET'},
+  requestOwnershipTransfer:{path:'/organizations/:organizationId/ownership-transfer',method:'POST',body:['targetMembershipId','expectedOwnerVersion','expectedTargetVersion']},
+  acceptOwnershipTransfer:{path:'/organizations/:organizationId/ownership-transfer/:transferId/accept',method:'POST',body:['expectedVersion']},
+  cancelOwnershipTransfer:{path:'/organizations/:organizationId/ownership-transfer/:transferId/revoke',method:'POST',body:['expectedVersion']},
   createLocation:{path:'/organizations/:organizationId/locations',method:'POST',body:['name']},
   schedule:{path:'/organizations/:organizationId/volunteer-schedule',method:'GET',query:[...scoped,'from','until'],optionalQuery:['cursor']},
   occurrence:{path:'/organizations/:organizationId/volunteer-occurrences/:occurrenceId',method:'GET',query:scoped},
   readiness:{path:'/organizations/:organizationId/volunteer-readiness',method:'GET',query:scoped,optionalQuery:['cursor']},
   criterionEvidence:{path:'/organizations/:organizationId/volunteer-readiness/evidence',method:'GET',query:identity},
+  assignmentAvailability:{path:'/organizations/:organizationId/volunteer-occurrences/:occurrenceId/availability',method:'GET',query:[...scoped,'personId']},
   roster:{path:'/organizations/:organizationId/volunteer-occurrences/:occurrenceId/roster',method:'GET',query:scoped,optionalQuery:['cursor']},
   waitlist:{path:'/organizations/:organizationId/volunteer-occurrences/:occurrenceId/waitlist',method:'GET',query:scoped,optionalQuery:['cursor']},
   hours:{path:'/organizations/:organizationId/volunteer-hours',method:'GET',query:scoped,optionalQuery:['cursor']},
   hoursHistory:{path:'/organizations/:organizationId/volunteer-hours/:submissionId/history',method:'GET',query:scoped,optionalQuery:['cursor']},
   corrections:{path:'/organizations/:organizationId/volunteer-corrections',method:'GET',query:scoped,optionalQuery:['cursor']},
+  participationAssistant:{path:'/organizations/:organizationId/volunteer-participation-report/assistant',method:'POST',body:[...scoped,'from','until','question'],maxBodyBytes:2048},
   participationExplanation:{path:'/organizations/:organizationId/volunteer-participation-report/explain',method:'POST',body:[...scoped,'from','until']},
   participationReport:{path:'/organizations/:organizationId/volunteer-participation-report',method:'GET',query:[...scoped,'from','until','filter']},
   previewVolunteerImport:{path:'/organizations/:organizationId/volunteer-imports/preview',method:'POST',body:[...scoped,'csv']},
@@ -81,6 +109,7 @@ const specs:Record<string,Spec>={
   recordEvidence:{path:'/organizations/:organizationId/volunteer-readiness/evidence',method:'POST',body:[...identity,'criterionId','state','validFrom','validUntil','note','expectedEvidenceId']},
   recruitmentOverview:{path:'/organizations/:organizationId/volunteer-recruitment/:occurrenceId/overview',method:'POST',body:scoped},
   setRecruitmentListing:{path:'/organizations/:organizationId/volunteer-recruitment/:occurrenceId/listing',method:'POST',body:[...scoped,'listed']},
+  saveRecruitmentForm:{path:'/organizations/:organizationId/volunteer-recruitment/:occurrenceId/form',method:'POST',body:[...scoped,'version','fields'],maxBodyBytes:6144},
   createVolunteerInvitation:{path:'/organizations/:organizationId/volunteer-invitations',method:'POST',body:[...identity,'email']},
   groupBookings:{path:'/organizations/:organizationId/volunteer-groups/:occurrenceId',method:'GET',query:scoped},
   reserveGroupBooking:{path:'/organizations/:organizationId/volunteer-groups/:occurrenceId',method:'POST',body:[...scoped,'roleId','name','places']},
@@ -232,6 +261,14 @@ export function createWorkflowService(options:{origin:string;openApproval:Approv
           if(!Array.isArray(v) || v.length>100 || v.some(g=>!g || typeof g!=='object' || Array.isArray(g) || Object.keys(g).sort().join(',')!=='action,locationId,programId' || !validId(g.action) || !validId(g.programId) || !validId(g.locationId)))throw invalid()
         }else if(name==='grants' && (operation==='createStaffInvitation' || operation==='replaceStaffGrants')){
           if(!validStaffGrants(v))throw invalid()
+        }else if(name==='fields' && operation==='saveRecruitmentForm'){
+          if(!Array.isArray(v) || v.length>5 || v.some(field=>{
+            if(!field || typeof field!=='object' || Array.isArray(field)
+              || Object.keys(field).sort().join(',')!=='instructions,kind,label,required') return true
+            const { instructions, kind, label, required }=field
+            return typeof instructions!=='string' || typeof label!=='string' || typeof required!=='boolean'
+              || (kind!=='text' && kind!=='yes_no')
+          }))throw invalid()
         }else if(v!==null && typeof v!=='string' && typeof v!=='boolean' && !(typeof v==='number' && Number.isSafeInteger(v)))throw invalid()
         data[name]=v
       }

@@ -44,5 +44,5 @@ export function seriesClock(timeZone: string) {
     return shift(times, nextStart - start, wallTime(next.endsAt) - wallTime(previous.endsAt))
   }
 
-  return { shift, move }
+  return { shift, move, wallTime }
 }

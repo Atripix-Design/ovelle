@@ -150,3 +150,79 @@ it('registers a ready walk-in through hosted native transport and protects the r
   await f.execute("UPDATE organization_memberships SET state='revoked',version=version+1 WHERE id='md-a'").run()
   expect((await checkIn()).status).toBe(404)
 })
+
+it('hands ownership to exactly one recently verified administrator through the hosted desktop boundary', async () => {
+  const f = await databaseFixture(), env = environment(f.db)
+  const baseTime = Date.now()
+  f.ctx.clock.now = () => baseTime - 360_000
+  const staleOwner = await issueSession(f.ctx, { accountId: 'a', method: 'passkey' }, 'desktop')
+  f.ctx.clock.now = Date.now
+  const owner = await issueSession(f.ctx, { accountId: 'a', method: 'passkey' }, 'desktop')
+  const target = await issueSession(f.ctx, { accountId: 'c', method: 'passkey' }, 'desktop')
+  const targetPassword = await issueSession(f.ctx, { accountId: 'c', method: 'password' }, 'desktop')
+  const coordinator = await issueSession(f.ctx, { accountId: 'd', method: 'passkey' }, 'desktop')
+  await f.db.batch([
+    f.execute("INSERT INTO membership_grants(id,membership_id,organization_id,action,scope_kind) VALUES('prior-staff-read','owner:org-a','org-a','staff.read','organization')"),
+    f.execute("INSERT INTO passkey_users(account_id,user_handle) VALUES('c',?)", 'c'.repeat(43)),
+    f.execute("INSERT INTO passkey_credentials(id,account_id,public_key,counter,device_type,backed_up,transports,name,created_at) VALUES('target-key','c','AA',0,'singleDevice',0,'[]','Fixture',?)", baseTime),
+  ])
+  const root = '/api/v1/native/organizations/org-a'
+  const path = root + '/ownership-transfer'
+  function send(token: string, route = path, body?: object, key = 'ownership-test-0001') {
+    const base = request(route, { edge: true, ip: '192.0.2.9', authorization: `Bearer ${token}` })
+    if (!body) return worker.fetch(base, env)
+    const write = new Request(base, { method: 'POST', headers: {
+      ...Object.fromEntries(base.headers), 'Content-Type': 'application/json', 'Idempotency-Key': key,
+    }, body: JSON.stringify(body) })
+    Object.defineProperty(write, 'cf', { value: base.cf })
+    return worker.fetch(write as typeof base, env)
+  }
+  const selection = { expectedOwnerVersion: 1, expectedTargetVersion: 1, targetMembershipId: 'mc-a' }
+  expect((await send(owner.token, '/api/v1/organizations/org-a/ownership-transfer')).status).toBe(404)
+  expect((await send(coordinator.token, path, selection)).status).toBe(403)
+  expect((await send(staleOwner.token, path, selection)).status).toBe(403)
+  expect((await send(owner.token, path, { ...selection, expectedTargetVersion: 2 })).status).toBe(403)
+  const first = await send(owner.token, path, selection)
+  expect(first.status).toBe(201)
+  const transfer = await first.json() as { id: string; version: number }
+  expect(await (await send(owner.token, path, selection)).json()).toEqual(transfer)
+  expect((await send(owner.token, path, selection, 'ownership-duplicate-0002')).status).toBe(409)
+  expect(await (await send(owner.token)).json()).toMatchObject({
+    organizationName: 'A', organizationVersion: 1, isOwner: true,
+    pending: { id: transfer.id, direction: 'outgoing', recipientName: 'C', recipientEmail: 'c@example.test' },
+  })
+  const open = await send(target.token)
+  expect(open.headers.get('Cache-Control')).toBe('no-store')
+  const incoming = await open.text()
+  expect(JSON.parse(incoming)).toMatchObject({ isOwner: false, pending: { id: transfer.id, direction: 'incoming', initiatorEmail: 'a@example.test' } })
+  expect(incoming).not.toContain(owner.principal.sessionId)
+  expect(await (await send(coordinator.token)).json()).toMatchObject({ pending: null })
+  const accept = path + '/' + transfer.id + '/accept'
+  expect((await send(coordinator.token, accept, { expectedVersion: 1 })).status).toBe(403)
+  expect((await send(targetPassword.token, accept, { expectedVersion: 1 })).status).toBe(403)
+  expect((await send(target.token, accept, { expectedVersion: 2 })).status).toBe(409)
+  expect((await send(target.token, accept, { expectedVersion: 1 })).status).toBe(200)
+  expect((await send(target.token, accept, { expectedVersion: 1 })).status).toBe(200)
+  expect((await send(target.token, accept, { expectedVersion: 1 }, 'ownership-new-key-0002')).status).toBe(409)
+  expect(await (await send(owner.token)).json()).toMatchObject({ organizationVersion: 2, isOwner: false, pending: null })
+  expect(await (await send(target.token)).json()).toMatchObject({ organizationVersion: 2, isOwner: true, pending: null })
+  expect((await send(owner.token, root + '/memberships')).status).toBe(200)
+  expect((await send(target.token, root + '/memberships')).status).toBe(200)
+  expect((await send(owner.token, path, { ...selection, expectedOwnerVersion: 2 }, 'former-owner-0002')).status).toBe(403)
+  expect(await f.execute("SELECT owner_account_id AS owner FROM organizations WHERE id='org-a'").first('owner')).toBe('c')
+  expect(await f.execute("SELECT preset||':'||state AS access FROM organization_memberships WHERE id='owner:org-a'").first('access')).toBe('admin:active')
+  const audit = await f.execute("SELECT action,actor_account_id AS actor,resource_id AS resource FROM audit_events WHERE action IN ('ownership.request','ownership.accept') ORDER BY action").all()
+  expect(audit.results).toEqual([
+    { action: 'ownership.accept', actor: 'c', resource: transfer.id },
+    { action: 'ownership.request', actor: 'a', resource: transfer.id },
+  ])
+})
+
+it('routes volunteer availability through the fixed production account and native boundaries', async () => {
+  const f = await databaseFixture(), env = environment(f.db), edge = { edge: true, ip: '192.0.2.9' }
+  const portal = '/api/v1/volunteer/availability'
+  const advice = '/organizations/org-a/volunteer-occurrences/fixture/availability?programId=a1&locationId=ax&personId=sample'
+  expect((await worker.fetch(request(portal, edge), env)).status).toBe(401)
+  expect((await worker.fetch(request('/api/v1/native' + advice, edge), env)).status).toBe(401)
+  expect((await worker.fetch(request('/api/v1' + advice, edge), env)).status).toBe(404)
+})

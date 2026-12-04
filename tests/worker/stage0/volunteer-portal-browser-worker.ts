@@ -20,7 +20,7 @@ const email = { async send() { return { messageId: 'fixture' } } }
 /** The authenticated fixtures run only in the isolated TLS browser harness. */
 export default { async fetch(input: Request, env: Env) {
   const received = new URL(input.url)
-  const backend = createStage0Backend(bindings, { db: env.DB, clock, ids, email, volunteerEmailAvailable: true })
+  const backend = createStage0Backend(bindings, { db: env.DB, clock, ids, email, volunteerEmailAvailable: true, recognitionEmailAvailable: true })
   if (received.pathname === '/__fixture/staff' || received.pathname === '/__fixture/volunteer') {
     if (input.headers.get('X-Fixture-Control') !== env.CONTROL) return new Response(null, { status: 403 })
     const staff = received.pathname.endsWith('/staff')

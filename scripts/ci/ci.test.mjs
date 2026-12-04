@@ -275,8 +275,14 @@ test('deployment mail bindings isolate account and download senders by environme
   assert.equal(config.env.production.vars.AUTH_PASSWORD_ENABLED, 'true')
   assert.equal(config.env.development.vars.VOLUNTEER_EMAIL_ENABLED, 'true')
   assert.deepEqual(config.env.development.triggers.crons, ['*/5 * * * *'])
-  assert.equal(config.env.production.vars.VOLUNTEER_EMAIL_ENABLED, undefined)
-  assert.equal(config.env.production.triggers, undefined)
+  assert.deepEqual(config.env.development.ai, { binding: 'REPORT_AI' })
+  assert.ok(config.env.development.ratelimits.some(binding => binding.name === 'REPORT_AI_RATE_LIMIT'))
+  assert.equal(config.env.development.vars.PARTICIPATION_ASSISTANT_AI_ENABLED, undefined)
+  assert.equal(config.env.development.vars.REPORT_AI_ENABLED, undefined)
+  assert.equal(config.env.production.ai, undefined)
+  assert.equal(config.env.production.vars.VOLUNTEER_EMAIL_ENABLED, 'true')
+  assert.deepEqual(config.env.production.triggers.crons, ['*/5 * * * *'])
+  assert.equal(config.env.production.vars.VOLUNTEER_RECOGNITION_ENABLED, undefined)
   const bindings = config.env.development.send_email
   assert.deepEqual(bindings.find(binding => binding.name === 'AUTH_EMAIL'), {
     name: 'AUTH_EMAIL', allowed_sender_addresses: ['accounts@dev.mail.ovelle.org'],

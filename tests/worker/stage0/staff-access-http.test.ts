@@ -166,7 +166,7 @@ it('rechecks ownership version and session revocation on acceptance',async()=>{
  expect((await send(request(members,'GET',undefined,admin))).status).toBe(401)
 })
 it('rejects unsafe methods, query parameters and malformed encoded IDs without side effects',async()=>{
- for(const [path,method,allow] of [[members,'POST','GET'],[`${members}/md-a`,'DELETE','GET'],[`${members}/md-a/grants`,'POST','PATCH'],[transfers,'GET','POST'],[`${transfers}/x/accept`,'GET','POST']] as const){const response=await send(request(path,method));expect(response.status).toBe(405);expect(response.headers.get('Allow')).toBe(allow)}
+ for(const [path,method,allow] of [[members,'POST','GET'],[`${members}/md-a`,'DELETE','GET'],[`${members}/md-a/grants`,'POST','PATCH'],[transfers,'DELETE','GET, POST'],[`${transfers}/x/accept`,'GET','POST']] as const){const response=await send(request(path,method));expect(response.status).toBe(405);expect(response.headers.get('Allow')).toBe(allow)}
  for(const path of [`${members}?role=owner`,`${members}/%ZZ`,`${members}/a%2Fb`,`${transfers}/x%00/accept`])expect((await send(request(path,path.endsWith('accept')?'POST':'GET'))).status).toBe(400)
  expect((await send(request('/api/v1/unknown'))).status).toBe(404)
  expect(await f.execute('SELECT count(*) AS n FROM command_receipts').first('n')).toBe(0)
@@ -212,4 +212,25 @@ it('rejects unknown or missing ownership transition fields and forged target ide
  const pending=await transfer()
  for(const suffix of ['accept','revoke'])for(const body of [{},{expectedVersion:'1'},{expectedVersion:1,targetAccountId:'a'}])expect((await send(request(`${transfers}/${pending.id}/${suffix}`,'POST',body,admin))).status).toBe(400)
  expect(await f.execute('SELECT state FROM ownership_transfer_requests WHERE id=?',pending.id).first('state')).toBe('pending')
+})
+
+it('stops showing or accepting a request when the target membership is revoked', async () => {
+ const pending=await transfer()
+ expect((await send(request(`${members}/mc-a/revoke`,'POST',{expectedVersion:1}))).status).toBe(200)
+ expect((await send(request(transfers,'GET',undefined,admin))).status).toBe(404)
+ expect((await send(request(`${transfers}/${pending.id}/accept`,'POST',{expectedVersion:1},admin))).status).toBe(404)
+ expect(await (await send(request(transfers))).json()).toMatchObject({pending:null})
+ expect(await f.execute("SELECT owner_account_id FROM organizations WHERE id='org-a'").first('owner_account_id')).toBe('a')
+ expect(await f.execute("SELECT count(*) AS n FROM audit_events WHERE action='ownership.accept'").first('n')).toBe(0)
+})
+
+it('allows a new transfer after the originating desktop session is revoked', async () => {
+ const input={targetMembershipId:'mc-a',expectedOwnerVersion:1,expectedTargetVersion:1}
+ const response=await send(request(transfers,'POST',input,native),'desktop')
+ expect(response.status).toBe(201)
+ const first=await response.json() as { id: string }
+ await f.execute("UPDATE sessions SET revoked_at=? WHERE id=?", f.ctx.clock.now(),native.principal.sessionId).run()
+ expect(await (await send(request(transfers,'GET',undefined,admin))).json()).toMatchObject({pending:null})
+ expect((await send(request(`${transfers}/${first.id}/accept`,'POST',{expectedVersion:1},admin))).status).toBe(409)
+ expect((await send(request(transfers,'POST',input))).status).toBe(201)
 })

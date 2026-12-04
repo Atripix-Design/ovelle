@@ -6,7 +6,7 @@ type ReportPriority = typeof reportPriorities[number]
 type ReportSignals = Readonly<Record<ReportPriority, number>>
 
 export interface ReportExplanationProvider {
-  admit: (accountId: string) => Promise<boolean>
+  admit: (accountId: string, signal: AbortSignal) => Promise<boolean>
   choose: (signals: ReportSignals) => Promise<unknown>
 }
 
@@ -22,6 +22,10 @@ export async function explainParticipationReport(
   provider?: ReportExplanationProvider,
 ) {
   const totals = await readParticipationTotals(ctx, principal, organizationId, query)
+  return chooseParticipationPriority(totals, principal.accountId, provider)
+}
+
+export async function chooseParticipationPriority(totals: ReportSignals, accountId: string, provider?: ReportExplanationProvider) {
   const signals: ReportSignals = Object.freeze({
     openCheckouts: totals.openCheckouts,
     awaitingReview: totals.awaitingReview,
@@ -32,16 +36,16 @@ export async function explainParticipationReport(
   if (!provider || selected.length < 2 || !Object.values(signals).every(Number.isSafeInteger)) return fallback
 
   let timer: ReturnType<typeof setTimeout> | undefined
-  let expired = false
+  const admission = new AbortController()
   try {
     const suggestion = await Promise.race([
       (async () => {
-        const admitted = await provider.admit(principal.accountId)
-        return admitted && !expired ? provider.choose(signals) : null
+        const admitted = await provider.admit(accountId, admission.signal)
+        return admitted && !admission.signal.aborted ? provider.choose(signals) : null
       })(),
       new Promise<null>(resolve => {
         timer = setTimeout(() => {
-          expired = true
+          admission.abort()
           resolve(null)
         }, providerDeadlineMs)
       }),

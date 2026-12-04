@@ -1,10 +1,18 @@
 import { useRef, useState } from 'react'
 import { Button, Field, Select } from '@ovelle/ui'
 
-type Props = { request: (input: unknown) => Promise<unknown>; identity: { organizationId: string; programId: string; locationId: string; occurrenceId: string; roleId: string; personId: string }; name: string; inviteEnabled: boolean; onAssigned: () => void; onBusyChange: (busy: boolean) => void }
+type Props = { request: (input: unknown) => Promise<unknown>; identity: { organizationId: string; programId: string; locationId: string; occurrenceId: string; roleId: string; personId: string }; name: string; connected: boolean; onAssigned: () => void; onBusyChange: (busy: boolean) => void }
+
+const availabilityMessage = {
+  loading: 'Checking volunteer availability…',
+  fits: 'This shift fits the volunteer’s shared availability.',
+  conflicts: 'This shift falls outside the volunteer’s shared availability.',
+  unknown: 'Availability is unknown for this shift.',
+  failed: 'Availability could not be checked.',
+} as const
 
 /** The server rechecks readiness, capacity and permissions at assignment time. */
-export default function ReadinessAssignment({ request, identity, name, inviteEnabled, onAssigned, onBusyChange }: Props) {
+export default function ReadinessAssignment({ request, identity, name, connected, onAssigned, onBusyChange }: Props) {
   const [confirm, setConfirm] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [invite, setInvite] = useState(false), [email, setEmail] = useState('')
   const [url, setUrl] = useState(''), [copied, setCopied] = useState(false)
@@ -14,11 +22,20 @@ export default function ReadinessAssignment({ request, identity, name, inviteEna
   const [bookingId, setBookingId] = useState('')
   const [loadingGroups, setLoadingGroups] = useState(false)
   const groupLookup = useRef(0)
+  const [availability, setAvailability] = useState<keyof typeof availabilityMessage>('unknown')
   const { roleId, personId, ...scope } = identity
   const applicants = groups.find(group => group.id === bookingId)?.applicants ?? []
   async function reviewAssignment() {
     setConfirm(true); setLoadingGroups(true); setGroups([]); setBookingId(''); setApplicantId('')
     const sequence = ++groupLookup.current
+    if (connected) {
+      setAvailability('loading')
+      void request({ operation: 'assignmentAvailability', ...scope, personId }).then(result => {
+        if (sequence !== groupLookup.current) return
+        const status = (result as { status?: unknown } | null)?.status
+        setAvailability(status === 'fits' || status === 'conflicts' || status === 'unknown' ? status : 'failed')
+      }).catch(() => { if (sequence === groupLookup.current) setAvailability('failed') })
+    }
     try {
       const result = await request({ operation: 'groupBookings', ...scope }) as { bookings: typeof groups }
       if (sequence === groupLookup.current) setGroups(result.bookings.filter(booking => booking.roleId === roleId && booking.heldPlaces > 0))
@@ -58,6 +75,7 @@ export default function ReadinessAssignment({ request, identity, name, inviteEna
       ? <Button disabled={busy} onClick={() => void reviewAssignment()}>Review assignment</Button>
       : <div className="workflow-card">
         <p>Assign {name} to this role? Current readiness and capacity will be checked again.</p>
+        {connected && <p role="status">{availabilityMessage[availability]}</p>}
         {groups.length > 0 && <Select label="Place to assign" value={bookingId} onValueChange={id => { setBookingId(id); setApplicantId('') }}
           disabled={busy || !!key} options={[{ value: '', label: 'General availability' },
             ...groups.map(booking => ({ value: booking.id, label: `${booking.name} · ${booking.heldPlaces} held` }))]}/>}
@@ -71,7 +89,7 @@ export default function ReadinessAssignment({ request, identity, name, inviteEna
         <Button disabled={busy} onClick={() => void assign()}>{key ? 'Retry assignment' : 'Confirm assignment'}</Button>
         <Button variant="secondary" disabled={busy} onClick={() => { groupLookup.current++; setConfirm(false); setKey(null) }}>Close</Button>
       </div>)}
-    {inviteEnabled && !confirm && !invite && <Button variant="secondary" disabled={busy} onClick={() => setInvite(true)}>Invite volunteer</Button>}
+    {connected && !confirm && !invite && <Button variant="secondary" disabled={busy} onClick={() => setInvite(true)}>Invite volunteer</Button>}
     {invite && <div className="workflow-card">
       {url ? <><p>Send this private link to the volunteer’s invited email. They can confirm if a place is available.</p>
         <Field label="Private signup link" value={url} readOnly onFocus={event => event.target.select()}/>

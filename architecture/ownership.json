@@ -485,6 +485,10 @@
       "reason": "Membership visibility, grant replacement and explicit revocation with live delegated containment and atomic receipts."
     },
     {
+      "owner": "src/cloudflare/stage0/staff/continuity.ts",
+      "reason": "Scoped staff responsibility for open volunteer work, existing recipient entitlement, and append-only assignment history."
+    },
+    {
       "owner": "src/cloudflare/stage0/staff/ownership.ts",
       "reason": "Two-party ownership-transfer request/accept/revoke lifecycle and live initiating/recipient authority."
     },

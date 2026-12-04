@@ -1,3 +1,7 @@
+import { VolunteerSupport } from './VolunteerSupport'
+import VolunteerAvailability from './VolunteerAvailability'
+import { VolunteerAccommodations } from './VolunteerAccommodations'
+import { VolunteerIncidentReport } from './VolunteerIncidentReport'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button, DateTimePicker, Field, LoadingBoundary } from '@ovelle/ui'
 import {
@@ -5,6 +9,7 @@ import {
   previewGroupSignup, requestGroupRelease, requestGroupSignup, takeVolunteerInvite, updateEmailPreference, volunteerSession, VolunteerRequestError,
   type GroupSignup, type Invitation, type Placement, type ShiftUpdate, type VolunteerEmailPreference,
 } from './volunteer-portal-client'
+import { RecognitionPreference } from './RecognitionPreference'
 import './desktop-approval.css'
 
 const signupLink = takeVolunteerInvite(window.location, window.history)
@@ -217,13 +222,17 @@ export default function VolunteerPortalPage() {
           <h2>{groupSignup.title}</h2>
           <p>{formatVolunteerTime(groupSignup.startsAt, groupSignup.timeZone)}</p>
           {groupSignup.status === 'open' && <>
+            {groupSignup.signupClosesAt !== undefined && <p>Sign up by {formatVolunteerTime(groupSignup.signupClosesAt, groupSignup.timeZone)} ({groupSignup.timeZone}).</p>}
             <p>Request a group place. The coordinator will receive your verified contact and review your eligibility.</p>
             <Button disabled={joining} onClick={() => void joinGroup()}>{joining ? 'Requesting…' : 'Request a place'}</Button>
           </>}
           {groupSignup.status === 'requested' && <p role="status">Request sent. Check My volunteer shifts after the coordinator reviews it.</p>}
           {groupSignup.status === 'confirmed' && <p role="status">The coordinator confirmed your group place.</p>}
+          {groupSignup.status === 'closed' && <p>Signup for this shift has closed.</p>}
           {groupSignup.status === 'filled' && <p>All group places have been assigned.</p>}
         </section>}
+        {csrf && <VolunteerAccommodations key={'adjustments:' + csrf} csrf={csrf}/>}
+        {csrf && <VolunteerIncidentReport key={csrf} csrf={csrf}/>}
         {csrf && updates === null && <p role="status">Shift updates could not load. Refresh your shifts to try again.</p>}
         {csrf && updates && updates.length > 0 && <section aria-labelledby="shift-updates" className="desktop-approval-account">
           <h2 id="shift-updates">Shift updates</h2>
@@ -262,6 +271,9 @@ export default function VolunteerPortalPage() {
               ? <VolunteerHoursForm csrf={csrf} placement={row} onSubmitted={() => void check()}/>
               : <p>Confirmed. Submit hours after your coordinator records check-out.</p>}
         </section>)}
+        {csrf && <RecognitionPreference key={'recognition:' + csrf} csrf={csrf} />}
+        {csrf && <VolunteerSupport key={'support:' + csrf} csrf={csrf} />}
+        {csrf && <VolunteerAvailability key={'availability:' + csrf} csrf={csrf}/>}
         {csrf && <section aria-labelledby="volunteer-email" className="desktop-approval-account">
           <h2 id="volunteer-email">Email updates</h2>
           {!email || !email.available ? <p>Email updates are unavailable.</p>

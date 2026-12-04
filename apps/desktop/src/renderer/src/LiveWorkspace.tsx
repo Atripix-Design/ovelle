@@ -31,6 +31,7 @@ import { WorkspaceImports } from "./WorkspaceImports";
 import { WorkspaceScopeField } from "./WorkspaceScopeField";
 import type { Hours } from "./WorkspaceHours";
 import { VolunteerProfile } from "./VolunteerProfile";
+import { VolunteerSupportQueue } from './VolunteerSupportQueue'
 import { DesktopAccount } from "./DesktopAccount";
 import "./workspace.css";
 
@@ -897,17 +898,18 @@ export default function LiveWorkspace({ demo, demoToggle }: {
             {screen === "administration" && (organization ? <>
               {adminLocationError && <p role="alert" className="live-error">{adminLocationError}</p>}
               <WorkspaceAdministration key={org} organization={organization} programs={programs} locations={adminLocations} programId={program}
-                request={workflowRequest!} onDirectory={openProgramDirectory} onSchedule={openLocationCalendar} onSaved={onStructureSaved} />
+                showGroupSignupPolicy={!guest && !demoMode} request={workflowRequest!} onDirectory={openProgramDirectory} onSchedule={openLocationCalendar} onSaved={onStructureSaved} />
             </> : <p>Choose an organization to manage its workspace.</p>)}
             {screen === "staff" && (organization ? <>{adminLocationError && <p role="alert" className="live-error">{adminLocationError}</p>}<WorkspaceStaff key={org} organizationId={org} programs={programs} locations={adminLocations} guest={guest || demoMode} request={workflowRequest!}/></> : <p>Choose an organization to manage staff access.</p>)}
             {record && <Button variant="quiet" onClick={() => navigate(record[2])}>Back to {views.find(([id]) => id === record[2])?.[1]}</Button>}
             {!needsScope && destinations.map(([id, title]) => <Button key={id} variant="secondary" onClick={() => navigate(id)}>{title}</Button>)}
             {scoped && screen === "person" && personId && <VolunteerProfile key={`${org}:${program}:${location}:${personId}`} personId={personId}
-              request={workflowRequest!} scope={scope} onBack={() => navigate(personReturn)} onSaved={() => setRevision(value => value + 1)}
+              request={workflowRequest!} scope={scope} local={guest || demoMode} onBack={() => navigate(personReturn)} onSaved={() => setRevision(value => value + 1)}
               onShift={openShiftById} onHours={id => navigate("recognition", id)} />}
-            {scoped && reportsScreen && <WorkspaceReports key={JSON.stringify([org, program, location])} scope={scope} request={workflowRequest!} />}
+            {scoped && reportsScreen && <WorkspaceReports key={JSON.stringify([org, program, location])} scope={scope} request={workflowRequest!} local={guest || demoMode} />}
             {scoped && importsScreen && <WorkspaceImports key={JSON.stringify([org, program, location])}
               scope={scope} locationName={locationLabel} request={workflowRequest!} onImported={() => setRevision(value => value + 1)} />}
+            {scoped && screen === "follow-up" && !guest && !demoMode && <VolunteerSupportQueue key={JSON.stringify([org, program, location])} scope={scope} request={workflowRequest!} />}
             {scoped && hoursScreen && <WorkspaceHours records={hours} loading={loading} cursor={cursor} onMore={() => void loadMore()}
               selectedId={submissionId} select={setSubmissionId} scope={scope} request={workflowRequest!} locationName={locationLabel}
               onChanged={(view, id) => { navigate(view, id); setRevision(value => value + 1); }} view={screen}
@@ -984,7 +986,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                     <p>Counts reflect the last loaded shift details.</p>
                   </section>}
                   {screen === "roster" && shift && selectedShift && !guest && !demoMode &&
-                    <RecruitmentPanel key={shift} request={workflowRequest!} scope={scope} occurrenceId={shift}/>}
+                    <RecruitmentPanel key={`recruitment:${shift}`} request={workflowRequest!} scope={scope} occurrenceId={shift}/>}
                   {screen === "roster" && shift && selectedShift?.status === "published" && !demoMode &&
                     <GroupBookingsPanel key={shift} request={workflowRequest!} scope={scope} occurrenceId={shift} leaderEnabled={!guest} revision={revision}
                       onChanged={() => setRevision(value => value + 1)}/>}
@@ -1051,7 +1053,7 @@ export default function LiveWorkspace({ demo, demoToggle }: {
                               show.
                             </p>
                           )}
-                          {selectedCase.state === "ready" && <ReadinessAssignment key={`${selectedCase.occurrenceId}:${selectedCase.roleId}:${selectedCase.personId}`} request={workflowRequest!} identity={{organizationId: org, programId: program, locationId: location, occurrenceId: selectedCase.occurrenceId, roleId: selectedCase.roleId, personId: selectedCase.personId}} name={selectedCase.name} inviteEnabled={!guest && !demoMode} onAssigned={() => { selectedCaseIdentity.current = null; setAddingToRoster(false); setShift(selectedCase.occurrenceId); setSelectedShift(previous => previous?.id === selectedCase.occurrenceId ? previous : null); setScreen("roster"); setRevision(v => v + 1) }} onBusyChange={setMutating} />}
+                          {selectedCase.state === "ready" && <ReadinessAssignment key={`${selectedCase.occurrenceId}:${selectedCase.roleId}:${selectedCase.personId}`} request={workflowRequest!} identity={{organizationId: org, programId: program, locationId: location, occurrenceId: selectedCase.occurrenceId, roleId: selectedCase.roleId, personId: selectedCase.personId}} name={selectedCase.name} connected={!guest && !demoMode} onAssigned={() => { selectedCaseIdentity.current = null; setAddingToRoster(false); setShift(selectedCase.occurrenceId); setSelectedShift(previous => previous?.id === selectedCase.occurrenceId ? previous : null); setScreen("roster"); setRevision(v => v + 1) }} onBusyChange={setMutating} />}
                           <p>
                             A ready decision does not override missing or
                             expired requirements.

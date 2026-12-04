@@ -1,3 +1,6 @@
+import { readGroupSignupPolicy, updateGroupSignupPolicy } from '../volunteer/group-signup-policy'
+import { queueRecognition, readRecognition } from '../volunteer/recognition'
+import { assignmentAvailability } from '../volunteer/availability'
 import { acknowledgeDocumentVersion, documentUploadBodyLimit, downloadDocumentVersion, listDocumentVersions, uploadDocumentVersion } from '../volunteer/documents'
 import { listGroupBookings, mutateGroupBooking, type GroupBookingOperation } from '../volunteer/group-bookings'
 import { createGivingRecord, endGivingSchedule, listGivingRecords } from '../giving/records'
@@ -11,6 +14,7 @@ import {segment} from '../http/input'
 import {exactObject} from '../domain/input'
 import {createOrganization,updateOrganization,saveProgram,saveLocation} from './commands'
 import {reviewHours,listHours,listServiceHistory,submitHours} from '../volunteer/hours'
+import { askParticipationAssistant, type ParticipationAssistantProvider } from '../volunteer/participation-assistant'
 import { readParticipationReport } from '../volunteer/participation-report'
 import { explainParticipationReport, type ReportExplanationProvider } from '../volunteer/participation-explanation'
 import {createVolunteer,listVolunteers} from '../volunteer/people'
@@ -35,6 +39,7 @@ type Route = {kind:'giving';organizationId:string} | {kind:'giving-end';organiza
  | {kind:'person-record';organizationId:string;personId:string}
  | {kind:'person-search';organizationId:string}
  | {kind:'volunteer-documents';organizationId:string;personId:string;versionId?:string;acknowledge:boolean}
+ | {kind:'volunteer-recognition';organizationId:string;personId:string}
  | {kind:'volunteer-import';organizationId:string;action:'preview'|'commit'}
  | {kind:'readiness';organizationId:string}
  | {kind:'readiness-decision';organizationId:string}
@@ -44,6 +49,7 @@ type Route = {kind:'giving';organizationId:string} | {kind:'giving-end';organiza
  | {kind:'series-create';organizationId:string}
  | {kind:'series-reschedule';organizationId:string;seriesId:string}
  | {kind:'occurrence';organizationId:string;occurrenceId:string}
+ | {kind:'assignment-availability';organizationId:string;occurrenceId:string}
  | {kind:'roster';organizationId:string;occurrenceId:string}
  | {kind:'role-create';organizationId:string;occurrenceId:string}
  | {kind:'publish';organizationId:string;occurrenceId:string}
@@ -52,6 +58,7 @@ type Route = {kind:'giving';organizationId:string} | {kind:'giving-end';organiza
  | {kind:'group-bookings';organizationId:string;occurrenceId:string;bookingId:string|null;action:GroupBookingOperation}
  | {kind:'participation-report';organizationId:string}
  | {kind:'participation-explanation';organizationId:string}
+ | {kind:'participation-assistant';organizationId:string}
  | {kind:'corrections';organizationId:string}
  | {kind:'correction-request';organizationId:string;assignmentId:string}
  | {kind:'correction-resolve';organizationId:string;correctionId:string}
@@ -69,12 +76,17 @@ type Route = {kind:'giving';organizationId:string} | {kind:'giving-end';organiza
  | {kind:'checkin';organizationId:string;assignmentId:string}
  | {kind:'checkout';organizationId:string;assignmentId:string}
  | {kind:'presence';organizationId:string;assignmentId:string}
+ | {kind:'group-signup-policy';organizationId:string}
  | {kind:'policies';organizationId:string} | {kind:'audit';organizationId:string}
  | {kind:'programs'|'locations';organizationId:string;resourceId?:string}
 function route(path:string):Route|null{
+ const groupPolicy=/^\/api\/v1\/organizations\/([^/]+)\/group-signup-policy$/.exec(path)
+ if(groupPolicy)return {kind:'group-signup-policy',organizationId:segment(groupPolicy[1])}
  const documents=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-documents\/([^/]+)(?:\/([^/]+)(\/(?:acknowledge))?)?$/.exec(path)
  if(documents)return {kind:'volunteer-documents',organizationId:segment(documents[1]),personId:segment(documents[2]),
   versionId:documents[3]?segment(documents[3]):undefined,acknowledge:!!documents[4]}
+ const recognition=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-recognition\/([^/]+)$/.exec(path)
+ if(recognition)return {kind:'volunteer-recognition',organizationId:segment(recognition[1]),personId:segment(recognition[2])}
  const volunteerImport=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-imports\/(preview|commit)$/.exec(path)
  if(volunteerImport)return {kind:'volunteer-import',organizationId:segment(volunteerImport[1]),action:volunteerImport[2] as 'preview'|'commit'}
  if(path==='/api/v1/organizations')return {kind:'create'}
@@ -105,14 +117,16 @@ function route(path:string):Route|null{
  if(correctionResolve)return {kind:'correction-resolve',organizationId:segment(correctionResolve[1]),correctionId:segment(correctionResolve[2])}
  const group=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-groups\/([^/]+)(?:\/([^/]+)\/(assign|admit|release|leader|signup-link|revoke-signup-link))?$/.exec(path)
  if(group)return {kind:'group-bookings',organizationId:segment(group[1]),occurrenceId:segment(group[2]),bookingId:group[3]?segment(group[3]):null,action:group[4] as GroupBookingOperation || 'reserve'}
- const report=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-participation-report(\/explain)?$/.exec(path)
- if(report)return {kind:report[2]?'participation-explanation':'participation-report',organizationId:segment(report[1])}
+ const report=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-participation-report(?:\/(explain|assistant))?$/.exec(path)
+ if(report)return {kind:report[2]==='assistant'?'participation-assistant':report[2]?'participation-explanation':'participation-report',organizationId:segment(report[1])}
  const history=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-service-history$/.exec(path)
  if(history)return {kind:'service-history',organizationId:segment(history[1])}
  const hours=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-hours\/([^/]+)\/review$/.exec(path)
  if(hours)return {kind:'hours-review',organizationId:segment(hours[1]),submissionId:segment(hours[2])}
  const hoursDetail=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-hours\/([^/]+)\/(history|clarification)$/.exec(path)
  if(hoursDetail)return {kind:hoursDetail[3]==='history'?'hours-history':'hours-clarification',organizationId:segment(hoursDetail[1]),submissionId:segment(hoursDetail[2])}
+ const availability=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-occurrences\/([^/]+)\/availability$/.exec(path)
+ if(availability)return {kind:'assignment-availability',organizationId:segment(availability[1]),occurrenceId:segment(availability[2])}
  const publish=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-occurrences\/([^/]+)\/publish$/.exec(path)
  if(publish)return {kind:'publish',organizationId:segment(publish[1]),occurrenceId:segment(publish[2])}
  const waitlist=/^\/api\/v1\/organizations\/([^/]+)\/volunteer-occurrences\/([^/]+)\/waitlist$/.exec(path)
@@ -173,10 +187,19 @@ function page(values:Record<string,string>):PageInput{
  * reuse guarded domain commands; a client-selected organization or read filter
  * cannot supply a role or broaden a mutation's required scope.
  */
-export async function handleOrganizationRequest(ctx:RequestContext,request:Request,transport:Principal['transport'],reportExplanation?:ReportExplanationProvider):Promise<Response>{
+export async function handleOrganizationRequest(ctx:RequestContext,request:Request,transport:Principal['transport'],reportExplanation?:ReportExplanationProvider, participationAssistant?:ParticipationAssistantProvider, recognitionAvailable=false):Promise<Response>{
  try{
   const url=new URL(request.url),matched=route(url.pathname)
-  if(!matched || ((matched.kind==='participation-report' || matched.kind==='participation-explanation') && transport!=='desktop'))return authResponse(ctx,{error:'not_found'},404)
+  if(!matched || ((matched.kind==='participation-report' || matched.kind==='participation-explanation' || matched.kind==='participation-assistant') && transport!=='desktop'))return authResponse(ctx,{error:'not_found'},404)
+  if (matched.kind === 'group-signup-policy') {
+   if (transport !== 'desktop') return authResponse(ctx,{error:'not_found'},404)
+   if (!['GET','PATCH'].includes(request.method)) return authResponse(ctx,{error:'method_not_allowed'},405,{Allow:'GET, PATCH'})
+   query(url, [])
+   const principal = await authenticateRequest(ctx, request, transport)
+   if (request.method === 'GET') return authResponse(ctx, await readGroupSignupPolicy(ctx, principal, matched.organizationId))
+   const command = { ...ctx, principal, idempotencyKey: request.headers.get('Idempotency-Key') ?? '' }
+   return authResponse(ctx, await updateGroupSignupPolicy(command, matched.organizationId, await boundedJsonBody(request, 2048)))
+  }
   if (matched.kind === 'series-create' || matched.kind === 'series-reschedule') {
    if (transport !== 'desktop') return authResponse(ctx,{error:'not_found'},404)
    if (request.method !== 'POST') return authResponse(ctx,{error:'method_not_allowed'},405,{Allow:'POST'})
@@ -192,6 +215,13 @@ export async function handleOrganizationRequest(ctx:RequestContext,request:Reque
      ? authResponse(ctx, await createShiftSeries(command, values), 201)
      : authResponse(ctx, await rescheduleShiftSeries(command, { ...values, seriesId: matched.seriesId }))
   }
+  if(matched.kind==='assignment-availability'){
+   if(transport!=='desktop')return authResponse(ctx,{error:'not_found'},404)
+   if(request.method!=='GET')return authResponse(ctx,{error:'method_not_allowed'},405,{Allow:'GET'})
+   const selectors=query(url,['programId','locationId','personId'])
+   const principal=await authenticateRequest(ctx,request,transport)
+   return authResponse(ctx,await assignmentAvailability(ctx,principal,matched.organizationId,matched.occurrenceId,selectors))
+  }
   if(matched.kind==='group-bookings'){
    if(transport!=='desktop')return authResponse(ctx,{error:'not_found'},404)
    const methods=matched.bookingId?['POST']:['GET','POST']
@@ -201,6 +231,22 @@ export async function handleOrganizationRequest(ctx:RequestContext,request:Reque
    query(url,[])
    const command={...ctx,principal,idempotencyKey:request.headers.get('Idempotency-Key')??''}
    return authResponse(ctx,await mutateGroupBooking(command,matched.organizationId,matched.occurrenceId,matched.action,matched.bookingId,await boundedJsonBody(request,4096)),['reserve','assign','admit','signup-link'].includes(matched.action)?201:200)
+  }
+  if(matched.kind==='volunteer-recognition'){
+   if(transport!=='desktop')return authResponse(ctx,{error:'not_found'},404)
+   if(request.method!=='GET'&&request.method!=='POST')return authResponse(ctx,{error:'method_not_allowed'},405,{Allow:'GET, POST'})
+   const principal=await authenticateRequest(ctx,request,transport)
+   const {organizationId,personId}=matched
+   const fields=['programId','locationId']
+   if(request.method==='GET'){
+    const {programId,locationId}=query(url,fields)
+    return authResponse(ctx,await readRecognition(ctx,principal,{organizationId,personId,programId,locationId},recognitionAvailable))
+   }
+   query(url,[])
+   const {programId,locationId,hours}=exactObject(await boundedJsonBody(request,2048),[...fields,'hours'],true)
+   const command={...ctx,principal,idempotencyKey:request.headers.get('Idempotency-Key')??''}
+   return authResponse(ctx,await queueRecognition(command,{organizationId,personId,
+    programId:programId as string,locationId:locationId as string},hours,recognitionAvailable))
   }
   if(matched.kind==='volunteer-documents'){
    if(transport!=='desktop')return authResponse(ctx,{error:'not_found'},404)
@@ -234,13 +280,19 @@ export async function handleOrganizationRequest(ctx:RequestContext,request:Reque
    const response=await (preview?previewVolunteerImport:commitVolunteerImport)(command,{...parsed,organizationId:matched.organizationId})
    return authResponse(ctx,response,preview?200:201)
   }
-  if(matched.kind==='participation-explanation'){
+  if(matched.kind==='participation-explanation' || matched.kind==='participation-assistant'){
    if(request.method!=='POST')return authResponse(ctx,{error:'method_not_allowed'},405,{Allow:'POST'})
    query(url,[])
    const principal=await authenticateRequest(ctx,request,transport)
-   const {programId,locationId,from,until}=exactObject(await boundedJsonBody(request,2048),['programId','locationId','from','until'],true)
+   const fields = ['programId', 'locationId', 'from', 'until']
+   const assistant = matched.kind === 'participation-assistant'
+   const { programId, locationId, from, until, question } = exactObject(await boundedJsonBody(request, 2048),
+    assistant ? [...fields, 'question'] : fields, true)
    if(typeof programId!=='string' || typeof locationId!=='string' || !Number.isSafeInteger(from) || !Number.isSafeInteger(until))throw new Stage0Error('invalid_input')
-   return authResponse(ctx,await explainParticipationReport(ctx,principal,matched.organizationId,{programId,locationId,from:String(from),until:String(until)},reportExplanation))
+   const input = { programId, locationId, from: String(from), until: String(until) }
+   return authResponse(ctx, assistant
+    ? await askParticipationAssistant(ctx, principal, matched.organizationId, input, question, request.headers.get('Idempotency-Key') ?? '', participationAssistant)
+    : await explainParticipationReport(ctx, principal, matched.organizationId, input, reportExplanation))
   }
   const methods=matched.kind==='giving'||matched.kind==='schedule'||matched.kind==='readiness'||matched.kind==='person-create'||matched.kind==='criterion-evidence'||matched.kind==='waitlist'?['GET','POST']:matched.kind==='create'||(matched.kind==='giving-end'||matched.kind==='person-search'||matched.kind==='assignment'||matched.kind==='walk-in'||matched.kind==='assignment-cancel'||matched.kind==='checkin'||matched.kind==='checkout'||matched.kind==='presence'||matched.kind==='hours-review'||matched.kind==='hours-clarification'||matched.kind==='hours-submit'||matched.kind==='correction-request'||matched.kind==='correction-resolve'||matched.kind==='readiness-decision'||matched.kind==='criterion-create'||matched.kind==='role-create'||matched.kind==='publish'||matched.kind==='waitlist-offer'||matched.kind==='waitlist-leave'||matched.kind==='offer-action')?['POST']:(matched.kind==='organization'||matched.kind==='person-record'||matched.kind==='occurrence')?['GET','PATCH']:
    matched.kind==='programs'||matched.kind==='locations'?matched.resourceId?['GET','PATCH']:['GET','POST']:['GET']

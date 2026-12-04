@@ -15,7 +15,7 @@ const groups = `${api}/volunteer-groups/shift`
 const leaderPage = '/api/v1/volunteer/group-bookings'
 const query = '?programId=a1&locationId=ax'
 
-function call(path: string, actor: IssuedSession, body?: object, key = `group-bookings-${++nextKey}`) {
+function call(path: string, actor: IssuedSession, body?: object, key = `group-bookings-${++nextKey}`, method = body ? 'POST' : 'GET') {
   const headers = new Headers()
   const native = actor.principal.transport === 'desktop'
   if (native) headers.set('Authorization', `Bearer ${actor.token}`)
@@ -29,7 +29,7 @@ function call(path: string, actor: IssuedSession, body?: object, key = `group-bo
     headers.set('Idempotency-Key', key)
   }
   return backend.fetch(new Request(f.ctx.config.origin + (native ? path.replace('/api/v1/', '/api/v1/native/') : path), {
-    method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers,
+    method, body: body && JSON.stringify(body), headers,
   }), '192.0.2.45')
 }
 
@@ -168,7 +168,7 @@ it('accepts a verified opt-in without exposing a roster or consuming a hold, the
   const preview = await call(`${signup}/preview`, other, { token })
   expect(preview.status).toBe(200)
   expect(preview.headers.get('Cache-Control')).toContain('no-store')
-  expect(await preview.json()).toEqual({ title: 'Food sorting', startsAt: f.ctx.clock.now() + hour, timeZone: 'UTC', status: 'open' })
+  expect(await preview.json()).toEqual({ title: 'Food sorting', startsAt: f.ctx.clock.now() + hour, signupClosesAt: f.ctx.clock.now() + hour, timeZone: 'UTC', status: 'open' })
   expect(await groupList(other)).toEqual([])
   const request = () => call(`${signup}/request`, other, { token })
   const concurrent = await Promise.all([request(), request()])
@@ -244,4 +244,60 @@ it('records only a scoped leader release request and leaves the release to staff
   expect(await groupList()).toMatchObject([{ heldPlaces: 2, releaseRequested: false }])
   expect((await call(`${groups}/${id}/release`, owner, scope)).status).toBe(200)
   expect(await groupList()).toMatchObject([{ heldPlaces: 0, releaseRequested: false }])
+})
+
+it('keeps each signup link deadline, rejects late requests, and preserves an earlier application', async () => {
+  const policy = api + '/group-signup-policy'
+  const cutoffAt = f.ctx.clock.now() + hour / 2
+  const existing = await reserve(2, 'Existing group')
+  const configured = await reserve(2, 'Configured group')
+  const unsent = await reserve(1, 'Unsent group')
+  const legacyToken = 'K'.repeat(43), policyToken = 'L'.repeat(43)
+  const update = (minutes: number, version: number, key: string) => call(policy, owner, {
+    cutoffMinutes: minutes, expectedVersion: version,
+  }, key, 'PATCH')
+
+  expect(await (await call(policy, owner)).json()).toEqual({ cutoffMinutes: 0, version: 0, canEdit: true })
+  await openSignup(existing, legacyToken)
+  expect(await (await update(30, 0, 'set-signup-cutoff')).json()).toEqual({ cutoffMinutes: 30, version: 1 })
+  expect(await (await update(30, 0, 'set-signup-cutoff')).json()).toEqual({ cutoffMinutes: 30, version: 1 })
+  expect((await update(31, 0, 'set-signup-cutoff')).status).toBe(409)
+  await openSignup(configured, policyToken)
+  expect(await (await call(`${signup}/preview`, leader, { token: policyToken })).json()).toMatchObject({ signupClosesAt: cutoffAt, status: 'open' })
+  expect((await call(`${signup}/request`, leader, { token: policyToken })).status).toBe(200)
+  const [applicant] = await applicants(configured)
+  expect(await (await update(45, 1, 'revise-signup-cutoff')).json()).toEqual({ cutoffMinutes: 45, version: 2 })
+  expect(await (await call(`${signup}/preview`, other, { token: policyToken })).json()).toMatchObject({ signupClosesAt: cutoffAt, status: 'open' })
+
+  f.advance(hour / 2)
+  expect(await (await call(`${signup}/preview`, other, { token: policyToken })).json()).toMatchObject({ signupClosesAt: cutoffAt, status: 'closed' })
+  expect((await call(`${signup}/request`, other, { token: policyToken })).status).toBe(409)
+  expect((await call(`${signup}/request`, other, { token: legacyToken })).status).toBe(200)
+  expect(await (await call(`${signup}/request`, leader, { token: policyToken })).json()).toEqual({ status: 'requested' })
+  expect((await call(`${groups}/${unsent}/signup-link`, owner, { ...scope, token: 'M'.repeat(43) })).status).toBe(409)
+  expect((await call(`${groups}/${configured}/admit`, owner, { ...scope, personId: 'p1', applicantId: applicant.id })).status).toBe(201)
+  expect(await (await call('/api/v1/volunteer/placements', leader)).json()).toMatchObject({ placements: [{ assignmentStatus: 'confirmed' }] })
+
+  const audit = await f.execute('SELECT version,previous_cutoff_minutes AS previous,cutoff_minutes AS cutoff,actor_account_id AS actor FROM organization_group_signup_policy_events ORDER BY version').all()
+  expect(audit.results).toEqual([{ version: 1, previous: 0, cutoff: 30, actor: 'a' }, { version: 2, previous: 30, cutoff: 45, actor: 'a' }])
+  await expect(f.execute('UPDATE volunteer_group_signup_links SET cutoff_minutes=0 WHERE booking_id=?', configured).run()).rejects.toThrow('group_signup_cutoff_immutable')
+})
+
+it('keeps cutoff changes scoped to organization policy editors', async () => {
+  const policy = api + '/group-signup-policy'
+  const admin = await issueSession(f.ctx, { accountId: 'c', method: 'passkey' }, 'desktop')
+  const outsider = await issueSession(f.ctx, { accountId: 'b', method: 'passkey' }, 'desktop')
+  const update = (actor: IssuedSession, cutoffMinutes = 60) => call(policy, actor, {
+    cutoffMinutes, expectedVersion: 0,
+  }, 'staff-policy-update-1', 'PATCH')
+  expect((await call(policy, leader)).status).toBe(404)
+  expect((await call(policy, outsider)).status).toBe(404)
+  expect(await (await call(policy, admin)).json()).toMatchObject({ canEdit: false })
+  expect((await update(admin)).status).toBe(403)
+  expect((await update(owner, -1)).status).toBe(400)
+  expect((await update(owner, 10081)).status).toBe(400)
+  await f.execute("INSERT INTO membership_grants(id,membership_id,organization_id,action,scope_kind) VALUES('admin-org-edit','mc-a','org-a','organization.update','organization')").run()
+  expect((await update(admin)).status).toBe(200)
+  expect(await (await call(policy, owner)).json()).toMatchObject({ cutoffMinutes: 60, version: 1 })
+  expect(await (await call('/api/v1/organizations/org-b/group-signup-policy', outsider)).json()).toMatchObject({ cutoffMinutes: 0, version: 0 })
 })

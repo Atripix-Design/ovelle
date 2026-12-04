@@ -25,6 +25,15 @@ type ReportRow = Counts & {
 
 const detailLimit = 50
 
+/** Reports and their provider admission use the same live scope and grants. */
+export function participationScopePredicate(bindings: Bindings, principal: Principal, organizationId: string,
+  { programId, locationId }: { programId: string; locationId: string }, now: number): string {
+  const scope = { kind: 'program_location' as const, programId, locationId }
+  const attendance = volunteerWritePredicate(bindings, principal, organizationId, scope, 'attendance.manage', now)
+  const hours = volunteerWritePredicate(bindings, principal, organizationId, scope, 'hours.review', now)
+  return `(${attendance}) AND (${hours})`
+}
+
 /** Report by shift start, including the lower instant and excluding the upper.
  * Effective attendance and the latest approval describe different facts.
  * The totals and filtered details share a single authorized database snapshot. */
@@ -42,9 +51,7 @@ async function readReportRows(ctx: RequestContext, principal: Principal, organiz
   await loadLiveSession(ctx, principal)
   const b = new Bindings()
   const now = ctx.clock.now()
-  const scope = { kind: 'program_location' as const, programId, locationId }
-  const attendanceAccess = volunteerWritePredicate(b, principal, organizationId, scope, 'attendance.manage', now)
-  const hoursAccess = volunteerWritePredicate(b, principal, organizationId, scope, 'hours.review', now)
+  const allowed = participationScopePredicate(b, principal, organizationId, { programId, locationId }, now)
 
   const selection = view === 'details' ? `
     , filtered AS (
@@ -59,7 +66,7 @@ async function readReportRows(ctx: RequestContext, principal: Principal, organiz
   // An expected volunteer without check-in is never counted as a no-show.
   const result = await ctx.db.prepare(`
     WITH allowed AS (
-      SELECT 1 WHERE (${attendanceAccess}) AND (${hoursAccess})
+      SELECT 1 WHERE ${allowed}
     ), shifts AS (
       SELECT ${view === 'details' ? 'o.id, o.title, o.starts_at AS startsAt,' : ''}
         count(a.id) AS confirmed,

@@ -9,6 +9,8 @@ const execute = (sql, ...values) => db.prepare(sql).bind(...values)
 try {
   await db.batch([
     execute("INSERT INTO accounts(id,email,display_name,email_verified_at,created_at) VALUES('owner','staff@example.test','Coordinator',?,?)", now, now),
+    execute("INSERT INTO passkey_users(account_id,user_handle) VALUES('owner','ooooooooooooooooooooooooooooooooooooooooooo')"),
+    execute("INSERT INTO passkey_credentials(id,account_id,public_key,counter,device_type,backed_up,transports,name,created_at) VALUES('owner-key','owner','AA',0,'singleDevice',0,'[]','Fixture',?)",now),
     execute("INSERT INTO accounts(id,email,display_name,email_verified_at,created_at) VALUES('participant','volunteer@example.test','Volunteer',?,?)", now, now),
     execute("INSERT INTO organizations(id,name,owner_account_id,created_by_account_id,created_at) VALUES('food-bank','Community Food Bank','owner','owner',?)", now),
     execute("INSERT INTO programs(id,organization_id,name) VALUES('outreach','food-bank','Outreach')"),
@@ -19,6 +21,12 @@ try {
   const { secret } = await (await controlRequest('staff')).json()
   const staff = async (route, data) => controlRequest('native', { route, secret, data })
   assert.equal((await staff('volunteer-recruitment/shift/listing', { ...scoped, listed: true })).status, 200)
+  const intakeFields = [
+    { label: 'Which tasks interest you?', instructions: 'Use one short sentence.', kind: 'text', required: true },
+    { label: 'Can you attend orientation?', instructions: '', kind: 'yes_no', required: true },
+  ]
+  const formRoute = 'volunteer-recruitment/shift/form'
+  assert.equal((await staff(formRoute, { ...scoped, version: 0, fields: intakeFields })).status, 200)
   const bootstrap = await controlRequest('volunteer')
   assert.equal(bootstrap.status, 204)
   const cookie = /^__Host-ovelle_session=([^;]+)/.exec(bootstrap.headers.get('Set-Cookie'))
@@ -48,12 +56,34 @@ try {
   await signIn()
   await page.getByRole('button', { name: 'Check sign-in' }).click()
   await page.getByRole('button', { name: 'Submit application' }).click()
+  await page.getByText('Answer this question to continue.', { exact: true }).first().waitFor()
+  const formUpdated = [{ ...intakeFields[0], label: 'Which sorting tasks interest you?' }, intakeFields[1]]
+  assert.equal((await staff(formRoute, { ...scoped, version: 1, fields: formUpdated })).status, 200)
+  async function fillIntake(textLabel) {
+    await page.getByRole('textbox', { name: textLabel }).fill('Sort produce and inventory boxes')
+    const orientation = page.getByRole('combobox', { name: 'Can you attend orientation?' })
+    await orientation.press('Enter')
+    await orientation.press('End')
+    await orientation.press('Enter')
+    await page.getByRole('button', { name: 'Submit application' }).press('Enter')
+  }
+  await fillIntake(intakeFields[0].label)
+  await page.getByRole('alert').filter({ hasText: 'The application questions may have changed' }).waitFor()
+  assert.equal(await execute("SELECT count(*) AS total FROM volunteer_recruitment_applications").first('total'), 0)
+  await page.getByRole('button', { name: 'Apply to volunteer' }).press('Enter')
+  await fillIntake(formUpdated[0].label)
   await page.getByText('Awaiting coordinator review', { exact: false }).waitFor()
+  assert.equal((await staff(formRoute, { ...scoped, version: 2, fields: [] })).status, 200)
   assert.equal(await execute("SELECT count(*) AS total FROM volunteer_people").first('total'), 0)
   const review = await staff('volunteer-recruitment/shift/overview', scoped)
   assert.equal(review.status, 200)
   const { applicants } = await review.json()
   assert.equal(applicants[0].email, 'volunteer@example.test')
+  assert.deepEqual(applicants[0].intake, { version: 2, responses: [
+    { label: formUpdated[0].label, answer: 'Sort produce and inventory boxes' },
+    { label: intakeFields[1].label, answer: false },
+  ] })
+  assert.equal(await page.getByText('Sort produce and inventory boxes', { exact: true }).count(), 0)
 
   // Staff uses the same normal workflow to create the person, review readiness and invite.
   const person = await staff('volunteers', { ...scoped, displayName: applicants[0].name })
@@ -69,10 +99,83 @@ try {
   const emailSettings = page.getByRole('region', { name: 'Email updates' })
   await emailSettings.getByRole('button', { name: 'Enable email updates' }).click()
   await emailSettings.getByRole('button', { name: 'Turn off email updates' }).waitFor()
+  const appreciation = page.getByRole('region', { name: 'Appreciation email' })
+  await appreciation.getByRole('button', { name: 'Enable appreciation email' }).focus()
+  await page.keyboard.press('Enter')
+  await appreciation.getByRole('button', { name: 'Turn off appreciation email' }).waitFor()
+  await emailSettings.getByRole('button', { name: 'Turn off email updates' }).waitFor()
+  assert.equal(await execute("SELECT account_id FROM volunteer_recognition_preferences").first('account_id'), 'participant')
   const button = page.getByRole('button', { name: 'Confirm shift' })
   await button.focus()
   await page.keyboard.press('Enter')
   await page.getByText('Shift confirmed.', { exact: true }).waitFor()
+  const support = page.getByRole('region', { name: 'Volunteer support' })
+  await support.getByRole('button', { name: 'Manage support requests' }).press('Enter')
+  await support.getByRole('textbox', { name: 'What do you need help with?' }).fill('Where do I pick up supplies?')
+  await support.getByRole('button', { name: 'Submit support request' }).press('Enter')
+  await support.getByText('Your support request was submitted.', { exact: true }).waitFor()
+  const requestId = await execute('SELECT id FROM volunteer_support_requests').first('id')
+  const triage = await staff('volunteer-support/' + requestId, {
+    ...scoped, expectedVersion: 1, state: 'awaiting_volunteer', assigneeId: 'owner:food-bank',
+    dueAt: Date.now() + 86400000, nextAction: 'Prepare the welcome packet',
+    message: 'Which supplies are you collecting?', internalNote: 'Private fixture note for staff',
+  })
+  assert.equal(triage.status, 200)
+  await support.getByRole('button', { name: 'Refresh conversation' }).press('Enter')
+  await support.getByText('Which supplies are you collecting?', { exact: true }).waitFor()
+  assert.equal(await support.getByText('Private fixture note for staff', { exact: true }).count(), 0)
+  await support.getByRole('textbox', { name: 'Your reply' }).fill('The sorting apron, please.')
+  await support.getByRole('button', { name: 'Send reply' }).press('Enter')
+  await support.getByText('Your reply was added.', { exact: true }).waitFor()
+  assert.equal(await execute("SELECT state FROM volunteer_support_updates WHERE actor_kind='volunteer'").first('state'), 'in_progress')
+  console.log('Volunteer portal support created and replied through real browser controls; staff notes stayed private.')
+  const availability = page.getByRole('region', { name: 'Availability', exact: true })
+  await availability.getByRole('button', { name: 'Manage availability' }).press('Enter')
+  await availability.getByText('Community Food Bank', { exact: true }).waitFor()
+  await availability.getByLabel('Availability time zone').fill('America/New_York')
+  await availability.getByRole('button', { name: 'Add weekly window' }).press('Enter')
+  await availability.getByRole('button', { name: 'Add date exception' }).press('Enter')
+  await availability.getByRole('button', { name: 'Save availability' }).press('Enter')
+  await availability.getByRole('alert').filter({ hasText: 'Choose a date for every exception' }).waitFor()
+  await availability.getByRole('button', { name: /Exception date 1/ }).press('Enter')
+  const day = availability.getByRole('dialog', { name: 'Exception date 1: choose a date' }).locator('[aria-current="date"]')
+  const date = await day.getAttribute('data-date')
+  await day.press('Enter')
+  await availability.getByRole('button', { name: 'Save availability' }).press('Enter')
+  await availability.getByText('Availability saved.').waitFor()
+  const savedAvailability = await execute("SELECT settings FROM volunteer_availability WHERE account_id='participant'").first('settings')
+  assert.deepEqual(JSON.parse(savedAvailability), {
+    timeZone: 'America/New_York', weekly: [{ weekday: 1, start: 540, end: 1020 }], overrides: [{ date, hours: null }],
+  })
+  assert.equal((await staff('incidents/reviewer', { membershipId:'owner:food-bank', expectedVersion:0 })).status, 200)
+  const reporting=page.getByRole('region',{name:'Incident reporting'})
+  await reporting.getByRole('button',{name:'Report a concern'}).press('Enter')
+  await reporting.getByText(/no real-time monitoring/).waitFor()
+  await reporting.getByRole('button',{name:'Send report'}).press('Enter')
+  await reporting.getByRole('alert').filter({hasText:'enter what happened'}).waitFor()
+  const privateFacts='Fictional incident report for the reviewer'
+  await reporting.getByRole('textbox',{name:'What happened?'}).fill(privateFacts)
+  await reporting.getByRole('button',{name:'Send report'}).press('Enter')
+  await reporting.getByRole('status').filter({hasText:'received your report'}).waitFor()
+  assert.equal(await execute("SELECT facts FROM incident_reports WHERE organization_id='food-bank'").first('facts'),privateFacts)
+  assert.equal(await page.getByText(privateFacts).count(),0)
+  assert.equal((await staff('accommodations/reviewer', { membershipId: 'owner:food-bank', expectedVersion: 0 })).status, 200)
+  const adjustments = page.getByRole('region', { name: 'Volunteer adjustments' })
+  await adjustments.getByRole('button', { name: 'Volunteer adjustments' }).press('Enter')
+  const adjustment = 'A seated sorting station would help me take part'
+  const plan = 'A seated station will be available at the start of the shift'
+  await adjustments.getByRole('textbox', { name: 'Practical adjustment' }).fill(adjustment)
+  await adjustments.getByRole('button', { name: 'Send adjustment request' }).press('Enter')
+  await adjustments.getByText('Your organization received your request.').waitFor()
+  await adjustments.getByRole('heading', { name: /Awaiting review/ }).waitFor()
+  const adjustmentId = await execute("SELECT id FROM accommodation_requests WHERE organization_id='food-bank'").first('id')
+  assert.equal((await staff(`accommodations/${adjustmentId}/respond`, { expectedVersion: 0, decision: 'agreed', plan })).status, 200)
+  await adjustments.getByRole('button', { name: 'Refresh adjustment requests' }).press('Enter')
+  await adjustments.getByRole('heading', { name: /Agreed/ }).waitFor()
+  await adjustments.getByText(plan, { exact: true }).waitFor()
+  assert.equal(await support.getByText(adjustment, { exact: true }).count(), 0)
+  assert.equal(await adjustments.getByText('Where do I pick up supplies?', { exact: true }).count(), 0)
+  console.log('Volunteer browser submitted a private practical adjustment and loaded its outcome.')
   const updates = page.getByRole('region', { name: 'Shift updates' })
   await updates.getByText('Shift confirmed', { exact: true }).waitFor()
   await emailSettings.getByText('Queued', { exact: true }).waitFor()
@@ -109,6 +212,15 @@ try {
     ...scoped, decision: 'approve', approvedMinutes: 50, reason: null,
   })).status, 200)
 
+  const { context: availabilityContext, page: availabilityPage } = await pageAt({ width: 1280, height: 900 })
+  await availabilityPage.goto(origin + '/volunteer')
+  const desktopAvailability = availabilityPage.getByRole('region', { name: 'Availability', exact: true })
+  await desktopAvailability.getByRole('button', { name: 'Manage availability' }).press('Enter')
+  assert.equal(await desktopAvailability.getByLabel('Availability time zone').inputValue(), 'America/New_York')
+  await desktopAvailability.getByRole('button', { name: 'Stop sharing availability' }).press('Enter')
+  await desktopAvailability.getByText('Availability is no longer shared.').waitFor()
+  await availabilityContext.close()
+
   // A booking leader can view their assigned participants without staff access.
   await db.batch([
     execute("INSERT INTO volunteer_occurrences VALUES('group-shift','food-bank','outreach','pantry','Group food sorting',?,?,3,'published')", now + 4 * 3_600_000, now + 5 * 3_600_000),
@@ -138,6 +250,7 @@ try {
   await prospect.getByRole('button', { name: 'Check sign-in' }).click()
   const signup = prospect.getByRole('region', { name: 'Group signup' })
   await signup.getByText('Group food sorting', { exact: true }).waitFor()
+  await signup.getByText('Sign up by', { exact: false }).waitFor()
   assert.equal(await prospect.getByText(/Neighborhood crew|Group participant|Private intake review/).count(), 0)
   await signup.getByRole('button', { name: 'Request a place' }).click()
   await signup.getByText('Request sent.', { exact: false }).waitFor()
@@ -161,6 +274,11 @@ try {
   const { context: desktop, page: wide } = await pageAt({ width: 1280, height: 900 })
   await wide.goto(origin + '/volunteer')
   await wide.getByText('Hours approved · 50 minutes').waitFor()
+  const wideAppreciation = wide.getByRole('region', { name: 'Appreciation email' })
+  await wideAppreciation.getByRole('button', { name: 'Turn off appreciation email' }).click()
+  await wideAppreciation.getByRole('button', { name: 'Enable appreciation email' }).waitFor()
+  await wide.getByRole('button', { name: 'Turn off email updates' }).waitFor()
+  assert.equal(await execute("SELECT count(*) AS total FROM volunteer_recognition_preferences").first('total'), 0)
   const group = wide.getByRole('region', { name: 'Neighborhood crew', exact: true })
   await group.getByText('Group participant · Ready', { exact: true }).waitFor()
   assert.equal(await group.getByText('Private intake review').count(), 0)

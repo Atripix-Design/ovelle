@@ -1,3 +1,4 @@
+import type { IntakeAnswer, IntakeForm } from '../../shared/recruitment-intake'
 import { browserRequestOptions as requestOptions } from './browser-account-client'
 export { browserAccountCsrf as volunteerSession } from './browser-account-client'
 type Shift = {
@@ -36,11 +37,11 @@ export class VolunteerRequestError extends Error {
   }
 }
 
-async function request<Result>(path: string, csrf?: string, data?: object): Promise<Result> {
+async function request<Result>(path: string, csrf?: string, data?: object, idempotencyKey?: string): Promise<Result> {
   const response = await fetch(`/api/v1/volunteer${path}`, csrf ? {
     ...requestOptions,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf, ...(idempotencyKey && { 'Idempotency-Key': idempotencyKey }) },
     body: JSON.stringify(data),
   } : requestOptions)
   if (!response.ok) throw new VolunteerRequestError(response.status)
@@ -71,6 +72,31 @@ export function emailPreferences() { return request<VolunteerEmailPreference>('/
 export function updateEmailPreference(csrf: string, enabled: boolean) {
   return request<VolunteerEmailPreference>('/email-preferences', csrf, { enabled })
 }
+export function getRecognitionPreference() {
+  return request<{ available: boolean; enabled: boolean }>('/recognition-preference')
+}
+export function setRecognitionPreference(csrf: string, enabled: boolean) {
+  return request<{ available: boolean; enabled: boolean }>('/recognition-preference', csrf, { enabled })
+}
+
+export type LocalHours = { start: number; end: number }
+export type AvailabilitySettings = {
+  timeZone: string
+  weekly: (LocalHours & { weekday: number })[]
+  overrides: { date: string; hours: LocalHours | null }[]
+}
+export type OrganizationAvailability = {
+  organizationId: string
+  organizationName: string
+  revision: number
+  settings: AvailabilitySettings | null
+}
+export function ownAvailability() {
+  return request<{ organizations: OrganizationAvailability[]; truncated: boolean }>('/availability')
+}
+export function saveAvailability(csrf: string, input: Pick<OrganizationAvailability, 'organizationId' | 'revision' | 'settings'>) {
+  return request<Pick<OrganizationAvailability, 'revision' | 'settings'>>('/availability', csrf, input)
+}
 export type LedGroupBooking = {
   id: string
   name: string
@@ -88,7 +114,7 @@ export type LedGroupBooking = {
 export function ledGroupBookings() {
   return request<{ bookings: LedGroupBooking[]; truncated: boolean }>('/group-bookings')
 }
-export type GroupSignup = { title: string; startsAt: number; timeZone: string; status: 'open'|'requested'|'confirmed'|'filled' }
+export type GroupSignup = { title: string; startsAt: number; signupClosesAt?: number; timeZone: string; status: 'open'|'requested'|'confirmed'|'filled'|'closed' }
 export function previewGroupSignup(csrf: string, token: string) {
   return request<GroupSignup>('/group-signup/preview', csrf, { token })
 }
@@ -111,12 +137,38 @@ export function submitVolunteerHours(csrf: string, id: string, hours: { startAt:
   return request<{ submitted: true }>(`/placements/${encodeURIComponent(id)}/hours`, csrf, hours)
 }
 
-export type Opportunity = Omit<Shift, 'role'> & { id: string }
+export type Opportunity = Omit<Shift, 'role'> & { id: string; form?: IntakeForm }
 export type Application = Pick<Shift, 'organizationName'|'title'> & { id: string; status: 'pending'|'confirmed'|'closed' }
 export function opportunities() { return request<{ opportunities: Opportunity[] }>('/opportunities') }
 export function applications() { return request<{ applications: Application[] }>('/applications') }
-export function applyToOpportunity(csrf: string, id: string) {
-  return request<{ applied: true }>(`/opportunities/${encodeURIComponent(id)}/apply`, csrf, {})
+export function applyToOpportunity(csrf: string, id: string, intake?: { version: number; answers: IntakeAnswer[] }) {
+  return request<{ applied: true }>(`/opportunities/${encodeURIComponent(id)}/apply`, csrf, intake ?? {})
 }
 export const formatVolunteerTime = (value: number, timeZone: string) =>
   new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(value)
+
+export const supportStates = {
+  open: 'Open', in_progress: 'In progress', awaiting_volunteer: 'Awaiting your reply',
+  resolved: 'Resolved', closed: 'Closed',
+}
+type SupportState = keyof typeof supportStates
+export type SupportHome = {
+  placements: { id: string; organizationId: string; organizationName: string; shiftTitle: string }[]
+  requests: { id: string; organizationName: string; concern: string; openedAt: number; state: SupportState }[]
+}
+export type SupportDetail = {
+  id: string; version: number; state: SupportState; concern: string; openedAt: number
+  updates: { version: number; actor: 'staff' | 'volunteer'; message: string; createdAt: number }[]
+}
+export function supportRequests() {
+  return request<SupportHome>('/support')
+}
+export function supportRequest(id: string) {
+  return request<SupportDetail>('/support/' + encodeURIComponent(id))
+}
+export function submitSupportRequest(csrf: string, key: string, data: { organizationId: string; placementId: string; concern: string }) {
+  return request<{ id: string }>('/support', csrf, data, key)
+}
+export function sendSupportReply(csrf: string, key: string, id: string, data: { expectedVersion: number; message: string }) {
+  return request<{ version: number }>('/support/' + encodeURIComponent(id), csrf, data, key)
+}
