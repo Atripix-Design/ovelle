@@ -31,14 +31,15 @@ function inputEvent(event: CalendarEvent) {
 
 /** Stable per-connection identity lets retries address the same provider event.
  * No names, contact details, or other personal information appear in the ID. */
-export async function calendarEventIdentity(organizationId: string, connectionId: string, assignmentId: string, generation = 0) {
-  if (!validText(organizationId, 256) || !validText(connectionId, 256) || !validText(assignmentId, 256) || !Number.isSafeInteger(generation) || generation < 0) throw new CalendarProviderError('invalid')
-  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(['ovelle-calendar-v1', organizationId, connectionId, assignmentId, generation]))))
+export async function calendarEventIdentity(organizationId: string, connectionId: string, assignmentId: string, organizerEpoch: number, generation = 0) {
+  if (!validText(organizationId, 256) || !validText(connectionId, 256) || !validText(assignmentId, 256) || !Number.isSafeInteger(organizerEpoch) || organizerEpoch < 1
+    || !Number.isSafeInteger(generation) || generation < 0) throw new CalendarProviderError('invalid')
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(['ovelle-calendar-v1', organizationId, connectionId, assignmentId, organizerEpoch, generation]))))
   const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
   return { googleId: hex, microsoftTransactionId: `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20,32)}` }
 }
 
-type Options = { provider: CalendarProvider; accessToken: string; calendarId: string; fetcher?: typeof fetch }
+type Options = { provider: CalendarProvider; accessToken: string; calendarId: string; fetcher?: typeof fetch; beforeRequest?: (method: string) => Promise<void> }
 type Identity = Awaited<ReturnType<typeof calendarEventIdentity>>
 const graphProperty = 'String {78f25a15-f7a1-4379-ae15-56a02a61ecdf} Name OvelleEvent'
 function assertIdentity(identity: Identity) {
@@ -60,6 +61,7 @@ export function calendarProvider(options: Options) {
     : `https://graph.microsoft.com/v1.0/me/calendars/${encodeURIComponent(options.calendarId)}/events`
 
   async function call(method: string, url: string, body?: object): Promise<Response> {
+    await options.beforeRequest?.(method)
     const headers: HeadersInit = { Authorization: `Bearer ${options.accessToken}` }
     if (body) headers['Content-Type'] = 'application/json'
     if (options.provider === 'microsoft') headers.Prefer = 'IdType="ImmutableId", outlook.timezone="UTC"'

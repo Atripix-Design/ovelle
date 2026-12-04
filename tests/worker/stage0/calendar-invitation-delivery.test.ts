@@ -1,9 +1,10 @@
 import { beforeEach, expect, it } from 'vitest'
 import { issueSession, type IssuedSession } from '../../../src/cloudflare/stage0/auth/sessions'
 import { saveLocation } from '../../../src/cloudflare/stage0/access/commands'
+import { acceptOwnershipTransfer, requestOwnershipTransfer } from '../../../src/cloudflare/stage0/staff/ownership'
 import { cancelAssignment } from '../../../src/cloudflare/stage0/volunteer/assignment'
 import { runCalendarInvitations } from '../../../src/cloudflare/stage0/volunteer/calendar-invitation-delivery'
-import { registerCalendarOrganizer, setCalendarInvitationConsent, setCalendarOrganizerEnabled } from '../../../src/cloudflare/stage0/volunteer/calendar-organizer'
+import { getCalendarOrganizerStatus, registerCalendarOrganizer, setCalendarInvitationConsent, setCalendarOrganizerEnabled, type VerifiedCalendarOrganizer } from '../../../src/cloudflare/stage0/volunteer/calendar-organizer'
 import { acceptPortalInvite, createPortalInvite } from '../../../src/cloudflare/stage0/volunteer/portal'
 import { databaseFixture } from './database'
 
@@ -62,9 +63,9 @@ function providerFixture(onRequest?: (request: RequestLog) => void | Response | 
     if (record.method === 'POST') return Response.json({ id: body.id ?? 'graph-event-id' }, { status: 201 })
     return new Response(null, { status: 204 })
   }
-  const accessToken = async (selected: Parameters<Parameters<typeof runCalendarInvitations>[0]['accessToken']>[0]) => {
+  const accessToken = async (selected: VerifiedCalendarOrganizer) => {
     expect(selected).toEqual({ ...organizer, provider: selected.provider })
-    return 'fixture-token'
+    return { state: 'authorized', accessToken: 'fixture-token' } as const
   }
   return { calls, deps: { db: f.db, now: f.ctx.clock.now, fetcher, accessToken } }
 }
@@ -83,8 +84,8 @@ it('rejects the wrong user, retains the organizer on replay, and scopes consent 
   expect(await runCalendarInvitations(deps, organizationId)).toEqual({ delivered: 0, failed: 0, skipped: 0 })
   expect(await runCalendarInvitations(deps, 'org-b')).toEqual({ delivered: 0, failed: 0, skipped: 0 })
   expect(calls).toHaveLength(0)
-  expect(await f.execute('SELECT account_id,connection_id,enabled,version FROM volunteer_calendar_organizers').first())
-    .toEqual({ account_id: 'a', connection_id: 'verified-connection', enabled: 1, version: 2 })
+  expect(await f.execute('SELECT account_id,connection_id,state,version FROM volunteer_calendar_organizers').first())
+    .toEqual({ account_id: 'a', connection_id: 'verified-connection', state: 'active', version: 2 })
 })
 
 it.each(['google', 'microsoft'] as const)('creates, updates, and cancels one %s event across concurrent sweeps and replays', async provider => {
@@ -142,7 +143,7 @@ it('rechecks consent after token lookup and removes an event when consent change
   const first = providerFixture()
   await runCalendarInvitations({ ...first.deps, accessToken: async () => {
     await setCalendarInvitationConsent(command(volunteer), organizationId, false)
-    return 'fixture-token'
+    return { state: 'authorized', accessToken: 'fixture-token' } as const
   } }, organizationId)
   expect(first.calls).toHaveLength(0)
 
@@ -195,4 +196,116 @@ it('rejects provider redirects without forwarding calendar credentials', async (
   const { calls, deps } = providerFixture(() => Response.redirect('https://unexpected.example.test/external', 302))
   expect(await runCalendarInvitations(deps, organizationId)).toMatchObject({ failed: 1 })
   expect(calls.map(request => request.url.host)).toEqual(['www.googleapis.com'])
+})
+
+it('drains by canceling the old event and rebinds only after withdrawal is settled', async () => {
+  await optIn()
+  const { calls, deps } = providerFixture()
+  const replacement = { ...organizer, connectionId: 'replacement-connection', calendarId: 'replacement-calendar' }
+  expect(await runCalendarInvitations(deps, organizationId)).toMatchObject({ delivered: 1 })
+  const originalEvent = calls[0].body.id
+  await setCalendarOrganizerEnabled(command(owner), organizationId, false)
+  expect(await getCalendarOrganizerStatus(command(owner), organizationId)).toEqual({ state: 'draining', outstanding: true })
+  await expect(registerCalendarOrganizer(command(owner), replacement)).rejects.toMatchObject({ code: 'conflict' })
+  await expect(setCalendarOrganizerEnabled(command(owner), organizationId, true)).rejects.toMatchObject({ code: 'conflict' })
+  await saveLocation(command(owner), { organizationId, id: 'ax', expectedVersion: 1, name: 'Changed while draining' })
+  expect(await runCalendarInvitations(deps, organizationId)).toMatchObject({ delivered: 1 })
+  expect(calls.map(call => call.method)).toEqual(['POST', 'DELETE'])
+  expect(calls[1].url.pathname.endsWith('/' + originalEvent)).toBe(true)
+  expect(await getCalendarOrganizerStatus(command(owner), organizationId)).toEqual({ state: 'drained', outstanding: false })
+
+  await registerCalendarOrganizer(command(owner), replacement)
+  expect(await getCalendarOrganizerStatus(command(owner), organizationId)).toEqual({ state: 'inactive', outstanding: false })
+  expect(await runCalendarInvitations(deps, organizationId)).toMatchObject({ delivered: 0 })
+  await setCalendarOrganizerEnabled(command(owner), organizationId, true)
+  const accessToken = async (selected: VerifiedCalendarOrganizer) => {
+    expect(selected).toEqual(replacement)
+    return { state: 'authorized', accessToken: 'fixture-token' } as const
+  }
+  expect(await runCalendarInvitations({ ...deps, accessToken }, organizationId)).toMatchObject({ delivered: 1 })
+  expect(calls.map(call => call.method)).toEqual(['POST', 'DELETE', 'POST'])
+  expect(calls[2].url.pathname.endsWith('/replacement-calendar/events')).toBe(true)
+  expect(calls[2].body.id).not.toBe(originalEvent)
+  const { results } = await f.execute('SELECT organizer_epoch,remote_event_id FROM volunteer_calendar_invitation_deliveries ORDER BY organizer_epoch').all()
+  expect(results).toEqual([
+    { organizer_epoch: 1, remote_event_id: null },
+    { organizer_epoch: 2, remote_event_id: calls[2].body.id },
+  ])
+})
+
+it('retains ambiguous events on verified revocation and blocks both replacement and reuse of old credentials', async () => {
+  await optIn()
+  const { calls, deps } = providerFixture(() => { throw new Error('ambiguous result in the provider') })
+  expect(await runCalendarInvitations(deps, organizationId)).toMatchObject({ failed: 1 })
+  expect(calls.map(call => call.method)).toEqual(['POST'])
+  await setCalendarOrganizerEnabled(command(owner), organizationId, false)
+  const replacement = { ...organizer, connectionId: 'replacement-connection' }
+  await expect(registerCalendarOrganizer(command(owner), replacement)).rejects.toMatchObject({ code: 'conflict' })
+  f.advance(60_001)
+  let lookups = 0
+  const accessToken = async () => {
+    lookups++
+    return { state: 'revoked' } as const
+  }
+  expect(await runCalendarInvitations({ ...deps, accessToken }, organizationId)).toMatchObject({ failed: 1 })
+  expect(await getCalendarOrganizerStatus(command(owner), organizationId)).toEqual({ state: 'authorization_lost', outstanding: true })
+  await runCalendarInvitations({ ...deps, accessToken }, organizationId)
+  expect(lookups).toBe(1)
+  expect(calls.map(call => call.method)).toEqual(['POST'])
+  expect(await f.execute('SELECT create_pending FROM volunteer_calendar_invitation_deliveries').first('create_pending')).toBe(1)
+  await registerCalendarOrganizer(command(owner), organizer)
+  await expect(setCalendarOrganizerEnabled(command(owner), organizationId, true)).rejects.toMatchObject({ code: 'conflict' })
+  await expect(registerCalendarOrganizer(command(owner), replacement)).rejects.toMatchObject({ code: 'conflict' })
+})
+
+it('stops provider reconciliation when the organizer starts draining mid-request', async () => {
+  await optIn()
+  let providerEventId: unknown
+  const { calls, deps } = providerFixture(async request => {
+    if (request.method === 'POST') {
+      providerEventId = request.body.id
+      await setCalendarOrganizerEnabled(command(owner), organizationId, false)
+      return new Response(null, { status: 409 })
+    }
+    if (request.method === 'GET') {
+      return Response.json({ id: providerEventId, extendedProperties: { private: { ovelleEvent: providerEventId } } })
+    }
+  })
+  expect(await runCalendarInvitations(deps, organizationId)).toMatchObject({ failed: 1 })
+  expect(calls.map(call => call.method)).toEqual(['POST'])
+  f.advance(3_600_001)
+  expect(await runCalendarInvitations(deps, organizationId)).toMatchObject({ delivered: 1 })
+  expect(calls.map(call => call.method)).toEqual(['POST', 'GET', 'DELETE'])
+  expect(await getCalendarOrganizerStatus(command(owner), organizationId)).toEqual({ state: 'drained', outstanding: false })
+})
+
+it('preserves an in-flight event after ownership transfer and stops authorizing provider calls for the former owner', async () => {
+  await optIn()
+  await f.execute('INSERT INTO passkey_users(account_id,user_handle) VALUES(?,?)', 'c', 'c'.repeat(43)).run()
+  await f.execute("INSERT INTO passkey_credentials(id,account_id,public_key,counter,device_type,backed_up,transports,name,created_at) VALUES('transfer-key','c','AA',0,'singleDevice',0,'[]','Fixture',?)", f.ctx.clock.now()).run()
+  const nextOwner = await issueSession(f.ctx, { accountId: 'c', method: 'passkey' }, 'browser')
+  const transfer = await requestOwnershipTransfer(command(owner), {
+    organizationId, targetMembershipId: 'mc-a', expectedOwnerVersion: 1, expectedTargetVersion: 1,
+  })
+  const { calls, deps } = providerFixture(async request => {
+    if (request.method === 'POST') await acceptOwnershipTransfer(command(nextOwner), { organizationId, transferId: transfer.id, expectedVersion: 1 })
+  })
+  expect(await runCalendarInvitations(deps, organizationId)).toMatchObject({ delivered: 1 })
+  expect(calls.map(call => call.method)).toEqual(['POST'])
+  expect(await getCalendarOrganizerStatus(command(nextOwner), organizationId)).toEqual({ state: 'authorization_lost', outstanding: true })
+  await setCalendarOrganizerEnabled(command(nextOwner), organizationId, false)
+  await expect(registerCalendarOrganizer(command(nextOwner), { ...organizer, accountId: 'c' })).rejects.toMatchObject({ code: 'conflict' })
+  await expect(getCalendarOrganizerStatus(command(owner), organizationId)).rejects.toMatchObject({ code: 'not_found' })
+  let oldCredentialLookups = 0
+  await runCalendarInvitations({
+    ...deps,
+    accessToken: async () => {
+      oldCredentialLookups++
+      throw new Error('former owner credentials must not be requested')
+    },
+  }, organizationId)
+  expect(oldCredentialLookups).toBe(0)
+  expect(calls.map(call => call.method)).toEqual(['POST'])
+  expect(await f.execute('SELECT remote_event_id,organizer_epoch FROM volunteer_calendar_invitation_deliveries').first())
+    .toEqual({ remote_event_id: calls[0].body.id, organizer_epoch: 1 })
 })

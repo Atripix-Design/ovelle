@@ -25,8 +25,14 @@ function owner(ctx: CommandContext, organizationId: string) {
   }
 }
 
-/** One stable organizer identity per organization. Replaying provider
- * authorization cannot replace an organizer with potential remote events. */
+type OrganizerState = 'inactive' | 'active' | 'draining' | 'authorization_lost'
+
+const outstandingDelivery = `SELECT 1 FROM volunteer_calendar_invitation_deliveries d
+  WHERE d.organization_id=o.organization_id AND d.organizer_epoch=o.epoch
+    AND (d.create_pending=1 OR d.lease_until>? OR (d.remote_event_id IS NOT NULL AND d.remote_starts_at>?))`
+
+/** One organizer identity per organization. Older event references stay in
+ * their original epoch, so replacement never inherits another calendar's IDs. */
 export async function registerCalendarOrganizer(ctx: CommandContext, verified: VerifiedCalendarOrganizer) {
   if (verified.accountId !== ctx.principal.accountId) throw new Stage0Error('forbidden')
   if (!['google', 'microsoft'].includes(verified.provider) || !verified.connectionId.trim() || verified.connectionId.length > 256
@@ -36,27 +42,58 @@ export async function registerCalendarOrganizer(ctx: CommandContext, verified: V
   await loadLiveSession(ctx, ctx.principal)
   const authority = owner(ctx, verified.organizationId)
   if (!await ctx.db.prepare(`SELECT 1 WHERE ${authority.sql}`).bind(...authority.values).first()) throw new Stage0Error('not_found')
+  const now = ctx.clock.now()
   const key = [verified.organizationId, verified.accountId, verified.provider, verified.connectionId, verified.calendarId]
-  await guardedBatch(ctx, `(${authority.sql}) AND (NOT EXISTS(SELECT 1 FROM volunteer_calendar_organizers WHERE organization_id=?)
-    OR EXISTS(SELECT 1 FROM volunteer_calendar_organizers WHERE organization_id=? AND account_id=? AND provider=? AND connection_id=? AND calendar_id=?))`,
-  [...authority.values, verified.organizationId, ...key], [
-    ctx.db.prepare(`INSERT INTO volunteer_calendar_organizers
-      (organization_id,account_id,provider,connection_id,calendar_id,enabled,version)
-      VALUES (?,?,?,?,?,0,1) ON CONFLICT(organization_id) DO NOTHING`).bind(...key),
+  await guardedBatch(ctx, `(${authority.sql}) AND NOT EXISTS(SELECT 1 FROM volunteer_calendar_organizers o
+    WHERE o.organization_id=? AND NOT (o.account_id=? AND o.provider=? AND o.connection_id=? AND o.calendar_id=?)
+      AND (o.state='active' OR EXISTS(${outstandingDelivery})))`,
+  [...authority.values, ...key, now, now], [
+    ctx.db.prepare(`INSERT INTO volunteer_calendar_organizers AS o
+      (organization_id,account_id,provider,connection_id,calendar_id,state,epoch,version)
+      VALUES (?,?,?,?,?,'inactive',1,1)
+      ON CONFLICT(organization_id) DO UPDATE SET account_id=excluded.account_id,provider=excluded.provider,
+        connection_id=excluded.connection_id,calendar_id=excluded.calendar_id,state='inactive',
+        epoch=o.epoch+1,version=o.version+1
+      WHERE NOT (o.account_id=excluded.account_id AND o.provider=excluded.provider
+        AND o.connection_id=excluded.connection_id AND o.calendar_id=excluded.calendar_id)`).bind(...key),
   ])
 }
 
-/** An owner opt-out stops new invites and retains the organizer for removal
- * of future invitations it already owns. */
+/** Opt-out drains the existing organizer. Only the same, still-authorized
+ * owner can reactivate it, and only once withdrawal has finished. */
 export async function setCalendarOrganizerEnabled(ctx: CommandContext, organizationId: string, enabled: boolean) {
   if (typeof enabled !== 'boolean') throw new Stage0Error('invalid_input')
   const authority = owner(ctx, organizationId)
   if (!await ctx.db.prepare(`SELECT 1 WHERE ${authority.sql}`).bind(...authority.values).first()) throw new Stage0Error('not_found')
-  await guardedBatch(ctx, `(${authority.sql}) AND EXISTS(SELECT 1 FROM volunteer_calendar_organizers WHERE organization_id=? AND account_id=?)`,
-    [...authority.values, organizationId, ctx.principal.accountId], [
-      ctx.db.prepare(`UPDATE volunteer_calendar_organizers SET enabled=?,version=version+1
-        WHERE organization_id=? AND account_id=? AND enabled<>?`).bind(Number(enabled), organizationId, ctx.principal.accountId, Number(enabled)),
+  const now = ctx.clock.now()
+  const expectedState = enabled
+    ? `AND o.account_id=? AND (o.state='active' OR (o.state IN ('inactive','draining') AND NOT EXISTS(${outstandingDelivery})))`
+    : ''
+  await guardedBatch(ctx, `(${authority.sql}) AND EXISTS(SELECT 1 FROM volunteer_calendar_organizers o WHERE o.organization_id=? ${expectedState})`,
+    [...authority.values, organizationId, ...(enabled ? [ctx.principal.accountId, now, now] : [])], [
+      ctx.db.prepare(`UPDATE volunteer_calendar_organizers SET state=?,version=version+1
+        WHERE organization_id=? AND state NOT IN (?,'authorization_lost')`)
+        .bind(enabled ? 'active' : 'draining', organizationId, enabled ? 'active' : 'draining'),
     ])
+}
+
+/** Report unresolved calendar work without exposing provider tokens or event IDs. */
+export async function getCalendarOrganizerStatus(ctx: CommandContext, organizationId: string) {
+  const authority = owner(ctx, organizationId)
+  if (!await ctx.db.prepare(`SELECT 1 WHERE ${authority.sql}`).bind(...authority.values).first()) throw new Stage0Error('not_found')
+  const now = ctx.clock.now()
+  const row = await ctx.db.prepare(`SELECT o.state,
+    EXISTS(${outstandingDelivery}) AS outstanding,
+    EXISTS(SELECT 1 FROM organizations g
+      JOIN accounts a ON a.id=g.owner_account_id AND a.disabled_at IS NULL
+      JOIN organization_memberships m ON m.organization_id=g.id AND m.account_id=a.id AND m.state='active'
+      WHERE g.id=o.organization_id AND g.owner_account_id=o.account_id) AS authorized
+    FROM volunteer_calendar_organizers o WHERE o.organization_id=? AND (${authority.sql})`)
+    .bind(now, now, organizationId, ...authority.values).first<{ state: OrganizerState; outstanding: number; authorized: number }>()
+  if (!row) throw new Stage0Error('not_found')
+  const outstanding = row.outstanding === 1
+  const state = !row.authorized ? 'authorization_lost' : row.state === 'draining' && !outstanding ? 'drained' : row.state
+  return { state, outstanding }
 }
 
 /** A volunteer may authorize invitations to their own verified mailbox after
