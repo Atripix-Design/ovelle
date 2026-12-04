@@ -8,6 +8,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { Readable } from 'node:stream'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { sealOrganizationBackup } from '../organization-backup-envelope.mjs'
 import { runScheduledBackup } from '../run-scheduled-backup.mjs'
 
 const command = fileURLToPath(new URL('../recover-organization.mjs', import.meta.url))
@@ -75,6 +76,170 @@ function fixture(t) {
 function failure(action, pattern, status = 1) {
   assert.throws(action, error => error.status === status && pattern.test([error.stderr, error.stdout].join('\n')))
 }
+
+const recoveryAttendanceLink = `
+  INSERT INTO accounts(id,email,display_name,email_verified_at,created_at)
+    VALUES('original-reviewer','reviewer@example.test','Reviewer',1,1);
+  INSERT INTO sessions(id,account_id,token_digest,transport,method,assurance,account_security_version,
+    created_at,authenticated_at,expires_at,revoked_at)
+    VALUES('reviewer-audit','original-reviewer','${'c'.repeat(64)}','desktop','password','authenticated',1,1,1,100000,2);
+  INSERT OR IGNORE INTO programs(id,organization_id,name) VALUES('pantry','food-bank','Pantry');
+  INSERT OR IGNORE INTO locations(id,organization_id,name) VALUES('kitchen','food-bank','Community Kitchen');
+  INSERT OR IGNORE INTO volunteer_people VALUES('person','food-bank','Fictional Volunteer',1);
+  INSERT OR IGNORE INTO volunteer_occurrences VALUES('shift','food-bank','pantry','kitchen','Food sorting',120000,240000,3,'published');
+  INSERT OR IGNORE INTO volunteer_role_requirements VALUES('food-bank','shift','sorting','Sorting',3);
+  INSERT INTO volunteer_people VALUES('legacy-person','food-bank','Legacy Volunteer',1);
+  INSERT INTO volunteer_readiness VALUES('food-bank','shift','sorting','person','ready','owner',5);
+  INSERT INTO volunteer_readiness VALUES('food-bank','shift','sorting','legacy-person','ready','owner',5);
+`
+const recoveryAssignment = `INSERT INTO volunteer_assignments
+  VALUES('service-assignment','food-bank','shift','person','sorting','confirmed',10)`
+const recoverySubmission = `INSERT INTO volunteer_hours_submissions
+  VALUES('service-hours','food-bank','service-assignment',60000,10860000,0,'approved')`
+const firstServiceApproval = `INSERT INTO volunteer_hours_decisions
+  VALUES('z-approval','food-bank','service-hours','original-reviewer','approve',180,NULL,50)`
+const finalServiceApproval = `INSERT INTO volunteer_hours_decisions
+  VALUES('a-adjustment','food-bank','service-hours','original-reviewer','adjust',165,'Receipt checked',50)`
+
+function historyFixture(t) {
+  const context = fixture(t)
+  const { database } = context
+  database('source.sqlite', db => db.exec(`
+    ${recoveryAttendanceLink};
+    ${recoveryAssignment};
+    INSERT INTO volunteer_attendance VALUES('food-bank','service-assignment',60000,10860000);
+    ${recoverySubmission};
+    ${firstServiceApproval};
+    ${finalServiceApproval};
+    INSERT INTO volunteer_correction_requests VALUES
+      ('z-request','food-bank','service-assignment','Correct original time','owner','audit-session','request-1',20),
+      ('a-request','food-bank','service-assignment','Correct final clock-out','owner','audit-session','request-2',20);
+    INSERT INTO volunteer_correction_resolutions VALUES
+      ('z-resolution','food-bank','z-request',NULL,120000,10800000,'original-reviewer','reviewer-audit','resolution-1',50),
+      ('a-resolution','food-bank','a-request','a-adjustment',120000,10020000,'original-reviewer','reviewer-audit','resolution-2',50);
+    INSERT INTO volunteer_audit_events VALUES
+      ('check-in','food-bank','service-assignment','owner','audit-session','attendance-1','attendance.check_in',60000),
+      ('check-out','food-bank','service-assignment','owner','audit-session','attendance-2','attendance.check_out',10860000);
+    INSERT INTO volunteer_assignments VALUES('legacy-assignment','food-bank','shift','legacy-person','sorting','confirmed',10);
+    INSERT INTO volunteer_attendance VALUES('food-bank','legacy-assignment',60000,NULL);
+    INSERT INTO volunteer_hours_submissions VALUES('legacy-pending','food-bank','legacy-assignment',60000,120000,0,'pending');
+    INSERT INTO volunteer_presence_events VALUES
+      ('z-absence','food-bank','late-cancellation','no_show','Staff checked in', 'owner','audit-session','presence-1',20),
+      ('a-presence','food-bank','late-cancellation','expected','Status corrected', 'owner','audit-session','presence-2',20);
+    INSERT INTO volunteer_assignment_cancellations VALUES
+      ('food-bank','late-cancellation','owner','audit-session','cancellation-1','Assignment withdrawn',21);
+    INSERT INTO locations(id,organization_id,name) VALUES('other-location','other-org','Other Location');
+    INSERT INTO volunteer_people VALUES('other-person','other-org','Private Out-of-Scope Person',1);
+    INSERT INTO volunteer_occurrences VALUES('other-shift','other-org','other-program','other-location','Other shift',120000,240000,1,'published');
+    INSERT INTO volunteer_role_requirements VALUES('other-org','other-shift','other-role','Other Role',1);
+    INSERT INTO volunteer_readiness VALUES('other-org','other-shift','other-role','other-person','ready','other-owner',5);
+    INSERT INTO volunteer_assignments VALUES('other-private-assignment','other-org','other-shift','other-person','other-role','confirmed',1);
+    INSERT INTO volunteer_attendance VALUES('other-org','other-private-assignment',60000,120000);
+  `))
+  database('target.sqlite', db => db.exec(recoveryAttendanceLink))
+  return context
+}
+
+test('legacy v1 plaintext and encrypted payloads still restore without requiring v2 history', t => {
+  const { dir, run, database } = fixture(t)
+  run('export', 'source.sqlite')
+  const archive = JSON.parse(readFileSync(join(dir, 'backup.json'), 'utf8'))
+  const legacyNames = ['programs', 'locations', 'volunteer_people', 'volunteer_people_scopes', 'volunteer_occurrences',
+    'volunteer_role_requirements', 'volunteer_document_versions', 'volunteer_document_acknowledgements']
+  const data = { ...archive.data, format: 'ovelle-organization-recovery-v1',
+    records: Object.fromEntries(legacyNames.map(name => [name, archive.data.records[name]])) }
+  const legacy = Buffer.from(JSON.stringify({ data, sha256: hash(JSON.stringify(data)) }))
+  writeFileSync(join(dir, 'backup.json'), legacy)
+  const preview = run('preview', 'target.sqlite')
+  assert.deepEqual(Object.keys(preview.counts), legacyNames)
+  assert.equal(run('restore', 'target.sqlite', ['portable-v1.sqlite', preview.planSha256]).inserts, 9)
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', {
+    modulusLength: 3072,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  })
+  writeFileSync(join(dir, 'v1.ovelle'), sealOrganizationBackup(legacy, Buffer.from(publicKey)), { mode: 0o600 })
+  writeFileSync(join(dir, 'recipient-private.pem'), privateKey, { mode: 0o600 })
+  run('unlock-backup', 'v1.ovelle', ['recipient-private.pem'], 'food-bank', 'owner', dir, 'opened-v1.json')
+  assert.deepEqual(readFileSync(join(dir, 'opened-v1.json')), legacy)
+  const plan = run('preview', 'target.sqlite', [], 'food-bank', 'owner', dir, 'opened-v1.json')
+  assert.equal(run('restore', 'target.sqlite', ['encrypted-v1.sqlite', plan.planSha256], 'food-bank', 'owner', dir, 'opened-v1.json').inserts, 9)
+  database('encrypted-v1.sqlite', db => assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []))
+})
+
+test('v2 restores scope, original reviewers, correction evidence and legacy open attendance, and can be retried', t => {
+  const { dir, database, run } = historyFixture(t)
+  run('export', 'source.sqlite')
+  const archive = readFileSync(join(dir, 'backup.json'), 'utf8')
+  assert.equal(JSON.parse(archive).data.format, 'ovelle-organization-recovery-v2')
+  for (const excluded of ['other-private-assignment', 'reviewer@example.test', 'c'.repeat(64), 'old-event', 'Private Gift']) {
+    assert.equal(archive.includes(excluded), false)
+  }
+  const plan = run('preview', 'target.sqlite')
+  assert.equal(plan.ready, true)
+  assert.equal(run('restore', 'target.sqlite', ['recovered.sqlite', plan.planSha256]).restored, true)
+  database('recovered.sqlite', db => {
+    const decisions = db.prepare('SELECT decision,approved_minutes,reviewer_account_id FROM volunteer_hours_decisions ORDER BY rowid').all()
+    assert.deepEqual(decisions.map(Object.values), [['approve', 180, 'original-reviewer'], ['adjust', 165, 'original-reviewer']])
+    const timestamps = db.prepare(`SELECT t.checked_in_at AS originalIn,t.checked_out_at AS originalOut,
+      e.checked_in_at AS effectiveIn,e.checked_out_at AS effectiveOut FROM volunteer_attendance t
+      JOIN volunteer_effective_attendance e ON e.organization_id=t.organization_id AND e.assignment_id=t.assignment_id
+      WHERE t.organization_id='food-bank' AND t.assignment_id='service-assignment'`).get()
+    assert.deepEqual({ ...timestamps }, { originalIn: 60000, originalOut: 10860000, effectiveIn: 120000, effectiveOut: 10020000 })
+    assert.equal(db.prepare("SELECT checked_out_at FROM volunteer_attendance WHERE assignment_id='legacy-assignment'").get().checked_out_at, null)
+    assert.equal(db.prepare("SELECT state FROM volunteer_hours_submissions WHERE id='legacy-pending'").get().state, 'pending')
+    assert.equal(db.prepare('SELECT count(*) AS total FROM volunteer_audit_events').get().total, 2)
+    assert.equal(db.prepare("SELECT status FROM volunteer_assignments WHERE id='late-cancellation'").get().status, 'canceled')
+    assert.equal(db.prepare("SELECT state FROM volunteer_current_presence WHERE assignment_id='late-cancellation'").get().state, 'expected')
+    assert.equal(db.prepare('SELECT reason FROM volunteer_assignment_cancellations').get().reason, 'Assignment withdrawn')
+    assert.equal(db.prepare('SELECT count(*) AS total FROM volunteer_placement_notices').get().total, 0)
+    assert.equal(db.prepare("SELECT revoked_at FROM sessions WHERE id='reviewer-audit'").get().revoked_at, 2)
+    assert.equal(db.prepare('SELECT count(*) AS total FROM volunteer_email_outbox').get().total, 0)
+    assert.equal(db.prepare("SELECT count(*) AS total FROM volunteer_attendance WHERE organization_id='other-org'").get().total, 0)
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
+  })
+  const repeated = run('preview', 'recovered.sqlite')
+  assert.equal(run('restore', 'recovered.sqlite', ['retry.sqlite', repeated.planSha256]).inserts, 0)
+})
+
+test('history restore refuses missing readiness, diverging decision order, and outbound notification effects', t => {
+  const { dir, database, run } = historyFixture(t)
+  run('export', 'source.sqlite')
+  for (const name of ['no-readiness.sqlite', 'no-audit-session.sqlite', 'diverged.sqlite', 'prefix.sqlite', 'notify.sqlite', 'placement.sqlite']) {
+    writeFileSync(join(dir, name), readFileSync(join(dir, 'target.sqlite')), { mode: 0o600 })
+  }
+  database('no-readiness.sqlite', db => db.exec("DELETE FROM volunteer_readiness WHERE organization_id='food-bank'"))
+  failure(() => run('preview', 'no-readiness.sqlite'), /requires matching effective readiness/)
+  database('no-audit-session.sqlite', db => db.exec("DELETE FROM sessions WHERE id='reviewer-audit'"))
+  failure(() => run('preview', 'no-audit-session.sqlite'), /requires the original actor and audit session/)
+  database('diverged.sqlite', db => db.exec(`${recoveryAssignment}; ${recoverySubmission}; ${finalServiceApproval};`))
+  failure(() => run('preview', 'diverged.sqlite'), /history is out of order/)
+  database('prefix.sqlite', db => db.exec(`${recoveryAssignment}; ${recoverySubmission}; ${firstServiceApproval};`))
+  const prefix = run('preview', 'prefix.sqlite')
+  assert.deepEqual(prefix.counts.volunteer_hours_decisions, { insert: 1, identical: 1, conflict: 0 })
+  assert.equal(run('restore', 'prefix.sqlite', ['prefix-recovered.sqlite', prefix.planSha256]).restored, true)
+  database('notify.sqlite', db => db.exec(`
+    ${recoveryAssignment};
+    INSERT INTO volunteer_portal_invitations(id,token_digest,organization_id,occurrence_id,role_id,person_id,contact_proof,
+      issuer_membership_id,issuer_membership_version,created_at,expires_at,account_id,assignment_id)
+      SELECT 'target-invite','${'a'.repeat(64)}','food-bank','shift','sorting','person','${'b'.repeat(43)}',
+        id,version,1,100,'owner','service-assignment'
+      FROM organization_memberships WHERE organization_id='food-bank' AND account_id='owner';
+    INSERT INTO volunteer_email_preferences VALUES('owner','owner-opt-in','private-owner@example.test',1);
+    CREATE TRIGGER refuse_any_test_delivery BEFORE INSERT ON volunteer_email_outbox
+      BEGIN SELECT RAISE(ABORT, 'recovery attempted to create an outbound row'); END;
+  `))
+  failure(() => run('preview', 'notify.sqlite'), /would enqueue volunteer hours email/)
+  database('notify.sqlite', db => {
+    assert.equal(db.prepare('SELECT count(*) AS total FROM volunteer_email_outbox').get().total, 0)
+    assert.equal(db.prepare('SELECT count(*) AS total FROM volunteer_hours_decisions').get().total, 0)
+  })
+  database('placement.sqlite', db => db.exec(`
+    INSERT INTO volunteer_assignments VALUES('late-cancellation','food-bank','shift','person','sorting','canceled',1);
+    INSERT INTO volunteer_placement_notices VALUES('food-bank','late-cancellation',0,'confirmed','Food sorting','Kitchen',120000,240000,1);
+  `))
+  failure(() => run('preview', 'placement.sqlite'), /would append a volunteer placement notice/)
+})
 
 test('private snapshot recovers related records and document bytes in an independent clone', t => {
   const { dir, database, run } = fixture(t)

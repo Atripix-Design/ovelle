@@ -7,30 +7,14 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { backup, DatabaseSync } from 'node:sqlite'
 import { backupOverhead, openOrganizationBackup, sealOrganizationBackup } from './organization-backup-envelope.mjs'
+import {
+  format, recordFromValues, requireHistoryPrerequisites, requireNoHistoryDelivery, schemas,
+  validateArchivedServiceHistory, validateTargetHistoryOrder,
+} from './organization-recovery-schema.mjs'
 
-const format = 'ovelle-organization-recovery-v1'
 const maximumBytes = 64 * 1024 * 1024
 const maximumRows = 100_000
-const table = (name, key, columns, where = 'organization_id=?') => ({
-  name, key, columns: [...key, ...columns], where,
-})
-
-// Explicitly select operational fields. Identity tables, sessions, invitations,
-// outboxes, recurring payments and provider credentials never enter the portable file.
-const tables = [
-  table('programs', ['id'], ['organization_id', 'name', 'version', 'archived_at']),
-  table('locations', ['id'], ['organization_id', 'name', 'version', 'archived_at']),
-  table('volunteer_people', ['organization_id', 'id'], ['display_name', 'created_at']),
-  table('volunteer_people_scopes', ['organization_id', 'person_id', 'program_id', 'location_id'], []),
-  table('volunteer_occurrences', ['organization_id', 'id'],
-    ['program_id', 'location_id', 'title', 'starts_at', 'ends_at', 'capacity', 'status']),
-  table('volunteer_role_requirements', ['organization_id', 'occurrence_id', 'role_id'], ['name', 'capacity']),
-  table('volunteer_document_versions', ['id'], ['organization_id', 'person_id', 'program_id', 'location_id', 'document_id',
-    'version_number', 'title', 'content', 'content_sha256', 'actor_account_id', 'session_id', 'request_id', 'idempotency_key', 'created_at']),
-  table('volunteer_document_acknowledgements', ['version_id', 'actor_account_id'], ['session_id', 'request_id', 'created_at'],
-    'version_id IN (SELECT id FROM volunteer_document_versions WHERE organization_id=?)'),
-]
-const tableNames = tables.map(({ name }) => name)
+const tables = schemas.get(format)
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
 const digest = data => sha256(JSON.stringify(data))
@@ -91,11 +75,12 @@ function readPrivateFile(path, maximum) {
 function parseSnapshot(bytes, organizationId, ownerAccountId) {
   const { data, sha256: checksum } = JSON.parse(bytes.toString('utf8'))
   if (checksum !== digest(data)) throw new Error('Recovery snapshot integrity check failed.')
-  if (data.format !== format || data.organizationId !== organizationId || data.ownerAccountId !== ownerAccountId) {
+  const specs = schemas.get(data.format)
+  if (!specs || data.organizationId !== organizationId || data.ownerAccountId !== ownerAccountId) {
     throw new Error('Recovery snapshot organization, owner or format mismatch.')
   }
-  if (Object.keys(data.records).join(',') !== tableNames.join(',')) throw new Error('Unexpected recovery table list.')
-  for (const spec of tables) {
+  if (Object.keys(data.records).join(',') !== specs.map(({ name }) => name).join(',')) throw new Error('Unexpected recovery table list.')
+  for (const spec of specs) {
     const seen = new Set()
     const records = data.records[spec.name]
     if (!Array.isArray(records) || records.length > maximumRows) throw new Error('Invalid recovery row list.')
@@ -108,11 +93,12 @@ function parseSnapshot(bytes, organizationId, ownerAccountId) {
     }
   }
   validateDocumentLineage(data.records, organizationId)
+  if (data.format === format) validateArchivedServiceHistory(data.records)
   return { data, sha256: checksum }
 }
 
 function archiveSummary({ data, sha256 }) {
-  return { sha256, rows: Object.fromEntries(tables.map(({ name }) => [name, data.records[name].length])) }
+  return { sha256, rows: Object.fromEntries(schemas.get(data.format).map(({ name }) => [name, data.records[name].length])) }
 }
 
 function requireOwner(database, organizationId, ownerAccountId) {
@@ -124,14 +110,14 @@ function requireOwner(database, organizationId, ownerAccountId) {
   }
 }
 
-function snapshot(database, organizationId, ownerAccountId) {
-  requireOwner(database, organizationId, ownerAccountId)
+function scopedRecords(database, organizationId, specs, target) {
   const records = {}
   let bytes = 0
-  for (const { name, columns, key, where } of tables) {
+  for (const { name, columns, order, where, targetWhere } of specs) {
+    const scope = target ? (targetWhere ?? where) : where
     const results = database.prepare(
-      `SELECT ${columns.join(',')} FROM ${name} WHERE ${where} ORDER BY ${key.join(',')} LIMIT ${maximumRows + 1}`,
-    ).iterate(organizationId)
+      `SELECT ${columns.join(',')} FROM ${name} WHERE ${scope} ORDER BY ${order} LIMIT ${maximumRows + 1}`,
+    ).iterate({ $organization: organizationId })
     records[name] = []
     for (const row of results) {
       const values = columns.map(column => column === 'content' ? Buffer.from(row[column]).toString('base64') : row[column])
@@ -141,13 +127,20 @@ function snapshot(database, organizationId, ownerAccountId) {
       records[name].push(values)
     }
   }
+  return records
+}
+
+function snapshot(database, organizationId, ownerAccountId) {
+  requireOwner(database, organizationId, ownerAccountId)
+  const records = scopedRecords(database, organizationId, tables, false)
   validateDocumentLineage(records, organizationId)
+  validateArchivedServiceHistory(records)
   const data = { format, organizationId, ownerAccountId, createdAt: new Date().toISOString(), records }
   return { data, sha256: digest(data) }
 }
 
-function unpack({ columns }, values, organizationId) {
-  const row = Object.fromEntries(columns.map((column, index) => [column, values[index]]))
+function unpack(spec, values, organizationId) {
+  const row = recordFromValues(spec, values)
   if (Object.hasOwn(row, 'organization_id') && row.organization_id !== organizationId) {
     throw new Error('Recovery row points outside the requested organization.')
   }
@@ -190,11 +183,14 @@ function restoreOrder(spec, rows) {
 
 function plan(database, archived, targetIdentity) {
   const { organizationId, ownerAccountId } = archived.data
-  const current = snapshot(database, organizationId, ownerAccountId)
+  const specs = schemas.get(archived.data.format)
+  requireOwner(database, organizationId, ownerAccountId)
+  const current = scopedRecords(database, organizationId, specs, true)
+  validateDocumentLineage(current, organizationId)
   const counts = {}
   const missing = {}
-  for (const spec of tables) {
-    const existing = new Map(current.data.records[spec.name].map(values => {
+  for (const spec of specs) {
+    const existing = new Map(current[spec.name].map(values => {
       const row = unpack(spec, values, organizationId)
       return [JSON.stringify(spec.key.map(column => row[column])), JSON.stringify(values)]
     }))
@@ -215,16 +211,22 @@ function plan(database, archived, targetIdentity) {
     counts[spec.name] = tally
     missing[spec.name] = restoreOrder(spec, additions)
   }
+  if (archived.data.format === format && Object.values(counts).every(({ conflict }) => conflict === 0)) {
+    validateTargetHistoryOrder(archived.data.records, current)
+  }
   const schema = database.prepare(`SELECT type,name,sql FROM sqlite_master
     WHERE sql IS NOT NULL ORDER BY type,name`).all()
-  const planSha256 = digest([targetIdentity, schema, archived.sha256, current.data.records, counts])
+  const planSha256 = digest([targetIdentity, schema, archived.sha256, current, counts])
   return { counts, missing, planSha256 }
 }
 
-function insertPlannedRows(database, missing) {
+function insertPlannedRows(database, missing, specs) {
   const before = database.prepare('SELECT total_changes() AS count').get().count
   let inserts = 0
-  for (const { name, columns } of tables) {
+  if (specs === tables) requireHistoryPrerequisites(database, missing)
+  for (const { name, columns } of specs) {
+    if (missing[name].length === 0) continue
+    requireNoHistoryDelivery(database, name, missing[name])
     const insert = database.prepare(`INSERT INTO ${name} (${columns.join(',')}) VALUES (${columns.map(() => '?').join(',')})`)
     for (const row of missing[name]) {
       if (insert.run(...columns.map(column => row[column])).changes !== 1) throw new Error('A recovery row was not inserted.')
@@ -367,7 +369,7 @@ async function runRecoveryCommand([action, workDir, databaseFile, organizationId
       const ready = Object.values(counts).every(({ conflict }) => conflict === 0)
       if (!ready) return { ready, counts, planSha256 }
       if (restore && confirmation !== planSha256) throw new Error('Restore preview has changed. Run preview again.')
-      const inserts = insertPlannedRows(db, missing)
+      const inserts = insertPlannedRows(db, missing, schemas.get(archived.data.format))
       if (!restore) return { ready, counts, planSha256 }
       db.exec('COMMIT')
       return { ready, restored: true, counts, inserts, planSha256 }
@@ -389,9 +391,11 @@ restore PRIVATE_DIR TARGET.sqlite ORGANIZATION OWNER SNAPSHOT.json NEW.sqlite PL
 backup PRIVATE_DIR SOURCE.sqlite ORGANIZATION OWNER SEALED.ovelle PUBLIC.pem
 unlock-backup PRIVATE_DIR SEALED.ovelle ORGANIZATION OWNER SNAPSHOT.json PRIVATE.pem
 
-Export includes programs, locations, people, scopes, shifts, roles, and private PDF
-versions and acknowledgements. Audit account and session references must already
-exist in the destination. Protect files containing volunteer records as private data.
+Export includes programs, locations, people, scopes, shifts, roles, private PDF
+versions and acknowledgements, and scoped attendance and service history. The
+original audit actors and sessions must already exist in the target. A missing
+confirmed assignment requires the target's effective readiness. Restore refuses
+history that would enqueue volunteer communications. Protect these files as private.
 Preview checks actual constraints on a temporary clone. Review counts and use its
 plan hash to create a new database. The original target is the recovery point.
 Encrypted backup uses a separate RSA-3072 recipient in PEM format. Retain only

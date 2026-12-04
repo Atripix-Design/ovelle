@@ -459,6 +459,23 @@ it('keeps a private notice history and the same calendar identity across a chang
   expect(await feed()).toContain(`${uid(initial)}\r\nSEQUENCE:1\r\n`)
 
   f.advance(1_000)
+  const rename = (name: string, expectedVersion: number, key: string) => backend.fetch(new Request(f.ctx.config.origin + '/api/v1/native/organizations/org-a/locations/ax', {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${coordinator.token}`, 'Content-Type': 'application/json', 'Idempotency-Key': key },
+    body: JSON.stringify({ name, expectedVersion }),
+  }), '192.0.2.1')
+  expect((await rename('Renamed venue', 1, 'calendar-rename-replay')).status).toBe(200)
+  expect((await rename('Renamed venue', 1, 'calendar-rename-replay')).status).toBe(200)
+  const relocated = await (await call(path, volunteer)).text()
+  expect(uid(relocated)).toBe(uid(initial))
+  expect(relocated).toContain('SEQUENCE:2\r\n')
+  expect(relocated).toContain('LOCATION:Renamed venue\r\n')
+  expect(await feed()).toContain('LOCATION:Renamed venue\r\n')
+  const secondCalendar = await (await call(`${portal}/placements/${secondId}/calendar`, volunteer)).text()
+  expect(secondCalendar).toContain('SEQUENCE:1\r\n')
+  expect(secondCalendar).toContain('LOCATION:Renamed venue\r\n')
+
+  f.advance(1_000)
   const assignment = await f.execute("SELECT id FROM volunteer_assignments WHERE occurrence_id='shift'").first<string>('id')
   const cancel = () => {
     const req = request(`${org}/volunteer-assignments/${assignment}/cancel`, coordinator, { ...scope, reason: 'Private coordinator note' })
@@ -473,20 +490,29 @@ it('keeps a private notice history and the same calendar identity across a chang
   expect(uid(canceled)).toBe(uid(initial))
   expect(canceled.replace(/\r\n /g, '')).toContain(`SUMMARY:Food\\, packing\\; ${'é'.repeat(45)}\r\n`)
   expect(canceled.match(/^DTSTART:[^\r\n]+/m)?.[0]).toBe(initial.match(/^DTSTART:[^\r\n]+/m)?.[0])
-  expect(canceled).toContain('SEQUENCE:2\r\n')
+  expect(canceled).toContain('SEQUENCE:3\r\n')
+  expect(canceled).toContain('LOCATION:Renamed venue\r\n')
   expect(canceled).toContain('STATUS:CANCELLED\r\n')
   expect(canceled).not.toContain('Private coordinator note')
   expect(await (await call(path, volunteer)).text()).toBe(canceled)
   expect((await updates()).filter(row => row.placementId === id)).toMatchObject([
-    { kind: 'canceled', sequence: 2, occurredAt: now + 2_000 },
+    { kind: 'canceled', sequence: 3, occurredAt: now + 3_000 },
+    { kind: 'changed', sequence: 2, occurredAt: now + 2_000 },
     { kind: 'changed', sequence: 1, occurredAt: now + 1_000 },
     { kind: 'confirmed', sequence: 0, occurredAt: now },
   ])
-  expect((await updates()).filter(row => row.placementId === secondId)).toHaveLength(1)
+  expect((await updates()).filter(row => row.placementId === secondId)).toHaveLength(2)
   const canceledFeed = await feed()
-  expect(canceledFeed).toContain(`${uid(initial)}\r\nSEQUENCE:2\r\n`)
+  expect(canceledFeed).toContain(`${uid(initial)}\r\nSEQUENCE:3\r\n`)
   expect(canceledFeed).toContain('STATUS:CANCELLED')
   expect(canceledFeed).not.toContain('Private coordinator note')
+
+  f.advance(7 * hour)
+  coordinator = await issueSession(f.ctx, { accountId: 'a', method: 'passkey' }, 'desktop')
+  expect((await rename('Venue for future shifts', 2, 'calendar-rename-after-shift')).status).toBe(200)
+  expect(await (await call(path, volunteer)).text()).toBe(canceled)
+  expect(await (await call(`${portal}/placements/${secondId}/calendar`, volunteer)).text()).toBe(secondCalendar)
+
   const replacement = await issue(volunteer)
   expect(replacement).not.toBe(url)
   expect((await anonymous(url)).status).toBe(404)
