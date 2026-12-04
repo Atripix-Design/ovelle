@@ -10,11 +10,16 @@ window.transferAccepted=false;
 const request=async input=>{window.calls.push(input); switch(input.operation){
 case 'staffMembers': if(incoming)return {memberships:[{id:'receiver',displayName:'Receiving admin',email:'receiver@example.test',isOwner:window.transferAccepted,preset:'admin',state:'active',version:1}]}; return {memberships:[{id:'owner',displayName:'Owner',email:'owner@example.test',isOwner:true,preset:'admin',state:'active',version:1},{id:'member',displayName:'Staff Member',email:'staff@example.test',isOwner:false,preset:'coordinator',state:'active',version:1}]};
 case 'staffInvitations':return {invitations:[]}; case 'accountProfile':return {email:incoming?'receiver@example.test':'owner@example.test'};
+case 'staffContinuity':return {items:[],nextCursor:null};
+case 'accommodationAccess':return {manage:false,review:false,reviewer:null};
+case 'incidentAccess':return {manage:false,review:false,report:false,reviewer:null};
 case 'ownershipTransfer':return {organizationName:'Garden Volunteers',organizationVersion:1,isOwner:!incoming||window.transferAccepted,isAdministrator:true,verificationExpiresAt:window.verificationExpired?Date.now()-1000:Date.now()+300000,pending:incoming&&!window.transferAccepted?{id:'incoming-transfer',version:1,direction:'incoming',expiresAt:Date.now()+900000,initiatorName:'Prior owner',initiatorEmail:'prior@example.test',recipientName:'Receiving admin',recipientEmail:'receiver@example.test'}:null};
 case 'acceptOwnershipTransfer':window.transferAccepted=true;return {};
 case 'staffMember':return {version:1,grants:[{action:'program.read',scope:{kind:'program_location',programId:'program'}}]};
 case 'volunteerGrants':return {version:1,truncated:false,grants:[{action:'assignment.manage',programId:'program',locationId:'site'}]};
-default:return {state:'pending'};}};
+case 'createStaffInvitation':return {state:'pending'};
+case 'replaceStaffGrants': case 'revokeStaffMembership':return {};
+default:throw new Error('Missing staff workspace fixture for '+input.operation);}};
 createRoot(document.getElementById('root')).render(React.createElement(WorkspaceStaff,{organizationId:'org',programs:[{id:'program',name:'Program'},{id:'other',name:'Other program'}],locations:[{id:'site',name:'Site'},{id:'other-site',name:'Other site'}],guest:false,request}));`
 const result=await build({stdin:{contents:source,resolveDir:process.cwd(),loader:'tsx'},bundle:true,format:'esm',platform:'browser',jsx:'automatic',loader:{'.css':'empty'},write:false})
 const browser=await chromium.launch({headless:true})
