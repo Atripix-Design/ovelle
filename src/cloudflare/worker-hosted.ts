@@ -10,6 +10,7 @@ import { developmentJustGivingRuntime } from './stage0/giving/justgiving-runtime
 import { participationAssistantRuntime, reportExplanationRuntime } from './stage0/volunteer/report-explanation-runtime'
 import { recognitionEmailRuntime, runRecognitionDelivery } from './stage0/volunteer/recognition-delivery'
 import { runScheduledVolunteerEmail, volunteerEmailRuntime } from './stage0/volunteer/placement-email-delivery'
+import { backupAuthorizationOrganizations, backupAuthorizationRoute } from './stage0/backup/schedule-authorization-runtime'
 import { calendarOrganizerRoute, calendarOrganizerRuntime } from './stage0/volunteer/calendar-organizer-runtime'
 import { runScheduledCalendarInvitations } from './stage0/volunteer/calendar-invitation-schedule'
 
@@ -69,7 +70,10 @@ export function createHostedWorker(environment: 'development' | 'production', or
       const calendarOrganizer = calendarRoute && calendarCandidate
         && (!('organizationId' in calendarRoute) || calendarCandidate.organizations.has(calendarRoute.organizationId))
         && (!('provider' in calendarRoute) || calendarCandidate.providers[calendarRoute.provider]) ? calendarCandidate : undefined
-      if (!workflowPath(url.pathname) && !calendarOrganizer) return publicWorker.fetch(request, env as never)
+      const backupRoute = backupAuthorizationRoute(url.pathname)
+      const backupOwnerOrganizations = backupRoute ? backupAuthorizationOrganizations(env) : undefined
+      if (!workflowPath(url.pathname) && !calendarOrganizer &&
+          (!backupRoute || !backupOwnerOrganizations?.has(backupRoute.organizationId))) return publicWorker.fetch(request, env as never)
       // Reject Worker subrequests: their CF-Connecting-IP is not an edge client IP.
       const ip = request.headers.get('CF-Connecting-IP')
       if (!request.cf || request.headers.has('CF-Worker') || !ip || ip.length > 64 || !/^[a-f0-9:.]+$/i.test(ip)) return unavailable()
@@ -85,7 +89,7 @@ export function createHostedWorker(environment: 'development' | 'production', or
         const donor = donorPath(url.pathname)
           ? donorRuntime(env, environment) : undefined
         return await createStage0Backend(env, {
-          db: env.DB, email: env.AUTH_EMAIL, password, defer, square, stripe, justGiving, donor, calendarOrganizer,
+          db: env.DB, email: env.AUTH_EMAIL, password, defer, square, stripe, justGiving, donor, calendarOrganizer, backupOwnerOrganizations,
           reportExplanation: reportExplanationRuntime(env, environment),
           participationAssistant: participationAssistantRuntime(env, environment),
           recognitionEmailAvailable: Boolean(recognitionEmailRuntime(env, environment)),

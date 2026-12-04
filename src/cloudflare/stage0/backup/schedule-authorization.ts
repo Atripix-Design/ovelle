@@ -1,8 +1,10 @@
 import { accessPredicate } from '../access/policy'
-import type { CommandContext } from '../contracts'
+import type { Principal, RequestContext } from '../contracts'
 import { Bindings, guardedBatch } from '../db'
 import { Stage0Error } from '../errors'
 import { identifier } from '../staff/validation'
+
+type BackupOwnerContext = RequestContext & { principal: Principal }
 
 export interface BackupScheduleAuthorization {
   id: string
@@ -10,7 +12,7 @@ export interface BackupScheduleAuthorization {
   recipientKeySha256: string
 }
 
-function ownerPolicy(b: Bindings, ctx: CommandContext, organizationId: string): string {
+function ownerPolicy(b: Bindings, ctx: BackupOwnerContext, organizationId: string): string {
   const now = ctx.clock.now()
   const owner = accessPredicate(b, ctx.principal, organizationId, 'backup.schedule', { kind: 'organization' }, now)
   return `(${owner}) AND EXISTS(SELECT 1 FROM stage0_live_sessions WHERE id=${b.add(ctx.principal.sessionId)}
@@ -44,7 +46,7 @@ export function backupScheduleCapturePredicate(
       AND grant_row.organization_id=${b.add(grant.organizationId)} AND grant_row.recipient_key_sha256=${b.add(grant.recipientKeySha256)})`
 }
 
-export async function readBackupScheduleAuthorization(ctx: CommandContext, organization: string): Promise<BackupScheduleAuthorization | null> {
+export async function readBackupScheduleAuthorization(ctx: BackupOwnerContext, organization: string): Promise<BackupScheduleAuthorization | null> {
   const organizationId = identifier(organization)
   const b = new Bindings()
   const org = b.add(organizationId)
@@ -56,7 +58,7 @@ export async function readBackupScheduleAuthorization(ctx: CommandContext, organ
   return row.id && row.recipientKeySha256 ? { id: row.id, organizationId, recipientKeySha256: row.recipientKeySha256 } : null
 }
 
-export async function authorizeBackupSchedule(ctx: CommandContext, input: {
+export async function authorizeBackupSchedule(ctx: BackupOwnerContext, input: {
   organizationId: string
   recipientPublicKey: ArrayBuffer
   expectedAuthorizationId: string | null
@@ -79,7 +81,7 @@ export async function authorizeBackupSchedule(ctx: CommandContext, input: {
   return { id, organizationId, recipientKeySha256 }
 }
 
-export async function revokeBackupSchedule(ctx: CommandContext, organization: string, authorization: string): Promise<void> {
+export async function revokeBackupSchedule(ctx: BackupOwnerContext, organization: string, authorization: string): Promise<void> {
   const organizationId = identifier(organization)
   const id = identifier(authorization)
   const b = new Bindings()
