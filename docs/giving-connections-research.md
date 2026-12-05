@@ -100,15 +100,16 @@ provider app can retire the local authorization. The interrupted refresh is
 recorded as unknown, its history is retained, and a late token cannot be saved.
 Retirement does not verify or perform removal at the provider.
 
-The development Stripe adapter remains off unless `GIVING_STRIPE_ENABLED` is
-`true` and trusted `GIVING_STRIPE_CLIENT_ID`, `GIVING_STRIPE_DEVELOPER_KEY`,
-`GIVING_STRIPE_INSTALL_LINK`, `GIVING_STRIPE_VAULT_KEY`, and
-`GIVING_STRIPE_KEY_VERSION` bindings are present. The install link must come
-from the registered app's Stripe test dashboard and the registered callback is
-`https://dev.ovelle.org/api/v1/giving/connections/stripe/callback`. The vault
-key must be independent of the authentication and Square keys. Actual test-link
-shape, required read permissions, Stripe app review, provider-side removal,
-recovery, and live data still need verification before enabling this configuration.
+The Stripe adapter uses sandbox OAuth in both hosted environments. Use the
+registered sandbox app's test install link, independent vault keys, and each
+environment's exact callback. Development uses
+`https://dev.ovelle.org/api/v1/giving/connections/stripe/callback`. Production
+uses `https://ovelle.org/api/v1/giving/connections/stripe/callback`.
+
+The connection reads incoming Stripe payments for review and donation
+classification in Ovelle. It does not create charges or write labels back
+to Stripe. Verify an OAuth grant and read a known sandbox payment before
+reporting a working connection.
 
 JustGiving staging remains off unless `GIVING_JUSTGIVING_ENABLED` is `true` and
 trusted `GIVING_JUSTGIVING_CLIENT_ID`, `GIVING_JUSTGIVING_CLIENT_SECRET`,

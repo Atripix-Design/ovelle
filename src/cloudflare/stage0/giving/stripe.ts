@@ -8,7 +8,13 @@ export type StripeDispute = {id:string;chargeId:string|null;status:'warning_need
 export class StripeProviderError extends Error { constructor(readonly kind:'configuration'|'unavailable'|'rejected'|'rate_limited'|'invalid_response'){super(`Stripe ${kind}`)} }
 const bounded=(v:unknown,max:number):v is string=>typeof v==='string' && v.length>0 && v.length<=max && !/\p{Cc}/u.test(v)
 function configValid(config:StripeConfig) {
-  if (!bounded(config.clientId,191) || !/^ca_[A-Za-z0-9]+$/.test(config.clientId) || !bounded(config.developerKey,1024) || !new RegExp(`^(sk|rk)_${config.livemode?'live':'test'}_[A-Za-z0-9]+$`).test(config.developerKey) || config.redirectUri !== (config.livemode?'https://ovelle.org/api/v1/giving/connections/stripe/callback':'https://dev.ovelle.org/api/v1/giving/connections/stripe/callback')) throw new StripeProviderError('configuration')
+  const productionCallback = 'https://ovelle.org/api/v1/giving/connections/stripe/callback'
+  const developmentCallback = 'https://dev.ovelle.org/api/v1/giving/connections/stripe/callback'
+  if (!bounded(config.clientId,191) || !/^ca_[A-Za-z0-9]+$/.test(config.clientId) ||
+      !bounded(config.developerKey,1024) || !/^(sk|rk)_test_[A-Za-z0-9]+$/.test(config.developerKey) ||
+      config.livemode || ![productionCallback, developmentCallback].includes(config.redirectUri)) {
+    throw new StripeProviderError('configuration')
+  }
 }
 /** Use the registered app's provider-issued install link, not a generic login.
  * The test link is supplied by the app's Stripe external-testing dashboard. */
@@ -16,8 +22,8 @@ export function stripeAuthorizationUrl(config:StripeConfig,installLink:string,st
   configValid(config)
   let url:URL
   try {url=new URL(installLink)} catch {throw new StripeProviderError('configuration')}
-  const testPath=!config.livemode && /^\/oauth\/v2\/chnlink_[A-Za-z0-9]+\/authorize$/.test(url.pathname)
-  if(url.origin!=='https://marketplace.stripe.com' || (url.pathname!=='/oauth/v2/authorize' && !testPath) || url.username || url.password || url.hash || url.searchParams.getAll('client_id').length!==1 || url.searchParams.get('client_id')!==config.clientId || url.searchParams.has('state') || url.searchParams.getAll('redirect_uri').length>1 || (url.searchParams.has('redirect_uri') && url.searchParams.get('redirect_uri')!==config.redirectUri) || !/^[A-Za-z0-9_-]{43}$/.test(state))throw new StripeProviderError('configuration')
+  const channelPath=/^\/oauth\/v2\/chnlink_[A-Za-z0-9]+\/authorize$/.test(url.pathname)
+  if(url.origin!=='https://marketplace.stripe.com' || (url.pathname!=='/oauth/v2/authorize' && !channelPath) || url.username || url.password || url.hash || url.searchParams.getAll('client_id').length!==1 || url.searchParams.get('client_id')!==config.clientId || url.searchParams.has('state') || url.searchParams.getAll('redirect_uri').length>1 || (url.searchParams.has('redirect_uri') && url.searchParams.get('redirect_uri')!==config.redirectUri) || !/^[A-Za-z0-9_-]{43}$/.test(state))throw new StripeProviderError('configuration')
   for(const [name,value] of url.searchParams) if(!['client_id','redirect_uri'].includes(name) || !value)throw new StripeProviderError('configuration')
   url.searchParams.set('redirect_uri',config.redirectUri);url.searchParams.set('state',state)
   return url.href

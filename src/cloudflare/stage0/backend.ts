@@ -167,7 +167,7 @@ export function createStage0Backend(bindings: Record<string, unknown>, resources
   if (resources.stripe) {
     const stripe=resources.stripe
     try {
-      if (new URL(stripe.provider.redirectUri).origin!==config.origin || (config.environment==='development'?stripe.provider.livemode:config.environment==='production'?!stripe.provider.livemode:true) || !(stripe.keyMaterial instanceof Uint8Array) || stripe.keyMaterial.length!==32 || stripe.keyMaterial.every((byte,index)=>byte===budgetKey[index]) || (square && stripe.keyMaterial.every((byte,index)=>byte===square.keyMaterial[index])) || !/^[A-Za-z0-9_-]{1,100}$/.test(stripe.keyVersion))throw new Error()
+      if (new URL(stripe.provider.redirectUri).origin!==config.origin || (config.environment!=='development' && config.environment!=='production') || stripe.provider.livemode || !(stripe.keyMaterial instanceof Uint8Array) || stripe.keyMaterial.length!==32 || stripe.keyMaterial.every((byte,index)=>byte===budgetKey[index]) || (square && stripe.keyMaterial.every((byte,index)=>byte===square.keyMaterial[index])) || !/^[A-Za-z0-9_-]{1,100}$/.test(stripe.keyVersion))throw new Error()
       stripeAuthorizationUrl(stripe.provider,stripe.installLink,'A'.repeat(43))
     } catch {throw new Stage0Error('configuration')}
   }

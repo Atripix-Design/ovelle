@@ -57,8 +57,30 @@ test('opens only the registered Stripe Marketplace authorization URL outside the
  await service.signIn()
  const request={operation:'stripeStart',organizationId:'org-a',idempotencyKey:'connection-key-1234'}
  assert.deepEqual(await service.request(request),{opened:true});assert.deepEqual(opened,[url.href])
+ const sandbox=new URL(url);sandbox.pathname='/oauth/v2/chnlink_fixture123/authorize';reply=sandbox.href
+ assert.deepEqual(await service.request(request),{opened:true});assert.equal(opened[1],sandbox.href)
  reply=url.href.replace('marketplace.stripe.com','evil.example')
- await assert.rejects(service.request(request),/unavailable/);assert.equal(opened.length,1)
+ await assert.rejects(service.request(request),/unavailable/)
+ for(const path of ['/oauth/v2/chnlink_fixture%2Fbad/authorize','/oauth/v2/chnlink_/authorize','/oauth/v2/chnlink_fixture/authorize/other']) {
+  const invalid=new URL(sandbox);invalid.pathname=path;reply=invalid.href
+  await assert.rejects(service.request(request),/unavailable/)
+ }
+ assert.equal(opened.length,2)
+})
+
+test('opens a production Stripe link only with the production callback',async()=>{
+ const liveOrigin='https://ovelle.org', opened=[]
+ const url=new URL('https://marketplace.stripe.com/oauth/v2/chnlink_fixture123/authorize')
+ for(const [key,value] of Object.entries({client_id:'ca_fixture',state:'s'.repeat(43),redirect_uri:`${liveOrigin}/api/v1/giving/connections/stripe/callback`}))url.searchParams.set(key,value)
+ let reply=url.href
+ const service=createWorkflowService({origin:liveOrigin,handoff:auth,openApproval:async()=>{},openProvider:async value=>opened.push(value),fetcher:async()=>Response.json({url:reply})})
+ await service.signIn()
+ const request={operation:'stripeStart',organizationId:'org-a',idempotencyKey:'connection-key-1234'}
+ assert.deepEqual(await service.request(request),{opened:true})
+ assert.deepEqual(opened,[url.href])
+ url.searchParams.set('redirect_uri',`${origin}/api/v1/giving/connections/stripe/callback`);reply=url.href
+ await assert.rejects(service.request(request),/unavailable/)
+ assert.equal(opened.length,1)
 })
 
 test('opens only the fixed Blackbaud authorization URL outside the renderer',async()=>{
