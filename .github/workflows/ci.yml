@@ -413,6 +413,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           APP_ENV: ${{ steps.source.outputs.environment }}
           OVELLE_PRODUCTION_AUTH_SECRETS: ${{ github.ref == 'refs/heads/main' && secrets.OVELLE_PRODUCTION_AUTH_SECRETS || '' }}
+          OVELLE_PRODUCTION_SQUARE_SECRETS: ${{ github.ref == 'refs/heads/main' && secrets.OVELLE_PRODUCTION_SQUARE_SECRETS || '' }}
         run: node scripts/ci/deliver.mjs "$APP_ENV"
       - name: Verify deployed downloads
         env:

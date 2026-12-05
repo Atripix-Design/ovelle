@@ -60,7 +60,11 @@ Production uses the same binding names on its own Worker with a production OAuth
 app ID and secret, an independent vault key and
 `https://ovelle.org/api/v1/giving/connections/square/callback`. Register that
 exact callback in the production Square application. Production rejects sandbox
-credentials and personal access tokens.
+credentials and personal access tokens. The protected GitHub production
+environment supplies these five bindings through `OVELLE_PRODUCTION_SQUARE_SECRETS`.
+To disable a deployed connection, deploy the same bundle with
+`GIVING_SQUARE_ENABLED` set to `false`; removing the GitHub secret alone does
+not remove a Worker binding.
 
 The current implementation renews on use after seven days, but does not yet run
 Square's recommended background renewal or alert on old credentials. Ambiguous
