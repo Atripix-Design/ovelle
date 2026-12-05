@@ -10,7 +10,7 @@ it('builds a scoped Square authorization URL without secrets and rejects unsafe 
   const url = new URL(squareAuthorizationUrl(config,state))
   expect(url.origin).toBe('https://connect.squareupsandbox.com')
   expect(url.pathname).toBe('/oauth2/authorize')
-  expect(Object.fromEntries(url.searchParams)).toEqual({client_id:'sandbox-example',scope:'MERCHANT_PROFILE_READ PAYMENTS_READ',session:'false',state,redirect_uri:config.redirectUri})
+  expect(Object.fromEntries(url.searchParams)).toEqual({client_id:'sandbox-example',scope:'MERCHANT_PROFILE_READ PAYMENTS_READ',session:'true',state,redirect_uri:config.redirectUri})
   expect(url.href).not.toContain(config.clientSecret)
   expect(()=>squareAuthorizationUrl({...config,redirectUri:'https://evil.test/api/v1/giving/connections/square/callback'},state)).toThrow('Square configuration')
   expect(()=>squareAuthorizationUrl({...config,environment:'production'},state)).toThrow('Square configuration')
