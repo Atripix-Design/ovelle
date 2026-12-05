@@ -1,6 +1,8 @@
 import { useId, useRef, useState } from 'react';
 import type { HTMLAttributes } from 'react';
-import { Button, DownloadAction, DownloadCard, FeatureCard, Field, FilterChip } from './index.js';
+import { Button, DownloadAction } from './actions.js';
+import { DownloadCard, FeatureCard } from './composites.js';
+import { Field, FilterChip } from './controls.js';
 import { useMaterial } from './material.js';
 import type { MaterialProps } from './material.js';
 

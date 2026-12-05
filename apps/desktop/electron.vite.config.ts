@@ -14,8 +14,8 @@ const accountOrigin = downloadEnvironment === 'production' ? 'https://ovelle.org
 if (stage0Origin && stage0Origin !== accountOrigin) throw new Error('OVELLE_STAGE0_ORIGIN must match the release environment')
 
 export default defineConfig({
-  main: { plugins: [externalizeDepsPlugin()], define: { __OVELLE_LIVE_URL__: JSON.stringify(liveUrl), __OVELLE_DOWNLOAD_ENV__: JSON.stringify(downloadEnvironment), __OVELLE_STAGE0_ORIGIN__: JSON.stringify(stage0Origin), __OVELLE_RELEASE_SHA__: JSON.stringify(process.env.VITE_RELEASE_SHA ?? '') } },
-  preload: { build: { rollupOptions: { output: { format: "cjs", entryFileNames: "index.cjs" } } } },
+  main: { build: { minify: 'esbuild' }, plugins: [externalizeDepsPlugin()], define: { __OVELLE_LIVE_URL__: JSON.stringify(liveUrl), __OVELLE_DOWNLOAD_ENV__: JSON.stringify(downloadEnvironment), __OVELLE_STAGE0_ORIGIN__: JSON.stringify(stage0Origin), __OVELLE_RELEASE_SHA__: JSON.stringify(process.env.VITE_RELEASE_SHA ?? '') } },
+  preload: { build: { minify: 'esbuild', rollupOptions: { output: { format: "cjs", entryFileNames: "index.cjs" } } } },
   renderer: {
     // Bundle the bytes used for the demo's synthetic File, not a file:// fetch.
     build: { assetsInlineLimit: path => /[/\\]src[/\\]renderer[/\\]src[/\\]assets[/\\]demo-pantry-cover\.jpg$/.test(path) ? true : undefined },

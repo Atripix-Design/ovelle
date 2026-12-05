@@ -3,7 +3,6 @@ import "@ovelle/ui/styles.css";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import "./style.css";
-import ComponentPreview from "../../../../shared/ComponentPreview";
 import { DemoAuth, FblaDemo, isDemoAuth } from "./FblaDemo";
 import "./workflow.css";
 import { DesktopAppearance } from "./desktop-appearance";
@@ -29,12 +28,11 @@ if (platform === 'macos') {
   import.meta.hot?.dispose(() => unsubscribe?.());
 }
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    {isDemoAuth ? <DemoAuth /> : window.location.search.includes("components") ? (
-      <ComponentPreview />
-    ) : (
-      <DesktopAppearance><FblaDemo /></DesktopAppearance>
-    )}
-  </React.StrictMode>,
-);
+const root = ReactDOM.createRoot(document.getElementById("root")!);
+const render = (content: React.ReactNode) => root.render(<React.StrictMode>{content}</React.StrictMode>);
+if (!isDemoAuth && window.location.search.includes("components")) {
+  // The component gallery is a separate document mode, not workspace startup work.
+  void import("../../../../shared/ComponentPreview").then(({ default: ComponentPreview }) => render(<ComponentPreview />));
+} else {
+  render(isDemoAuth ? <DemoAuth /> : <DesktopAppearance><FblaDemo /></DesktopAppearance>);
+}

@@ -1,5 +1,5 @@
 import type { HTMLAttributes } from 'react';
-import { Button } from './index.js';
+import { Button } from './actions.js';
 import { useMaterial } from './material.js';
 import type { MaterialProps } from './material.js';
 

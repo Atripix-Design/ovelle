@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { HTMLAttributes, ReactNode } from 'react';
-import { Button, Field, FilterChip, SectionLabel } from './index.js';
+import { Button } from './actions.js';
+import { Field, FilterChip, SectionLabel } from './controls.js';
 import { FigmaAsset } from './figma-assets.js';
 import { useMaterial, useOvelleSettings } from './material.js';
 import type { MaterialProps } from './material.js';

@@ -1,7 +1,8 @@
 import { cloneElement, isValidElement, useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, HTMLAttributes, ReactNode } from 'react';
-import { Button, DownloadAction, NavigationItem } from './index.js';
-import type { DownloadActionProps } from './index.js';
+import { Button, DownloadAction } from './actions.js';
+import type { DownloadActionProps } from './actions.js';
+import { NavigationItem } from './controls.js';
 import { GitHubLink, ovelleRepositoryUrl } from './github-link.js';
 import { FigmaAsset } from './figma-assets.js';
 import { useMaterial } from './material.js';
