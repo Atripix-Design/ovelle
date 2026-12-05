@@ -301,13 +301,16 @@ export function createWorkflowService(options:{origin:string;openApproval:Approv
       return {opened:true}
     }
     if (operation==='squareStart') {
-      if (options.origin!=='https://dev.ovelle.org') throw unavailable()
+      const sandbox=options.origin==='https://dev.ovelle.org'
+      if (!sandbox && options.origin!=='https://ovelle.org') throw unavailable()
+      const providerOrigin=sandbox?'https://connect.squareupsandbox.com':'https://connect.squareup.com'
+      const clientIdPattern=sandbox?/^sandbox-[A-Za-z0-9_-]+$/:/^sq0id[bp]-[A-Za-z0-9_-]+$/
       const value=await readJson(response,8192)
       if (!value || typeof value!=='object' || Array.isArray(value) || Object.keys(value).join(',')!=='url' || typeof (value as {url?:unknown}).url!=='string' || !options.openProvider || active()!==current || signingOut) throw unavailable()
       let url:URL
       try {url=new URL((value as {url:string}).url)}catch{throw unavailable()}
       const parameters=[...url.searchParams.keys()].sort().join(',')
-      if (url.origin!=='https://connect.squareupsandbox.com' || url.pathname!=='/oauth2/authorize' || url.username || url.password || url.hash || parameters!=='client_id,redirect_uri,scope,session,state' || !/^sandbox-[A-Za-z0-9_-]+$/.test(url.searchParams.get('client_id')??'') || url.searchParams.get('scope')!=='MERCHANT_PROFILE_READ PAYMENTS_READ' || url.searchParams.get('session')!=='true' || url.searchParams.get('redirect_uri')!=='https://dev.ovelle.org/api/v1/giving/connections/square/callback' || !/^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get('state')??'')) throw unavailable()
+      if (url.origin!==providerOrigin || url.pathname!=='/oauth2/authorize' || url.username || url.password || url.hash || parameters!=='client_id,redirect_uri,scope,session,state' || !clientIdPattern.test(url.searchParams.get('client_id')??'') || url.searchParams.get('scope')!=='MERCHANT_PROFILE_READ PAYMENTS_READ' || url.searchParams.get('session')!==(sandbox?'true':'false') || url.searchParams.get('redirect_uri')!==`${options.origin}/api/v1/giving/connections/square/callback` || !/^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get('state')??'')) throw unavailable()
       await options.openProvider(url.href)
       return {opened:true}
     }

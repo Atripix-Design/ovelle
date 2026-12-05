@@ -52,6 +52,21 @@ test('opens only the fixed Square sandbox authorization URL outside the renderer
  assert.equal(opened.length,1)
 })
 
+test('opens production Square only with the production app, callback and consent mode',async()=>{
+ const opened=[],liveOrigin='https://ovelle.org',url=new URL('https://connect.squareup.com/oauth2/authorize')
+ for(const [key,value] of Object.entries({client_id:'sq0idp-fixture',scope:'MERCHANT_PROFILE_READ PAYMENTS_READ',session:'false',state:'s'.repeat(43),redirect_uri:`${liveOrigin}/api/v1/giving/connections/square/callback`}))url.searchParams.set(key,value)
+ let reply=url.href
+ const service=createWorkflowService({origin:liveOrigin,handoff:auth,openApproval:async()=>{},openProvider:async value=>{opened.push(value)},fetcher:async()=>Response.json({url:reply})})
+ await service.signIn()
+ const request={operation:'squareStart',organizationId:'org-a',idempotencyKey:'connection-key-1234'}
+ assert.deepEqual(await service.request(request),{opened:true})
+ for(const [key,value] of Object.entries({client_id:'sandbox-fixture',session:'true',redirect_uri:`${origin}/api/v1/giving/connections/square/callback`})) {
+  const invalid=new URL(url);invalid.searchParams.set(key,value);reply=invalid.href
+  await assert.rejects(service.request(request),/unavailable/)
+ }
+ assert.deepEqual(opened,[url.href])
+})
+
 test('opens only the registered Stripe Marketplace authorization URL outside the renderer',async()=>{
  const opened=[],url=new URL('https://marketplace.stripe.com/oauth/v2/authorize')
  for(const [key,value] of Object.entries({client_id:'ca_fixture',state:'s'.repeat(43),redirect_uri:`${origin}/api/v1/giving/connections/stripe/callback`}))url.searchParams.set(key,value)
