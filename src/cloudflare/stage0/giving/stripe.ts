@@ -8,7 +8,13 @@ export type StripeDispute = {id:string;chargeId:string|null;status:'warning_need
 export class StripeProviderError extends Error { constructor(readonly kind:'configuration'|'unavailable'|'rejected'|'rate_limited'|'invalid_response'){super(`Stripe ${kind}`)} }
 const bounded=(v:unknown,max:number):v is string=>typeof v==='string' && v.length>0 && v.length<=max && !/\p{Cc}/u.test(v)
 function configValid(config:StripeConfig) {
-  if (!bounded(config.clientId,191) || !/^ca_[A-Za-z0-9]+$/.test(config.clientId) || !bounded(config.developerKey,1024) || !new RegExp(`^(sk|rk)_${config.livemode?'live':'test'}_[A-Za-z0-9]+$`).test(config.developerKey) || config.redirectUri !== (config.livemode?'https://ovelle.org/api/v1/giving/connections/stripe/callback':'https://dev.ovelle.org/api/v1/giving/connections/stripe/callback')) throw new StripeProviderError('configuration')
+  const productionCallback = 'https://ovelle.org/api/v1/giving/connections/stripe/callback'
+  const developmentCallback = 'https://dev.ovelle.org/api/v1/giving/connections/stripe/callback'
+  if (!bounded(config.clientId,191) || !/^ca_[A-Za-z0-9]+$/.test(config.clientId) ||
+      !bounded(config.developerKey,1024) || !/^(sk|rk)_test_[A-Za-z0-9]+$/.test(config.developerKey) ||
+      config.livemode || ![productionCallback, developmentCallback].includes(config.redirectUri)) {
+    throw new StripeProviderError('configuration')
+  }
 }
 /** Use the registered app's provider-issued install link, not a generic login.
  * The test link is supplied by the app's Stripe external-testing dashboard. */

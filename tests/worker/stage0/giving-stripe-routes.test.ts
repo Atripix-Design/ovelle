@@ -35,9 +35,9 @@ it('requires an explicit complete development registration and separate vault ke
   expect(()=>stripeRuntime({...bindings,GIVING_SQUARE_VAULT_KEY:key},'development')).toThrow('configuration')
   expect(()=>stripeRuntime({...bindings,APP_ENV:'production'},'development')).toThrow('configuration')
   expect(()=>stripeRuntime({...bindings,GIVING_STRIPE_INSTALL_LINK:'https://evil.example/'},'development')).toThrow('configuration')
-  const live={...bindings,APP_ENV:'production',GIVING_STRIPE_DEVELOPER_KEY:'rk_live_fixture'}
-  expect(stripeRuntime(live,'production')?.provider).toEqual({...provider,developerKey:'rk_live_fixture',redirectUri:'https://ovelle.org/api/v1/giving/connections/stripe/callback',livemode:true})
-  expect(()=>stripeRuntime({...live,GIVING_STRIPE_DEVELOPER_KEY:'rk_test_fixture'},'production')).toThrow('configuration')
+  const production={...bindings,APP_ENV:'production'}
+  expect(stripeRuntime(production,'production')?.provider).toEqual({...provider,redirectUri:'https://ovelle.org/api/v1/giving/connections/stripe/callback'})
+  expect(()=>stripeRuntime({...production,GIVING_STRIPE_DEVELOPER_KEY:'rk_live_fixture'},'production')).toThrow('configuration')
   expect(()=>stripeRuntime({...bindings,GIVING_STRIPE_DEVELOPER_KEY:'rk_live_fixture'},'development')).toThrow('configuration')
-  expect(()=>stripeRuntime({...live,GIVING_STRIPE_INSTALL_LINK:`${config.installLink}&redirect_uri=${encodeURIComponent(provider.redirectUri)}`},'production')).toThrow('configuration')
+  expect(()=>stripeRuntime({...production,GIVING_STRIPE_INSTALL_LINK:`${config.installLink}&redirect_uri=${encodeURIComponent(provider.redirectUri)}`},'production')).toThrow('configuration')
 })

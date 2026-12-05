@@ -100,24 +100,16 @@ provider app can retire the local authorization. The interrupted refresh is
 recorded as unknown, its history is retained, and a late token cannot be saved.
 Retirement does not verify or perform removal at the provider.
 
-The development Stripe adapter remains off unless `GIVING_STRIPE_ENABLED` is
-`true` and trusted `GIVING_STRIPE_CLIENT_ID`, `GIVING_STRIPE_DEVELOPER_KEY`,
-`GIVING_STRIPE_INSTALL_LINK`, `GIVING_STRIPE_VAULT_KEY`, and
-`GIVING_STRIPE_KEY_VERSION` bindings are present. The install link must come
-from the registered app's Stripe test dashboard and the registered callback is
-`https://dev.ovelle.org/api/v1/giving/connections/stripe/callback`. The vault
-key must be independent of the authentication and Square keys. The registered
-sandbox app supplies a channel-specific test link; an end-to-end authorization
-and the required read permissions still need provider verification. App review,
-provider-side removal, recovery, and live data also require verification.
+The Stripe adapter uses sandbox OAuth in both hosted environments. Use the
+registered sandbox app's test install link, independent vault keys, and each
+environment's exact callback. Development uses
+`https://dev.ovelle.org/api/v1/giving/connections/stripe/callback`. Production
+uses `https://ovelle.org/api/v1/giving/connections/stripe/callback`.
 
-The same adapter supports a separately configured production environment, but
-remains disabled without explicit production bindings. Production must use a
-live-mode developer key, an install link for the live Stripe App, its own vault
-key and `https://ovelle.org/api/v1/giving/connections/stripe/callback` registered
-with that app. A sandbox app or sandbox key cannot authorize live accounts. An
-OAuth grant alone does not prove that payment, refund and dispute reads work;
-verify these with the registered app before reporting a live connection ready.
+The connection reads incoming Stripe payments for review and donation
+classification in Ovelle. It does not create charges or write labels back
+to Stripe. Verify an OAuth grant and read a known sandbox payment before
+reporting a working connection.
 
 JustGiving staging remains off unless `GIVING_JUSTGIVING_ENABLED` is `true` and
 trusted `GIVING_JUSTGIVING_CLIENT_ID`, `GIVING_JUSTGIVING_CLIENT_SECRET`,

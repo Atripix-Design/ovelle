@@ -4,7 +4,7 @@ import { stripeAuthorizationUrl } from './stripe'
 import type { StripeConnectionConfig } from './stripe-connection'
 
 /** Configuration is fail-closed and scoped to the Worker's environment.
- * Production requires live-mode credentials and its own registered callback. */
+ * Both hosted environments use sandbox credentials and their own callback. */
 export function stripeRuntime(bindings:Record<string,unknown>,environment:'development'|'production'):StripeConnectionConfig|undefined {
   if(bindings.GIVING_STRIPE_ENABLED===undefined || bindings.GIVING_STRIPE_ENABLED==='false')return undefined
   if(bindings.GIVING_STRIPE_ENABLED!=='true' || bindings.APP_ENV!==environment)throw new Stage0Error('configuration')
@@ -13,8 +13,8 @@ export function stripeRuntime(bindings:Record<string,unknown>,environment:'devel
   let keyMaterial:Uint8Array
   try {keyMaterial=Uint8Array.from(atob(encoded.replaceAll('-','+').replaceAll('_','/')+'='),character=>character.charCodeAt(0))}catch{throw new Stage0Error('configuration')}
   if(keyMaterial.length!==32 || encodeBase64Url(keyMaterial)!==encoded)throw new Stage0Error('configuration')
-  const livemode=environment==='production'
-  const provider={clientId:id,developerKey:key,redirectUri:`${livemode?'https://ovelle.org':'https://dev.ovelle.org'}/api/v1/giving/connections/stripe/callback`,livemode}
+  const production=environment==='production'
+  const provider={clientId:id,developerKey:key,redirectUri:`${production?'https://ovelle.org':'https://dev.ovelle.org'}/api/v1/giving/connections/stripe/callback`,livemode:false}
   try {stripeAuthorizationUrl(provider,installLink,'A'.repeat(43))}catch{throw new Stage0Error('configuration')}
   return {provider,installLink,keyVersion,keyMaterial}
 }
