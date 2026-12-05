@@ -20,10 +20,6 @@ const specs:Record<string,Spec>={
   stripeRetire:{path:'/organizations/:organizationId/giving/connections/stripe/retire',method:'POST',body:['confirmedRemovedInStripe','authorizationId']},
   stripeLink:{path:'/organizations/:organizationId/giving/connections/stripe/link',method:'POST',body:['chargeId','recordId']},
   stripeUnlink:{path:'/organizations/:organizationId/giving/connections/stripe/unlink',method:'POST',body:['chargeId','linkId']},
-  justGivingStatus:{path:'/organizations/:organizationId/giving/connections/justgiving/status',method:'GET'},
-  justGivingPreview:{path:'/organizations/:organizationId/giving/connections/justgiving/preview',method:'GET'},
-  justGivingStart:{path:'/organizations/:organizationId/giving/connections/justgiving/start',method:'POST'},
-  justGivingRetire:{path:'/organizations/:organizationId/giving/connections/justgiving/retire',method:'POST',body:['confirmedRemovedInBlackbaud','authorizationId']},
   groupSignupPolicy:{path:'/organizations/:organizationId/group-signup-policy',method:'GET'},
   updateGroupSignupPolicy:{path:'/organizations/:organizationId/group-signup-policy',method:'PATCH',body:['cutoffMinutes','expectedVersion']},
   organization:{path:'/organizations/:organizationId',method:'GET'},
@@ -311,7 +307,7 @@ export function createWorkflowService(options:{origin:string;openApproval:Approv
       let url:URL
       try {url=new URL((value as {url:string}).url)}catch{throw unavailable()}
       const parameters=[...url.searchParams.keys()].sort().join(',')
-      if (url.origin!=='https://connect.squareupsandbox.com' || url.pathname!=='/oauth2/authorize' || url.username || url.password || url.hash || parameters!=='client_id,redirect_uri,scope,session,state' || !/^sandbox-[A-Za-z0-9_-]+$/.test(url.searchParams.get('client_id')??'') || url.searchParams.get('scope')!=='MERCHANT_PROFILE_READ PAYMENTS_READ' || url.searchParams.get('session')!=='false' || url.searchParams.get('redirect_uri')!=='https://dev.ovelle.org/api/v1/giving/connections/square/callback' || !/^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get('state')??'')) throw unavailable()
+      if (url.origin!=='https://connect.squareupsandbox.com' || url.pathname!=='/oauth2/authorize' || url.username || url.password || url.hash || parameters!=='client_id,redirect_uri,scope,session,state' || !/^sandbox-[A-Za-z0-9_-]+$/.test(url.searchParams.get('client_id')??'') || url.searchParams.get('scope')!=='MERCHANT_PROFILE_READ PAYMENTS_READ' || url.searchParams.get('session')!=='true' || url.searchParams.get('redirect_uri')!=='https://dev.ovelle.org/api/v1/giving/connections/square/callback' || !/^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get('state')??'')) throw unavailable()
       await options.openProvider(url.href)
       return {opened:true}
     }
@@ -322,16 +318,6 @@ export function createWorkflowService(options:{origin:string;openApproval:Approv
       try {url=new URL((value as {url:string}).url)}catch{throw unavailable()}
       const validPath=url.pathname==='/oauth/v2/authorize' || /^\/oauth\/v2\/chnlink_[A-Za-z0-9]+\/authorize$/.test(url.pathname)
       if(url.origin!=='https://marketplace.stripe.com' || !validPath || url.username || url.password || url.hash || [...url.searchParams.keys()].sort().join(',')!=='client_id,redirect_uri,state' || !/^ca_[A-Za-z0-9]+$/.test(url.searchParams.get('client_id')??'') || url.searchParams.get('redirect_uri')!==`${options.origin}/api/v1/giving/connections/stripe/callback` || !/^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get('state')??''))throw unavailable()
-      await options.openProvider(url.href)
-      return {opened:true}
-    }
-    if (operation==='justGivingStart') {
-      if (options.origin!=='https://dev.ovelle.org') throw unavailable()
-      const value=await readJson(response,8192)
-      if(!value || typeof value!=='object' || Array.isArray(value) || Object.keys(value).join(',')!=='url' || typeof (value as {url?:unknown}).url!=='string' || !options.openProvider || active()!==current || signingOut)throw unavailable()
-      let url:URL
-      try{url=new URL((value as {url:string}).url)}catch{throw unavailable()}
-      if(url.origin!=='https://app.blackbaud.com' || url.pathname!=='/oauth/authorize' || url.username || url.password || url.hash || [...url.searchParams.keys()].sort().join(',')!=='client_id,redirect_uri,response_type,state' || !/^[A-Za-z0-9-]{1,191}$/.test(url.searchParams.get('client_id')??'') || url.searchParams.get('response_type')!=='code' || url.searchParams.get('redirect_uri')!=='https://dev.ovelle.org/api/v1/giving/connections/justgiving/callback' || !/^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get('state')??''))throw unavailable()
       await options.openProvider(url.href)
       return {opened:true}
     }

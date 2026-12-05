@@ -12,7 +12,7 @@ async function passwordRuntime(env: Record<string, unknown>, environment: Passwo
     if (typeof env.AUTH_OPAQUE_SETUP_ID !== 'string' || !validOpaqueValue(env.AUTH_OPAQUE_SETUP, 171)
       || typeof env.AUTH_OPAQUE_TICKET_KEY !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(env.AUTH_OPAQUE_TICKET_KEY)
       || env.AUTH_OPAQUE_TICKET_KEY === env.AUTH_ADMISSION_KEY
-      || (environment === 'production' && ['GIVING_SQUARE_VAULT_KEY', 'GIVING_STRIPE_VAULT_KEY', 'GIVING_JUSTGIVING_VAULT_KEY'].some(name => env[name] === env.AUTH_OPAQUE_TICKET_KEY))) return undefined
+      || (environment === 'production' && ['GIVING_SQUARE_VAULT_KEY', 'GIVING_STRIPE_VAULT_KEY'].some(name => env[name] === env.AUTH_OPAQUE_TICKET_KEY))) return undefined
     const setup = { id: env.AUTH_OPAQUE_SETUP_ID, secret: env.AUTH_OPAQUE_SETUP }
     validateOpaqueSetup(setup)
     const ticketKey = Uint8Array.from(atob(env.AUTH_OPAQUE_TICKET_KEY.replaceAll('-', '+').replaceAll('_', '/') + '='), char => char.charCodeAt(0))

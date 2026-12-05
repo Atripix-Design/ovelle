@@ -32,7 +32,8 @@ export function squareAuthorizationUrl(config:SquareConfig, state:string):string
   const url = new URL('/oauth2/authorize',origin(config.environment))
   url.searchParams.set('client_id',config.clientId)
   url.searchParams.set('scope','MERCHANT_PROFILE_READ PAYMENTS_READ')
-  url.searchParams.set('session','false')
+  // Square only supports forcing a fresh sign-in in production. Sandbox uses the test dashboard session.
+  url.searchParams.set('session',config.environment==='sandbox'?'true':'false')
   url.searchParams.set('state',state)
   url.searchParams.set('redirect_uri',config.redirectUri)
   return url.href

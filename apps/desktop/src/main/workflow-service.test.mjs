@@ -9,7 +9,7 @@ test('uses the production account origin without opening development provider au
  const calls=[],opened=[]
  const service=createWorkflowService({origin:'https://ovelle.org',handoff:auth,openApproval:async()=>{},openProvider:async url=>opened.push(url),fetcher:async url=>{calls.push(String(url));return Response.json({url:'https://connect.squareupsandbox.com/oauth2/authorize'})}})
  await service.signIn()
- for(const operation of ['squareStart','stripeStart','justGivingStart']) {
+ for(const operation of ['squareStart','stripeStart']) {
   await assert.rejects(service.request({operation,organizationId:'org-a',idempotencyKey:'connection-key-1234'}),/unavailable/)
  }
  assert.deepEqual(opened,[])
@@ -37,13 +37,16 @@ test('opens the exact owner calendar settings in a browser without forwarding na
 
 test('opens only the fixed Square sandbox authorization URL outside the renderer',async()=>{
  const opened=[],url=new URL('https://connect.squareupsandbox.com/oauth2/authorize')
- for(const [key,value] of Object.entries({client_id:'sandbox-fixture',scope:'MERCHANT_PROFILE_READ PAYMENTS_READ',session:'false',state:'s'.repeat(43),redirect_uri:`${origin}/api/v1/giving/connections/square/callback`}))url.searchParams.set(key,value)
+ for(const [key,value] of Object.entries({client_id:'sandbox-fixture',scope:'MERCHANT_PROFILE_READ PAYMENTS_READ',session:'true',state:'s'.repeat(43),redirect_uri:`${origin}/api/v1/giving/connections/square/callback`}))url.searchParams.set(key,value)
  let reply=url.href
  const service=createWorkflowService({origin,handoff:auth,openApproval:async()=>{},openProvider:async value=>{opened.push(value)},fetcher:async()=>Response.json({url:reply})})
  await service.signIn()
  const request={operation:'squareStart',organizationId:'org-a',idempotencyKey:'connection-key-1234'}
  assert.deepEqual(await service.request(request),{opened:true})
  assert.deepEqual(opened,[url.href])
+ url.searchParams.set('session','false');reply=url.href
+ await assert.rejects(service.request(request),/unavailable/)
+ url.searchParams.set('session','true')
  reply=url.href.replace('connect.squareupsandbox.com','evil.example')
  await assert.rejects(service.request(request),/unavailable/)
  assert.equal(opened.length,1)
@@ -83,26 +86,14 @@ test('opens a production Stripe link only with the production callback',async()=
  assert.equal(opened.length,1)
 })
 
-test('opens only the fixed Blackbaud authorization URL outside the renderer',async()=>{
- const opened=[],url=new URL('https://app.blackbaud.com/oauth/authorize')
- for(const [key,value] of Object.entries({client_id:'fixture-app',redirect_uri:`${origin}/api/v1/giving/connections/justgiving/callback`,response_type:'code',state:'s'.repeat(43)}))url.searchParams.set(key,value)
- let reply=url.href
- const service=createWorkflowService({origin,handoff:auth,openApproval:async()=>{},openProvider:async value=>{opened.push(value)},fetcher:async()=>Response.json({url:reply})})
- await service.signIn()
- const request={operation:'justGivingStart',organizationId:'org-a',idempotencyKey:'connection-key-1234'}
- assert.deepEqual(await service.request(request),{opened:true});assert.deepEqual(opened,[url.href])
- reply=url.href.replace('app.blackbaud.com','evil.example')
- await assert.rejects(service.request(request),/unavailable/);assert.equal(opened.length,1)
-})
-
-test('does not return a donation report after the native session signs out',async()=>{
+test('does not return a payment review after the native session signs out',async()=>{
  let finish
  const service=createWorkflowService({origin,handoff:auth,openApproval:async()=>{},fetcher:async url=>String(url).endsWith('/native/auth/logout')?new Response(null,{status:204}):new Promise(resolve=>{finish=resolve})})
  await service.signIn()
- const pending=service.request({operation:'justGivingPreview',organizationId:'org-a'})
+ const pending=service.request({operation:'squarePreview',organizationId:'org-a'})
  while(!finish)await new Promise(resolve=>setImmediate(resolve))
  await service.signOut()
- finish(Response.json({donations:[{reference:'private'}]}))
+ finish(Response.json({payments:[{id:'private'}]}))
  await assert.rejects(pending,/unavailable/)
 })
 

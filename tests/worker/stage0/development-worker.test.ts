@@ -188,20 +188,11 @@ it('keeps Stripe unavailable until trusted test configuration is complete',async
   expect(new URL((await started.json() as {url:string}).url).origin).toBe('https://marketplace.stripe.com')
 })
 
-it('keeps JustGiving unavailable until trusted staging configuration is complete',async()=>{
-  const f=await databaseFixture(),base=environment(f.db);f.ctx.clock.now=Date.now
-  const owner=await issueSession(f.ctx,{accountId:'a',method:'password'},'desktop'),common={edge:true,ip:'192.0.2.9',authorization:`Bearer ${owner.token}`}
-  const path='/api/v1/native/organizations/org-a/giving/connections/justgiving'
-  expect((await worker.fetch(request(path+'/status',common),base)).status).toBe(404)
-  const broken={...base,GIVING_JUSTGIVING_ENABLED:'true'}
-  expect((await worker.fetch(request(path+'/status',common),broken)).status).toBe(503)
-  expect((await worker.fetch(request('/api/v1/auth/prelogin',{edge:true,ip:'192.0.2.9'}),broken)).status).toBe(200)
-  const key=btoa(String.fromCharCode(...new Uint8Array(32).fill(9))).replaceAll('=','').replaceAll('+','-').replaceAll('/','_')
-  const configured={...base,GIVING_JUSTGIVING_ENABLED:'true',GIVING_JUSTGIVING_CLIENT_ID:'fixture-app',GIVING_JUSTGIVING_CLIENT_SECRET:'secret',GIVING_JUSTGIVING_SUBSCRIPTION_KEY:'subscription',GIVING_JUSTGIVING_VAULT_KEY:key,GIVING_JUSTGIVING_KEY_VERSION:'v1'}
-  expect(await (await worker.fetch(request(path+'/status',common),configured)).json()).toEqual({authorization:'not_authorized'})
-  const started=await worker.fetch(request(path+'/start',{...common,method:'POST',body:{}}),configured)
-  expect(started.status).toBe(200)
-  expect(new URL((await started.json() as {url:string}).url).origin).toBe('https://app.blackbaud.com')
+it('does not expose retired JustGiving routes even if an old enable binding remains',async()=>{
+  const f=await databaseFixture(),env={...environment(f.db),GIVING_JUSTGIVING_ENABLED:'true'}
+  const common={edge:true,ip:'192.0.2.9'}
+  expect((await worker.fetch(request('/api/v1/giving/connections/justgiving/callback',common),env)).status).toBe(404)
+  expect((await worker.fetch(request('/api/v1/native/organizations/org-a/giving/connections/justgiving/status',common),env)).status).toBe(404)
 })
 
 it('routes staff invitations, memberships and ownership handoff through development native authority', async () => {

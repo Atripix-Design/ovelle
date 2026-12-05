@@ -9,7 +9,7 @@ export function stripeRuntime(bindings:Record<string,unknown>,environment:'devel
   if(bindings.GIVING_STRIPE_ENABLED===undefined || bindings.GIVING_STRIPE_ENABLED==='false')return undefined
   if(bindings.GIVING_STRIPE_ENABLED!=='true' || bindings.APP_ENV!==environment)throw new Stage0Error('configuration')
   const id=bindings.GIVING_STRIPE_CLIENT_ID,key=bindings.GIVING_STRIPE_DEVELOPER_KEY,installLink=bindings.GIVING_STRIPE_INSTALL_LINK,encoded=bindings.GIVING_STRIPE_VAULT_KEY,keyVersion=bindings.GIVING_STRIPE_KEY_VERSION
-  if(typeof id!=='string' || typeof key!=='string' || typeof installLink!=='string' || typeof encoded!=='string' || !/^[A-Za-z0-9_-]{43}$/.test(encoded) || encoded===bindings.GIVING_SQUARE_VAULT_KEY || encoded===bindings.GIVING_JUSTGIVING_VAULT_KEY || typeof keyVersion!=='string' || !/^[A-Za-z0-9_-]{1,100}$/.test(keyVersion))throw new Stage0Error('configuration')
+  if(typeof id!=='string' || typeof key!=='string' || typeof installLink!=='string' || typeof encoded!=='string' || !/^[A-Za-z0-9_-]{43}$/.test(encoded) || encoded===bindings.GIVING_SQUARE_VAULT_KEY || typeof keyVersion!=='string' || !/^[A-Za-z0-9_-]{1,100}$/.test(keyVersion))throw new Stage0Error('configuration')
   let keyMaterial:Uint8Array
   try {keyMaterial=Uint8Array.from(atob(encoded.replaceAll('-','+').replaceAll('_','/')+'='),character=>character.charCodeAt(0))}catch{throw new Stage0Error('configuration')}
   if(keyMaterial.length!==32 || encodeBase64Url(keyMaterial)!==encoded)throw new Stage0Error('configuration')

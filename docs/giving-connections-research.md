@@ -2,15 +2,10 @@
 
 These are candidates for organization-authorized, read-only data access. Square
 has a fixture-tested authorization and review path deployed to development; it
-is not registered, enabled, or verified with a live account. Stripe has fixture-tested
+is configured for the sandbox but is not verified with a live account. Stripe has fixture-tested
 OAuth state, encrypted token escrow and serialized refresh, plus a fixture-tested
 development HTTP and desktop review path for charges, refunds and disputes. It
-has no app registration, provider-verified disconnect or live reconciliation.
-JustGiving has fixture-tested confidential OAuth, encrypted token escrow, serialized
-refresh and a development desktop consent path. A fixture-tested, bounded
-30-day report preview uses Blackbaud's current documented operation and excludes
-donor contact information. App registration, provider-verified disconnect and
-live staging data access remain unverified. PayPal remains a research candidate.
+has no app registration, provider-verified disconnect or live reconciliation. PayPal remains a research candidate.
 Each requires provider registration and the correct consent and reconciliation
 flow before its Connect button can be enabled. PayPal now has a fixture-tested
 read-only transaction-page transport, but partner onboarding, delegated access,
@@ -21,7 +16,6 @@ reconciliation and live verification are not implemented.
 | Square | Payment and refund records; not every payment is a donation, so designation and donor matches require explicit confirmation. | A registered Square app and OAuth authorization are required. `PAYMENTS_READ` covers payment and refund reads, and `MERCHANT_PROFILE_READ` lists active and inactive locations so historical records are not silently missed; request customer permissions separately only if needed. Use Square IDs for deduplication and reconcile updates and refunds independently. List responses are eventually consistent. |
 | Stripe | Payment and recurring subscription events. Payment outcomes, refunds and disputes require separate reconciliation. | Stripe directs new read-only integrations to Stripe Apps; Connect OAuth read-only is restricted to registered extensions. A Connect platform requesting read-write access requires broader permissions. Confirm the appropriate app and permissions before implementation. |
 | PayPal | Transaction Search lists account transactions; classification and donor fields must be validated against real authorized account data. Transaction IDs alone are not unique, and reporting can lag by up to three hours. | Third-party access requires the PayPal partner network and the appropriate reporting permissions. Partner Referrals generates an account-specific onboarding URL; a generic login URL does not connect Ovelle. |
-| JustGiving | Charity donation records, fundraising pages, payment summaries and custom codes are covered by read access. | A Blackbaud application, subscription key, registered redirect URI and `jgda.r` scope are required. An organization administrator or user with Marketplace permissions connects the application, then a user with JustGiving Data permission authorizes it with Blackbaud ID. The confidential client and refresh tokens belong on the server. |
 
 Sources: [Square authorization](https://developer.squareup.com/docs/oauth-api/create-urls-for-square-authorization),
 [Square payment listing](https://developer.squareup.com/reference/square/payments-api/list-payments),
@@ -29,10 +23,7 @@ Sources: [Square authorization](https://developer.squareup.com/docs/oauth-api/cr
 and [Stripe Connect OAuth](https://docs.stripe.com/connect/oauth-reference),
 [Stripe subscriptions](https://docs.stripe.com/api/subscriptions),
 [PayPal Transaction Search](https://developer.paypal.com/api/transaction-search/v1),
-[PayPal partner onboarding](https://developer.paypal.com/upgrade/wps/guide/Partner%20Integration/),
-and [JustGiving Data developer guide](https://developer.blackbaud.com/skyapi/products/justgiving/data/developer-guide).
-The JustGiving projection and route use [Blackbaud's operation metadata](https://developer.sky.blackbaud.com/mapi/apis/jg-data/operations/GetDonationsByDate?api-version=2023-03-01-preview),
-which labels this operation preview, as well as its [donation report example](https://dataapi.justgiving.com/docs/resources/v1/Donations/GetDonationsByDate).
+[PayPal partner onboarding](https://developer.paypal.com/upgrade/wps/guide/Partner%20Integration/).
 
 ## Product and data boundaries
 
@@ -110,18 +101,3 @@ The connection reads incoming Stripe payments for review and donation
 classification in Ovelle. It does not create charges or write labels back
 to Stripe. Verify an OAuth grant and read a known sandbox payment before
 reporting a working connection.
-
-JustGiving staging remains off unless `GIVING_JUSTGIVING_ENABLED` is `true` and
-trusted `GIVING_JUSTGIVING_CLIENT_ID`, `GIVING_JUSTGIVING_CLIENT_SECRET`,
-`GIVING_JUSTGIVING_SUBSCRIPTION_KEY`, `GIVING_JUSTGIVING_VAULT_KEY`, and
-`GIVING_JUSTGIVING_KEY_VERSION` bindings are present. Register the exact callback
-`https://dev.ovelle.org/api/v1/giving/connections/justgiving/callback` and use
-an independent vault key. An organization administrator or user with Marketplace
-permissions must connect the app in Blackbaud Marketplace and the consenting user
-needs JustGiving Data permission; a Charity Admin role alone is not sufficient.
-After the owner confirms disconnecting the app in Marketplace, the local saved
-authorization can similarly be retired and replaced; provider removal is not
-verified by Ovelle and the existing audit history is preserved.
-Do not enable until registration, recovery and live staging behavior are verified.
-Saved consent is not verified data access. The report is read-only, does not
-import or total gifts, and fails closed if it exceeds the response limit.

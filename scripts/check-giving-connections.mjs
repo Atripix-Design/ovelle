@@ -20,19 +20,17 @@ import '/apps/desktop/src/renderer/src/workspace.css'
 import { WorkspaceConnections } from '/apps/desktop/src/renderer/src/WorkspaceConnections.tsx'
 const id='a'.repeat(64)
 window.fixtureCalls=[]
-window.fixtureStatuses={square:'authorized',stripe:'authorization_saved',justGiving:'authorization_saved'}
+window.fixtureStatuses={square:'authorized',stripe:'authorization_saved'}
 const request=async input=>{
   window.fixtureCalls.push(input)
   if(input.operation==='squareStatus')return {authorization:window.fixtureStatuses.square,authorizationId:id}
-  if(['squareStart','stripeStart','justGivingStart'].includes(input.operation))return {opened:true}
+  if(['squareStart','stripeStart'].includes(input.operation))return {opened:true}
   if(input.operation==='stripeStatus')return {authorization:window.fixtureStatuses.stripe,authorizationId:id}
-  if(input.operation==='justGivingStatus')return {authorization:window.fixtureStatuses.justGiving,authorizationId:id}
   if(input.operation==='giving')return {records:[{id:'gift',supporter:'Example donor',fund:'Pantry',amountCents:800,date:'2026-11-01',status:'received',intervalCount:null,intervalUnit:null}],truncated:false}
   if(input.operation==='stripePreview')return {createdLt:1796000000,unlinkedRefundCount:0,unlinkedDisputeCount:0,payments:[{id:'ch_test',status:'succeeded',paid:true,amount:1000,currency:'USD',created:1795000000,netAmount:800,refundConsistency:'matched',disputeCount:0,hasUnsettledRefund:false,donorMatch:'not_identified',match:null}]}
   if(input.operation==='squarePreview')return {beginTime:'2026-09-01T00:00:00Z',endTime:'2026-12-01T00:00:00Z',unlinkedRefundCount:0,payments:[{id:'payment',status:'COMPLETED',amount:800,currency:'USD',createdAt:'2026-11-01T00:00:00Z',netAmount:800,refundConsistency:'matched',donorMatch:'not_identified',match:null}]}
-  if(input.operation==='justGivingPreview')return {start:1793000000000,end:1795600000000,donations:[{reference:'DON-1',date:'2026-11-01T12:00:00Z',currency:'GBP',amount:12.5,status:'Completed',frequency:'Monthly',duplicateReference:true}]}
   if(input.operation==='stripeLink'||input.operation==='squareLink')return {recordId:input.recordId}
-  if(input.operation==='stripeRetire'||input.operation==='justGivingRetire')return {retired:true}
+  if(input.operation==='stripeRetire')return {retired:true}
   if(input.operation==='squareRevoke')return {outcome:'revoked'}
   throw new Error('Unexpected fixture request')
 }
@@ -63,7 +61,7 @@ createRoot(document.getElementById('root')).render(<div className="workflow-app"
     assert.ok((await page.evaluate(()=>window.fixtureCalls)).some(call=>call.operation===operation))
     await connection.getByRole('button',{name:'Close'}).click()
   }
-  await page.evaluate(()=>{window.fixtureStatuses={square:'authorized',stripe:'authorization_saved',justGiving:'authorization_saved'}})
+  await page.evaluate(()=>{window.fixtureStatuses={square:'authorized',stripe:'authorization_saved'}})
   await page.reload()
   assert.equal(await page.getByText('JustGiving').count(),0)
   let dialog
@@ -96,7 +94,7 @@ createRoot(document.getElementById('root')).render(<div className="workflow-app"
   assert.equal((await page.evaluate(()=>window.fixtureCalls)).some(call=>call.operation==='squareStatus'),false)
   await row('Square').click()
   await page.getByText('This is a sample connection. No Square account is connected.').waitFor()
-  console.log('Giving connection fixture passed: report review, recovery, Stripe and Square matching, and compact layout.')
+  console.log('Giving connection fixture passed: JustGiving absent, Stripe and Square review and matching, and compact layout.')
 } finally {
   await browser?.close()
   await server?.close()

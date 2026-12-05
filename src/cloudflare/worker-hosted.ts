@@ -5,7 +5,6 @@ import { developmentPasswordRuntime, productionPasswordRuntime } from './stage0/
 import { developmentSquareRuntime } from './stage0/giving/square-runtime'
 import { donorPath, donorRuntime } from './stage0/giving/donor-config'
 import { stripeRuntime } from './stage0/giving/stripe-runtime'
-import { developmentJustGivingRuntime } from './stage0/giving/justgiving-runtime'
 
 import { participationAssistantRuntime, reportExplanationRuntime } from './stage0/volunteer/report-explanation-runtime'
 import { recognitionEmailRuntime, runRecognitionDelivery } from './stage0/volunteer/recognition-delivery'
@@ -44,7 +43,6 @@ function workflowPath(path: string): boolean {
   if (/^\/api\/v1\/native\/organizations\/[^/]+\/(?:invitations(?:\/[^/]+(?:\/(?:resend|revoke))?)?|memberships(?:\/[^/]+(?:\/(?:grants|volunteer-grants|revoke))?)?)$/.test(path)) return true
   if (path === '/api/v1/giving/connections/square/callback' || /^\/api\/v1\/native\/organizations\/[^/]+\/giving\/connections\/square\/(status|preview|start|revoke|link|unlink)$/.test(path)) return true
   if (path === '/api/v1/giving/connections/stripe/callback' || /^\/api\/v1\/native\/organizations\/[^/]+\/giving\/connections\/stripe\/(status|preview|start|retire|link|unlink)$/.test(path)) return true
-  if (path === '/api/v1/giving/connections/justgiving/callback' || /^\/api\/v1\/native\/organizations\/[^/]+\/giving\/connections\/justgiving\/(status|preview|start|retire)$/.test(path)) return true
   return /^\/api\/v1\/native\/organizations\/[^/]+(?:\/(?:programs(?:\/[^/]+)?|locations(?:\/[^/]+)?|event-drafts|giving(?:\/[^/]+\/end)?|volunteers(?:\/[^/]+)?|volunteer-schedule|volunteer-readiness(?:\/(?:decision|evidence))?|volunteer-occurrences\/[^/]+(?:\/(?:roster|roles|publish|waitlist)|\/roles\/[^/]+\/criteria)?|volunteer-assignments(?:\/[^/]+\/(?:check-in|check-out|hours|cancel|presence|corrections))?|volunteer-hours(?:\/[^/]+\/(?:review|history|clarification))?|volunteer-waitlist\/[^/]+\/(?:offers|withdraw)|volunteer-offers\/[^/]+\/(?:confirm|withdraw)|volunteer-corrections(?:\/[^/]+\/resolve)?|volunteer-service-history|volunteer-participation-report(?:\/(?:explain|assistant))?))?$/.test(path)
 }
 function unavailable(): Response {
@@ -86,11 +84,10 @@ export function createHostedWorker(environment: 'development' | 'production', or
         const password = defer ? await (environment === 'development' ? developmentPasswordRuntime(env) : productionPasswordRuntime(env)) : undefined
         const square = environment === 'development' && url.pathname.includes('/giving/connections/square/') ? developmentSquareRuntime(env) : undefined
         const stripe = url.pathname.includes('/giving/connections/stripe/') ? stripeRuntime(env, environment) : undefined
-        const justGiving = environment === 'development' && url.pathname.includes('/giving/connections/justgiving/') ? developmentJustGivingRuntime(env) : undefined
         const donor = donorPath(url.pathname)
           ? donorRuntime(env, environment) : undefined
         return await createStage0Backend(env, {
-          db: env.DB, email: env.AUTH_EMAIL, password, defer, square, stripe, justGiving, donor, calendarOrganizer, backupOwnerOrganizations,
+          db: env.DB, email: env.AUTH_EMAIL, password, defer, square, stripe, donor, calendarOrganizer, backupOwnerOrganizations,
           reportExplanation: reportExplanationRuntime(env, environment),
           participationAssistant: participationAssistantRuntime(env, environment),
           recognitionEmailAvailable: Boolean(recognitionEmailRuntime(env, environment)),
