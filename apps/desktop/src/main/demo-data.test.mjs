@@ -6,6 +6,7 @@ async function seedAt(t, date) {
   t.mock.timers.setTime(date.getTime())
   const occurrences = []
   const assignments = new Map()
+  const assignedIntervals = new Map()
   let volunteerCount = 0
   let id = 0
   const demoGifts = []
@@ -17,7 +18,14 @@ async function seedAt(t, date) {
       const occurrenceId = String(id + 1)
       occurrences.push({ ...input, occurrenceId })
     }
-    if (input.operation === 'assign') assignments.set(input.occurrenceId, (assignments.get(input.occurrenceId) ?? 0) + 1)
+    if (input.operation === 'assign') {
+      assignments.set(input.occurrenceId, (assignments.get(input.occurrenceId) ?? 0) + 1)
+      const occurrence = occurrences.find(item => item.occurrenceId === input.occurrenceId)
+      const prior = assignedIntervals.get(input.personId) ?? []
+      assert.ok(prior.every(item => item.startsAt >= occurrence.endsAt || occurrence.startsAt >= item.endsAt), 'A volunteer cannot be assigned overlapping shifts')
+      prior.push(occurrence)
+      assignedIntervals.set(input.personId, prior)
+    }
     const result = { id: String(++id) }
     if (input.operation === 'createGiving') demoGifts.push({ ...input, id: result.id })
     return result
@@ -33,6 +41,7 @@ test('demo dates retain their events when opened on consecutive days and across 
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 1, 8).getTime() })
   const first = await seedAt(t, new Date(2026, 11, 1, 8))
   const second = await seedAt(t, new Date(2026, 11, 2, 8))
+  await seedAt(t, new Date(2026, 11, 6, 19))
   const onDate = (occurrences, year, month, day) => occurrences.find(item => {
     const date = new Date(item.startsAt)
     return date.getFullYear() === year && date.getMonth() === month && date.getDate() === day
@@ -46,4 +55,7 @@ test('demo dates retain their events when opened on consecutive days and across 
   const yearEnd = await seedAt(t, new Date(2026, 11, 31, 8))
   const newYear = await seedAt(t, new Date(2027, 0, 1, 8))
   assert.equal(onDate(yearEnd, 2027, 0, 1).title, onDate(newYear, 2027, 0, 1).title)
+  for (let month = 0; month < 12; month++) {
+    for (const day of [1, 6, 15, 28]) await seedAt(t, new Date(2027, month, day, 12))
+  }
 })

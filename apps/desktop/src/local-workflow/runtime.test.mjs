@@ -8,7 +8,7 @@ import { backup, DatabaseSync } from 'node:sqlite'
 import { openGuestRuntime } from './runtime.ts'
 
 // Exercise the actual backend routes against the durable local adapter, with no server.
-test('guest workflow creates and reopens an isolated local organization', async () => {
+test('guest workflow creates and reopens an isolated local organization', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'ovelle-guest-runtime-'))
   try {
     const db = join(dir, 'workspace.sqlite')
@@ -127,36 +127,40 @@ test('guest workflow creates and reopens an isolated local organization', async 
     assert.ok((await search.json()).volunteers.some(item => item.displayName === 'Local Volunteer Updated'))
     runtime.close()
 
-    // Recover actual service records into the earlier authorized SQLite checkpoint
-    // and exercise the same desktop routes on the recovered database.
-    const recover = (action, database, ...extra) => JSON.parse(execFileSync(process.execPath, [
-      '--experimental-sqlite', 'scripts/recover-organization.mjs', action, dir,
-      database, organization.id, 'local-guest', 'history.json', ...extra,
-    ], { encoding: 'utf8' }))
-    recover('export', 'workspace.sqlite')
-    assert.equal((await readFile(join(dir, 'history.json'), 'utf8')).includes(runtime.session.token), false)
-    const preview = recover('preview', 'target.sqlite')
-    assert.equal(preview.ready, true)
-    assert.equal(preview.counts.volunteer_hours_decisions.insert, 3)
-    assert.equal(recover('restore', 'target.sqlite', 'recovered.sqlite', preview.planSha256).restored, true)
-    const recovery = await openGuestRuntime(join(dir, 'recovered.sqlite'), migrations)
-    try {
-      const fetch = path => recovery.fetch('https://dev.ovelle.org/api/v1/native' + group + path, {
-        headers: { Authorization: `Bearer ${recovery.session.token}` },
-      })
-      const recoveredHours = await (await fetch(`/volunteer-hours/${submission.id}/history?${query}`)).json()
-      assert.equal(recoveredHours.submission.state, 'approved')
-      assert.equal(recoveredHours.submission.currentCheckOut, 165 * 60_000)
-      assert.deepEqual(recoveredHours.decisions.map(row => [row.decision, row.approvedMinutes]),
-        [['clarify', null], ['approve', 180], ['adjust', 165]])
-      assert.equal(recoveredHours.decisions[0].response, 'No break was taken.')
-      const reportResponse = await fetch(`/volunteer-participation-report?${query}&from=${startsAt - 1}&until=${endsAt + 1}&filter=all`)
-      assert.equal(reportResponse.status, 200, await reportResponse.clone().text())
-      const report = await reportResponse.json()
-      assert.equal(report.totals.approvedMinutes, 165)
-    } finally {
-      recovery.close()
-    }
+    await t.test('operator recovery restores service records', {
+      skip: !['linux', 'darwin'].includes(process.platform) && 'The operator recovery CLI supports Linux and macOS only.',
+    }, async () => {
+      // Recover actual service records into the earlier authorized SQLite checkpoint
+      // and exercise the same desktop routes on the recovered database.
+      const recover = (action, database, ...extra) => JSON.parse(execFileSync(process.execPath, [
+        '--experimental-sqlite', 'scripts/recover-organization.mjs', action, dir,
+        database, organization.id, 'local-guest', 'history.json', ...extra,
+      ], { encoding: 'utf8' }))
+      recover('export', 'workspace.sqlite')
+      assert.equal((await readFile(join(dir, 'history.json'), 'utf8')).includes(runtime.session.token), false)
+      const preview = recover('preview', 'target.sqlite')
+      assert.equal(preview.ready, true)
+      assert.equal(preview.counts.volunteer_hours_decisions.insert, 3)
+      assert.equal(recover('restore', 'target.sqlite', 'recovered.sqlite', preview.planSha256).restored, true)
+      const recovery = await openGuestRuntime(join(dir, 'recovered.sqlite'), migrations)
+      try {
+        const fetch = path => recovery.fetch('https://dev.ovelle.org/api/v1/native' + group + path, {
+          headers: { Authorization: `Bearer ${recovery.session.token}` },
+        })
+        const recoveredHours = await (await fetch(`/volunteer-hours/${submission.id}/history?${query}`)).json()
+        assert.equal(recoveredHours.submission.state, 'approved')
+        assert.equal(recoveredHours.submission.currentCheckOut, 165 * 60_000)
+        assert.deepEqual(recoveredHours.decisions.map(row => [row.decision, row.approvedMinutes]),
+          [['clarify', null], ['approve', 180], ['adjust', 165]])
+        assert.equal(recoveredHours.decisions[0].response, 'No break was taken.')
+        const reportResponse = await fetch(`/volunteer-participation-report?${query}&from=${startsAt - 1}&until=${endsAt + 1}&filter=all`)
+        assert.equal(reportResponse.status, 200, await reportResponse.clone().text())
+        const report = await reportResponse.json()
+        assert.equal(report.totals.approvedMinutes, 165)
+      } finally {
+        recovery.close()
+      }
+    })
 
     const reopened = await openGuestRuntime(db, migrations)
     const directory = await reopened.fetch('https://dev.ovelle.org/api/v1/native/me/organizations', { headers: { Authorization: `Bearer ${reopened.session.token}` } })

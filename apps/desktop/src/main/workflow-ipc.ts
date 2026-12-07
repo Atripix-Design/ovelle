@@ -3,7 +3,6 @@ import { access, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { demoAuthQuery, workflowChannels } from '../contracts/workflow.js'
 import { openGuestRuntime } from '../local-workflow/runtime'
-import { desktopHandoff } from './handoff.js'
 import { createWorkflowService } from './workflow-service.js'
 import { createSessionVault } from './session-vault.js'
 import { openAccountApproval } from './auth-window.js'
@@ -17,7 +16,8 @@ export function registerWorkflowHandlers(rendererURL: string, origin: string, mi
   let remote: ReturnType<typeof createWorkflowService> | null = null
   function remoteService() {
     if (!origin) return null
-    remote ??= createWorkflowService({ origin, handoff: desktopHandoff, openApproval: async () => { throw new Error('Ovelle Account window is unavailable') }, openProvider: url => shell.openExternal(url), vault: createSessionVault(app.getPath('userData'), safeStorage, process.platform, origin === 'https://ovelle.org' ? 'production' : 'development') })
+    // Guest startup does not need the browser handoff until an online sign-in begins.
+    remote ??= createWorkflowService({ origin, handoff: async options => (await import('./handoff.js')).desktopHandoff(options), openApproval: async () => { throw new Error('Ovelle Account window is unavailable') }, openProvider: url => shell.openExternal(url), vault: createSessionVault(app.getPath('userData'), safeStorage, process.platform, origin === 'https://ovelle.org' ? 'production' : 'development') })
     return remote
   }
   const marker = join(app.getPath('userData'), 'guest-mode')
