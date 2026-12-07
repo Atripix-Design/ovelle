@@ -46,6 +46,28 @@ it('does not expose unreviewed routes or invalid password and provider configura
   expect((await worker.fetch(request('/api/v1/native/me', edge), env)).status).toBe(401)
 })
 
+it('starts production Square only when configured and requested by an organization owner', async () => {
+  const f=await databaseFixture(),env=environment(f.db);f.ctx.clock.now=Date.now
+  const owner=await issueSession(f.ctx,{accountId:'a',method:'passkey'},'desktop')
+  const edge={edge:true,ip:'192.0.2.9',authorization:`Bearer ${owner.token}`}
+  const root='/api/v1/native/organizations/org-a/giving/connections/square'
+  const key=btoa(String.fromCharCode(...new Uint8Array(32).fill(8))).replaceAll('=','').replaceAll('+','-').replaceAll('/','_')
+  const configured={...env,GIVING_SQUARE_ENABLED:'true',GIVING_SQUARE_CLIENT_ID:'sq0idp-fixture',GIVING_SQUARE_CLIENT_SECRET:'sq0csp-fixture',GIVING_SQUARE_VAULT_KEY:key,GIVING_SQUARE_KEY_VERSION:'v1'}
+  expect((await worker.fetch(request(root+'/status',edge),env)).status).toBe(404)
+  expect((await worker.fetch(request(root+'/status',edge),{...configured,GIVING_SQUARE_CLIENT_ID:'sandbox-fixture'})).status).toBe(503)
+  expect((await worker.fetch(request(root+'/status',{edge:true,ip:edge.ip}),configured)).status).toBe(401)
+  expect(await (await worker.fetch(request(root+'/status',edge),configured)).json()).toEqual({authorization:'not_authorized'})
+  const start=new Request(origin+root+'/start',{method:'POST',headers:{'CF-Connecting-IP':edge.ip,Authorization:edge.authorization,'Content-Type':'application/json'},body:'{}'})
+  Object.defineProperty(start,'cf',{value:{colo:'TST'}})
+  const response=await worker.fetch(start as Parameters<typeof worker.fetch>[0],configured)
+  expect(response.status).toBe(200)
+  const url=new URL((await response.json() as {url:string}).url)
+  expect(url.origin).toBe('https://connect.squareup.com')
+  expect(url.searchParams.get('redirect_uri')).toBe(origin+'/api/v1/giving/connections/square/callback')
+  expect(url.searchParams.get('scope')).toBe('MERCHANT_PROFILE_READ PAYMENTS_READ')
+  expect(url.searchParams.get('session')).toBe('false')
+})
+
 it('enables Stripe only with complete sandbox production configuration', async () => {
   const f=await databaseFixture(),env=environment(f.db);f.ctx.clock.now=Date.now
   const owner=await issueSession(f.ctx,{accountId:'a',method:'passkey'},'desktop')

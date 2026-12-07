@@ -19,6 +19,7 @@ const deployEnv = { ...process.env }
 delete deployEnv.GH_TOKEN
 const uploadEnv = { ...deployEnv }
 delete uploadEnv.OVELLE_PRODUCTION_AUTH_SECRETS
+delete uploadEnv.OVELLE_PRODUCTION_SQUARE_SECRETS
 const bucket = `ovelle-storage-${environment}`
 function checkSource() {
   if (requireCurrentDeliverySource() !== environment) throw new Error('R2 upload environment does not match the current release source')
