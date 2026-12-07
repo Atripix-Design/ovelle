@@ -36,8 +36,10 @@ try {
   async function launch(dataDir = userData) {
     // Isolated CI containers expose only 64 MiB of /dev/shm; keep the full
     // image upload test while letting Chromium use its temporary directory.
-    app = await _electron.launch({ executablePath: binary, args: [...(packagedBinary ? [] : [join(process.cwd(), 'apps/desktop/out/main/index.js')]), `--user-data-dir=${dataDir}`, '--no-sandbox', '--disable-dev-shm-usage'] })
-    assert.equal(await app.evaluate(({ app }) => app.commandLine.hasSwitch('disable-dev-shm-usage')), true)
+    const containerFlags = process.platform === 'win32' ? [] : ['--no-sandbox', '--disable-dev-shm-usage']
+    app = await _electron.launch({ executablePath: binary, args: [...(packagedBinary ? [] : [join(process.cwd(), 'apps/desktop/out/main/index.js')]), `--user-data-dir=${dataDir}`, ...containerFlags] })
+    if (process.platform !== 'win32') assert.equal(await app.evaluate(({ app }) => app.commandLine.hasSwitch('disable-dev-shm-usage')), true)
+    if (process.platform === 'win32') assert.equal(await app.evaluate(({ app }) => app.commandLine.hasSwitch('no-sandbox')), false)
     const page = await app.firstWindow()
     page.on('pageerror', error => console.error('Renderer:', error))
     await app.evaluate(() => { globalThis.fetch = async () => { throw new Error('Network disabled for guest test') } })
@@ -341,9 +343,20 @@ try {
   await documents.getByText('Version 1', { exact: false }).waitFor()
   const savedPDF = join(userData, 'reviewed-fixture.pdf')
   await app.evaluate(({ BrowserWindow }, path) => {
-    BrowserWindow.getAllWindows()[0].webContents.session.once('will-download', (_event, item) => item.setSavePath(path))
+    globalThis.auditDownloadDone = new Promise(resolve => {
+      BrowserWindow.getAllWindows()[0].webContents.session.once('will-download', (_event, item) => {
+        item.setSavePath(path)
+        item.once('done', (_doneEvent, state) => resolve(state))
+      })
+    })
   }, savedPDF)
   await documents.getByRole('button', { name: 'Download Volunteer agreement version 1' }).press('Enter')
+  // Review can finish before Electron has finished writing the downloaded file.
+  const downloadState = await app.evaluate(() => Promise.race([
+    globalThis.auditDownloadDone,
+    new Promise(resolve => setTimeout(() => resolve('timeout'), 15000)),
+  ]))
+  assert.equal(downloadState, 'completed', `Synthetic document download: ${downloadState}`)
   await documents.getByRole('button', { name: 'Acknowledge review' }).press('Enter')
   await documents.getByRole('button', { name: 'Confirm review' }).press('Enter')
   await documents.getByText('Review acknowledged', { exact: true }).waitFor()

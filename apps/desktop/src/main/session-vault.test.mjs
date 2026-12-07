@@ -68,13 +68,15 @@ test('production and development retain separate encrypted sessions',async()=>{
  } finally {await rm(dir,{recursive:true,force:true})}
 })
 
-test('vault encrypts, restores and rejects tampered sessions',async()=>{
+test('vault encrypts, restores and rejects tampered sessions',async t=>{
  const dir=await mkdtemp(join(tmpdir(),'ovelle-vault-'))
  try {
   const vault=createSessionVault(dir,storage,'darwin'),path=join(dir,'ovelle-workflow-session.bin')
   assert.equal(await vault.save(session),true)
   const data=await readFile(path);assert.equal(data.includes(session.token),false)
-  assert.equal((await stat(path)).mode & 0o777,0o600)
+  await t.test('file permissions are owner-only on POSIX', {
+   skip: process.platform==='win32' && 'Windows does not expose POSIX file permission bits',
+  },async()=>assert.equal((await stat(path)).mode & 0o777,0o600))
   assert.deepEqual(await vault.load(),session)
   data[data.length-1]^=1;await writeFile(path,data)
   assert.equal(await vault.load(),null)
@@ -82,15 +84,24 @@ test('vault encrypts, restores and rejects tampered sessions',async()=>{
  } finally {await rm(dir,{recursive:true,force:true})}
 })
 
-test('vault refuses insecure or unavailable storage and does not follow symlinks',async()=>{
+test('vault refuses insecure or unavailable storage and does not follow symlinks',async t=>{
  const dir=await mkdtemp(join(tmpdir(),'ovelle-vault-'))
  try {
   for(const insecure of [{...storage,getSelectedStorageBackend:()=> 'basic_text'},{...storage,isEncryptionAvailable:()=>false}]){
    const vault=createSessionVault(dir,insecure,'linux');assert.equal(await vault.save(session),false);assert.equal(await vault.load(),null)
   }
-  const target=join(dir,'target'),path=join(dir,'ovelle-workflow-session.bin')
-  await writeFile(target,storage.encryptString(JSON.stringify(session)));await symlink(target,path)
-  const vault=createSessionVault(dir,storage,'darwin');assert.equal(await vault.load(),null);assert.equal(await vault.clear(),true)
-  assert.ok((await stat(target)).isFile())
+  await t.test('does not follow a file symlink',async t=>{
+   const target=join(dir,'target'),path=join(dir,'ovelle-workflow-session.bin')
+   await writeFile(target,storage.encryptString(JSON.stringify(session)))
+   try {await symlink(target,path)} catch(error) {
+    if(process.platform==='win32' && error.code==='EPERM') {
+     t.skip('Windows denied creation of the test symlink; symlink resistance remains unverified')
+     return
+    }
+    throw error
+   }
+   const vault=createSessionVault(dir,storage,'darwin');assert.equal(await vault.load(),null);assert.equal(await vault.clear(),true)
+   assert.ok((await stat(target)).isFile())
+  })
  } finally {await rm(dir,{recursive:true,force:true})}
 })

@@ -79,6 +79,22 @@ export async function seedDemoWorkspace(request: Request, details: Record<string
     title: demoShiftNames[(index + 2) % demoShiftNames.length], startsAt: localDay(-3 - index, 10 + index),
     capacity: 6, team: people.slice(6 + index * 5, 11 + index * 5), role: roles[(index + 1) % roles.length], outcome,
   }))
+  // History and review examples can share a calendar day with a displayed
+  // schedule shift. Keep the displayed team size while avoiding overlapping
+  // commitments, which the real assignment transaction correctly rejects.
+  const reserved = [...history, ...reviewExamples]
+  for (const shift of shifts) {
+    const unavailable = new Set(reserved.filter(item => item.startsAt < shift.startsAt + 3 * hour && shift.startsAt < item.startsAt + 3 * hour)
+      .flatMap(item => item.team.map(person => person.id)))
+    const selected = new Set<string>()
+    shift.team = shift.team.map(person => {
+      const replacement = !unavailable.has(person.id) && !selected.has(person.id) ? person
+        : people.find(candidate => !unavailable.has(candidate.id) && !selected.has(candidate.id))
+      if (!replacement) throw new Error('Insufficient sample volunteers for a non-overlapping schedule')
+      selected.add(replacement.id)
+      return replacement
+    })
+  }
   for (const { team, role, outcome, ...shift } of [...shifts.map(item => ({ ...item, role: 'Pantry volunteer', outcome: undefined })), ...history, ...reviewExamples]) {
     const endsAt = shift.startsAt + 3 * hour
     const { id: occurrenceId } = await write<{ id: string }>('createOccurrence', { ...scope, ...shift, endsAt })
